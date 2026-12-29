@@ -228,6 +228,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `NMF` and `MiniBatchNMF` include small predictions at implicit CSR zeros
+  in the Frobenius loss even when large stored entries dominate a row
+  ([#946](https://github.com/dmoliveira/scikit-learn-in-rust/issues/946)).
 - Linear `KernelPCA` preserves gaps between large timestamps by shifting
   shared offsets before forming products. Refit affected models to update
   the spectrum ([#942](https://github.com/dmoliveira/scikit-learn-in-rust/issues/942)).

@@ -36,6 +36,18 @@ def compare(model, expected, train, query, **kwargs):
     assert list(model.get_feature_names_out()) == list(expected.get_feature_names_out())
 
 
+@pytest.mark.parametrize("base", [10., 1e8])
+def test_sparse_reconstruction_error_counts_predictions_at_unstored_zeros(base, restore):
+    x = np.array([[base, 0.], [base, 1.]])
+    explicit = sparse.csr_matrix((x.ravel(), [0, 1, 0, 1], [0, 2, 4]), shape=x.shape)
+    for train in [x, sparse.csr_matrix(x), explicit]:
+        model = rust.NMF(1, init="custom")
+        w = model.fit_transform(train, W=np.ones((2, 1)), H=np.array([[base, .5]]))
+        saved = restore(model)
+        direct = np.linalg.norm(saved.inverse_transform(w) - x)
+        assert_allclose(saved.reconstruction_err_, direct, atol=1e-9, rtol=0)
+
+
 @pytest.mark.parametrize("init", [None, "random", "nndsvd", "nndsvda", "nndsvdar"])
 @pytest.mark.parametrize("shape", [(61, 7), (89, 32), (27, 67)])
 @pytest.mark.parametrize("shuffle", [False, True])
