@@ -93,8 +93,9 @@ impl IsolationForest {
         self.fit_sparse_with_options(x, false, None)
     }
 
-    /// Sample rows and candidate features with replacement. This preserves
-    /// the Python binding's seeded finite-data results (ferrolearn-tree 0.5).
+    /// Sample rows and candidate features with replacement. Preserve the
+    /// original Python draw order (ferrolearn-tree 0.5). When a feature
+    /// span overflows, interpolate its finite endpoints directly.
     /// Requests for more than the training size are capped at that size.
     pub fn fit_with_replacement(&self, x: &Matrix) -> Result<FittedIsolationForest> {
         self.fit_with_options(x, true, None)

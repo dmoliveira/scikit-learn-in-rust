@@ -14,6 +14,13 @@ from sklearn.exceptions import NotFittedError
 from sklearn_rust import IsolationForest
 
 
+def test_bootstrap_keeps_the_outlier_when_the_sample_span_overflows(restore):
+    v = np.finfo(float).max
+    x = np.array([[v], [-v], [-v], [-v]])
+    model = IsolationForest(n_estimators=1, bootstrap=True, random_state=0).fit(sparse.csr_matrix(x))
+    assert_array_equal(restore(model).predict(x), [-1, 1, 1, 1])
+
+
 @pytest.mark.parametrize("bootstrap", [False, True])
 def test_isolation_paths_are_independent_of_query_batch_and_storage(bootstrap):
     rng = np.random.default_rng(651)
