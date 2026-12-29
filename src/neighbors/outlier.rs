@@ -2,11 +2,13 @@ use super::{Index, SparseIndex, search::ResponseIndex};
 use crate::{
     Array1, Matrix, Result, Vector, check,
     csr::{CsrMatrix, Features},
+    impute::Mean,
     preprocessing::quantile,
 };
 
 /// Local density ratio. The default cutoff is -1.5; a contamination
 /// fraction replaces it with a training-score quantile.
+/// A distance or final score outside the finite `f64` range is an error.
 #[derive(Clone, Copy, Debug)]
 pub struct LocalOutlierFactor {
     pub n_neighbors: usize,
@@ -84,22 +86,43 @@ impl<'de, I: ResponseIndex + serde::Deserialize<'de>> serde::Deserialize<'de>
     }
 }
 
-fn density(edges: &[(usize, f64)], distances: &Vector) -> f64 {
-    let mean = edges
-        .iter()
-        .map(|&(i, d)| d.max(distances[i]) / edges.len() as f64)
-        .sum::<f64>();
+fn reachability(edges: &[(usize, f64)], distances: &Vector) -> f64 {
+    let values = edges.iter().map(|&(i, d)| d.max(distances[i]));
+    let mut mean = values.clone().map(|d| d / edges.len() as f64).sum::<f64>();
+    if !mean.is_finite() {
+        // Even three rounded copies of MAX / 3 can sum to infinity.
+        // Retry with the original distances and divide only once.
+        let mut exact = Mean::EMPTY;
+        for d in values {
+            exact.observe(d);
+        }
+        mean = exact.finish(edges.len());
+    }
     // Same small denominator correction as scikit-learn for duplicate rows.
-    1. / (mean + 1e-10)
+    mean + 1e-10
 }
 
-fn score(edges: &[(usize, f64)], distances: &Vector, densities: &Vector) -> f64 {
-    let local = density(edges, distances);
-    -edges
+fn score(edges: &[(usize, f64)], distances: &Vector, densities: &Vector) -> Result<f64> {
+    let reach = reachability(edges, distances);
+    let local = 1. / reach;
+    let total = edges
         .iter()
         .map(|&(i, _)| densities[i] / local)
-        .sum::<f64>()
-        / edges.len() as f64
+        .sum::<f64>();
+    if total.is_finite() {
+        return Ok(-total / edges.len() as f64);
+    }
+    // Both the sum and an individual ratio can exceed MAX while their
+    // average still fits. Factor out the shared reachability before summing.
+    let mut mean = Mean::EMPTY;
+    for &(i, _) in edges {
+        mean.observe(densities[i]);
+    }
+    let value = -mean.finish(edges.len()) * reach;
+    if !value.is_finite() {
+        return Err("local outlier score overflow; rescale input features");
+    }
+    Ok(value)
 }
 
 impl LocalOutlierFactor {
@@ -147,9 +170,9 @@ impl LocalOutlierFactor {
         // without storing all n*k edges or the pairwise distance matrix.
         let distances = Vector::from_vec(index.reduce(None, |edges| Ok(edges[k - 1].1))?);
         let densities =
-            Vector::from_vec(index.reduce(None, |edges| Ok(density(edges, &distances)))?);
+            Vector::from_vec(index.reduce(None, |edges| Ok(1. / reachability(edges, &distances)))?);
         let scores =
-            Vector::from_vec(index.reduce(None, |edges| Ok(score(edges, &distances, &densities)))?);
+            Vector::from_vec(index.reduce(None, |edges| score(edges, &distances, &densities))?);
         let offset = if let Some(q) = self.contamination {
             let mut sorted = scores.to_vec();
             sorted.sort_unstable_by(f64::total_cmp);
@@ -190,7 +213,7 @@ impl<I: ResponseIndex> FittedLocalOutlierFactor<I> {
     pub fn score_rows(&self, x: Features<'_>) -> Result<Vector> {
         self.index
             .reduce(Some(x), |edges| {
-                Ok(score(edges, &self.distances, &self.density))
+                score(edges, &self.distances, &self.density)
             })
             .map(Vector::from_vec)
     }

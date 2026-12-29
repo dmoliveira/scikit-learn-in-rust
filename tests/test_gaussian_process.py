@@ -73,6 +73,22 @@ def test_implicit_regression_learns_both_parameters_and_keeps_training_data():
     assert not hasattr(clone(fit), "alpha_")
 
 
+def test_repeated_sensor_uncertainty_in_ticks():
+    epoch = 1_200_000_000.
+    tick = np.spacing(epoch)
+    x = np.zeros((3, 1))
+    y = np.column_stack((epoch + tick * np.arange(3), np.full(3, 0.1)))
+    for rows in ([0, 1, 2], [0, 2, 1]):
+        model = rust.GaussianProcessRegressor(alpha=1., normalize_y=True, optimizer=None)
+        model.fit(x, y[rows])
+        assert_allclose(np.mean(model.y_train_**2, axis=0), [1., 0.], rtol=0, atol=1e-12)
+        mean, std = model.predict([[0.]], return_std=True)
+        _, cov = model.predict([[0.]], return_cov=True)
+        assert_array_equal(mean, [[epoch + tick, 0.1]])
+        assert_allclose(std[0] / [tick, 1.], [1. / np.sqrt(6.), 0.5], rtol=0, atol=1e-12)
+        assert_allclose(cov[0, 0] / [tick**2, 1.], [1. / 6., 0.25], rtol=0, atol=1e-12)
+
+
 @pytest.mark.parametrize("shape", ["vector", "column", "multi"])
 def test_shared_ard_factor_joint_posterior_and_gradient(shape):
     rng = np.random.default_rng(188)

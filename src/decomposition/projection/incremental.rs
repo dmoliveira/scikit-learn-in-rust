@@ -110,15 +110,14 @@ impl StreamingPCA {
             }
         });
         let total = moments.variance().sum() * (n as f64 / (n - 1) as f64);
-        let mut fit = PCA::new(k).with_whiten(self.whiten).fit_centered(
+        // The discarded axes belong to the full stack, even when the
+        // incoming batch by itself has only k rows.
+        let fit = PCA::new(k).with_whiten(self.whiten).fit_centered(
             stack,
             moments.mean().clone(),
             n,
             Some(total),
         )?;
-        if k == m {
-            fit.noise_variance = 0.;
-        }
         self.projection = fit;
         self.moments = moments;
         Ok(())

@@ -8,6 +8,14 @@ repository = "https://github.com/dmoliveira/scikit-learn-in-rust"
 homepage = "https://dmoliveira.github.io/scikit-learn-in-rust/"
 keywords = ["scikit-learn", "machine-learning", "data-science", "regression", "clustering"]
 categories = ["science", "algorithms"]
+# These profiling programs read cli/examples/traffic.csv. Cargo always
+# omits the nested CLI package from the library archive.
+exclude = [
+    "/examples/online_errors.rs",
+    "/examples/online_gaussian.rs",
+    "/examples/online_gaussian/",
+    "/examples/online_summary.rs",
+]
 
 [lib]
 name = "sklearn_rust"

@@ -194,6 +194,13 @@ the smaller set. Even averaging can break a tie: move the 0.5 in
 `[0.5, 0.25, 0.25, 0.25, 0.25]` to the end. Both sums are exactly 1.5,
 but dividing each contribution by five first can change the last bit.
 
+Addition order can matter too. `[0.8, 0.2, 0.2]` and `[0.2, 0.2, 0.8]`
+are the same three scores. Both selectors compare exact sums of the
+floating-point scores and round the reported means only once. On a tie,
+sequential selection adds or removes the lowest eligible column index.
+If two different totals round to the same displayed mean, the larger
+total still wins.
+
 ### What does a fold cost?
 
 The [Rust split builder](../src/folds/rows.rs) copies each row directly

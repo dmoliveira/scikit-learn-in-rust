@@ -12,6 +12,7 @@ pub mod backend {
     pub use ferrolearn_cluster::{LabelPropagation, LabelSpreading};
     pub use ferrolearn_model_sel::{SelfTrainingClassifier, UNLABELED};
 }
+mod radial;
 mod self_training;
 pub use self_training::{Criterion, SelfTrained, SelfTrainingClassifier, Termination};
 mod source_ranking;
@@ -93,7 +94,7 @@ impl LabelSpreading {
 }
 
 enum Training {
-    Radial(Kernel, Basis),
+    Radial(f64, Basis),
     Neighbors(Neighborhood, usize),
 }
 
@@ -178,7 +179,7 @@ impl Graph {
                 }
                 Ok((
                     Self::Dense(a),
-                    Training::Radial(kernel, Basis::select(x, None)?),
+                    Training::Radial(gamma, Basis::select(x, None)?),
                 ))
             }
             Affinity::Knn(k) => {
@@ -338,11 +339,15 @@ impl LabelModel {
         self.distributions
             .map_axis(Axis(1), |row| self.classes[argmax(row)])
     }
-    /// A new query with no contributing labeled mass has undefined (NaN) probabilities.
+    /// A k-NN query with no contributing labeled mass has undefined (NaN)
+    /// probabilities. Radial queries normalize relative to labeled mass,
+    /// even if every corresponding RBF weight underflows.
     pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         let x = x.into();
         let mut p = match &self.training {
-            Training::Radial(kernel, basis) => kernel.project(x, basis, &self.distributions)?,
+            Training::Radial(gamma, basis) => {
+                radial::project(*gamma, x, basis, &self.distributions)?
+            }
             Training::Neighbors(index, k) => {
                 let ids = index.indices(x, *k)?;
                 let mut out = Matrix::zeros((x.shape().0, self.classes.len()));

@@ -124,6 +124,19 @@ def test_supervised_mixed_storage_matches_reference_and_reloads(name, weights, r
             assert_allclose(graph.data, control.data, atol=1e-13)
 
 
+@pytest.mark.parametrize("copies", [1, 2])
+def test_repeating_all_inverse_distance_votes_preserves_the_tie(copies, restore):
+    x = np.tile([[1.], [2.], [3.], [6.]], (copies, 1))
+    y = [90, 7, 7, 7] * copies
+    for scheme in (rust.KNeighborsClassifier(len(y), weights="distance"),
+                   rust.RadiusNeighborsClassifier(radius=6., weights="distance")):
+        for rows in (x, sparse.csr_matrix(x)):
+            fit = restore(scheme.fit(rows, y))
+            for q in (np.zeros((1, 1)), sparse.csr_array((1, 1))):
+                assert_array_equal(fit.predict(q), [7])
+                assert_array_equal(fit.predict_proba(q), [[.5, .5]])
+
+
 def test_sparse_wide_models_keep_exact_matches_and_empty_balls(restore):
     width = 2**32 + 1
     x = sparse.csr_array(([0., 4., 9.], [0, width - 1, width - 1], [0, 0, 1, 2, 3]),

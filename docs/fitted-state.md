@@ -525,6 +525,13 @@ uses the saved ridge encoder to score new rows and the loadings to
 reconstruct them. `KernelPCA` only has an inverse if it learned one;
 that reconstruction is approximate.
 
+With a linear kernel, the fitted basis can include a shared feature
+offset. For example, shifting timestamps before multiplying them keeps
+one-second differences visible. The record saves that offset as one
+sparse row and applies it to each new query, including implicit zeros.
+Older records without an offset still use their original basis. Refit
+if large timestamps distorted the original spectrum.
+
 Python `SparsePCA` and `MiniBatchSparsePCA` expose typed constructors,
 fitted state and transforms; `fit` preserves subclasses. Their training
 inputs are dense, while transforms also accept sparse queries. The
@@ -620,6 +627,9 @@ Two checks to try:
 `PCA` centers incoming rows. `TruncatedSVD` does not. The record keeps
 that choice and the order of the learned axes. A sparse PCA query can
 rebuild its centering plan from those axes and the training mean.
+Whitening divides scores by the larger of the fitted standard deviation
+and `f64::EPSILON`. Reconstruction multiplies by that same scale, even
+when a retained coordinate is constant.
 `cargo xtask reference pca_reference` compares both dense and sparse
 queries after a restart, including 397 held-out handwritten digits.
 
@@ -1200,6 +1210,9 @@ The choice of imputer also affects what travels with the model:
   predictors in replay order. The predictors use the **retained** column
   numbers. The appended missing indicators use the **original** numbers.
   They can still flag the first sensor even when its values were dropped.
+  A fully missing row starts with the same fills and runs the same
+  predictors whether you submit it alone or with other rows. A model
+  trained with `max_iter=0` has no predictors, so it returns the fills.
 
 ### What does a blank sparse reading mean?
 

@@ -1,6 +1,55 @@
 use sklearn_rust::{neighbors::*, *};
 
 #[test]
+fn equal_reachability_keeps_unit_density_ratios_at_the_finite_limit() -> Result<()> {
+    let cfg = LocalOutlierFactor::new()
+        .with_n_neighbors(3)
+        .with_contamination(0.25);
+    for distance in [1., f64::MAX] {
+        // With k = 3 every neighbor's third distance equals `distance`.
+        let x = array![[0.], [0.], [0.], [distance]];
+        let rows = csr::Features::from(&x).to_csr()?;
+        let dense = cfg.fit(&x)?;
+        let sparse = cfg.fit_sparse(&rows)?;
+        let expected = Vector::from_elem(4, -1.);
+        assert_eq!(dense.negative_outlier_factor, expected);
+        assert_eq!(sparse.negative_outlier_factor, expected);
+        assert_eq!(dense.offset, -1.);
+        assert_eq!(sparse.offset, -1.);
+        assert_eq!(dense.score_rows((&rows).into())?, expected);
+        assert_eq!(sparse.score_samples(&x)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn average_neighbor_density_before_an_overflowing_ratio() -> Result<()> {
+    let cfg = LocalOutlierFactor::new().with_n_neighbors(3);
+    let x = array![[0.], [0.], [0.], [0.], [1e298]];
+    let fit = cfg.fit(&x)?;
+    let near = |a: f64, b: f64| assert!((a / b - 1.).abs() < 1e-14, "{a:e} vs {b:e}");
+    near(fit.negative_outlier_factor[4], -1e308);
+    near(fit.score_samples(&array![[-1e298]])?[0], -1e308);
+
+    // Each ratio involving a duplicate at zero exceeds f64::MAX. Two of
+    // the three neighbors in training and one at query time are duplicates.
+    let x = array![[0.], [0.], [0.], [0.], [2e298], [2e298]];
+    let rows = csr::Features::from(&x).to_csr()?;
+    let sparse = cfg.fit_sparse(&rows)?;
+    near(sparse.negative_outlier_factor[4], -(4. / 3.) * 1e308);
+    near(
+        sparse.score_samples(&array![[2e298]])?[0],
+        -(2. / 3.) * 1e308,
+    );
+
+    // A genuinely out-of-range average should never become fitted state.
+    let x = array![[0.], [0.], [0.], [0.], [2e298]];
+    assert!(cfg.fit(&x).is_err());
+    assert!(fit.score_samples(&array![[-2e298]]).is_err());
+    Ok(())
+}
+
+#[test]
 fn neighbor_averages_survive_cancellation_subnormals_and_overflow() -> Result<()> {
     let a = 2f64.powi(60);
     let tiny = f64::from_bits(1);
@@ -350,6 +399,52 @@ fn centroid_workspace_is_independent_of_the_dense_training_rectangle() -> Result
 }
 
 #[test]
+fn inverse_distance_votes_keep_ties_and_strict_majorities_after_replication() -> Result<()> {
+    let q = array![[0.]];
+    let sq = csr::Features::from(&q).to_csr()?;
+    // 1/2 + 1/3 + 1/6 = 1. Even a single step to either side of 6
+    // changes the winner, although both probabilities can round to 0.5.
+    for (last, winner) in [
+        (6., 7),
+        (5., 7),
+        (7., 90),
+        (6f64.next_down(), 7),
+        (6f64.next_up(), 90),
+    ] {
+        for copies in [1, 2, 11] {
+            let n = 4 * copies;
+            let x = Matrix::from_shape_fn((n, 1), |(i, _)| [1., 2., 3., last][i % 4]);
+            let sx = csr::Features::from(&x).to_csr()?;
+            let y = Labels::from_shape_fn(n, |i| [90, 7, 7, 7][i % 4]);
+            let k = KNeighborsClassifier::new()
+                .with_n_neighbors(n)
+                .with_weights(Weights::Distance);
+            let r = RadiusNeighborsClassifier::new()
+                .with_radius(7.)
+                .with_weights(Weights::Distance);
+            let check = |labels: Labels, p: Matrix| {
+                assert_eq!(labels, array![winner], "copies={copies}, last={last}");
+                if last == 6. {
+                    assert_eq!(p, array![[0.5, 0.5]]);
+                }
+                let expected = (5. * last + 6.) / (11. * last + 6.);
+                assert!((p[[0, 0]] - expected).abs() < 2e-15);
+                assert!((p[[0, 1]] - (1. - expected)).abs() < 2e-15);
+            };
+            for input in [csr::Features::from(&q), csr::Features::from(&sq)] {
+                for model in [k.fit(&x, &y)?, r.fit(&x, &y)?] {
+                    check(model.predict_rows(input)?, model.predict_proba_rows(input)?);
+                }
+                for model in [k.fit_sparse(&sx, &y)?, r.fit_sparse(&sx, &y)?] {
+                    check(model.predict_rows(input)?, model.predict_proba_rows(input)?);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn exact_matches_override_distant_rows_and_ties_use_original_ids() -> Result<()> {
     let x = array![[1.], [1.], [2.], [3.]];
     let q = array![[1.]];
@@ -550,6 +645,38 @@ fn extreme_but_representable_distances_are_not_exact_matches() -> Result<()> {
             .with_weights(Weights::Distance)
             .fit(&array![[scale], [2. * scale]], &array![0., 3.])?;
         assert!((fit.predict(&array![[0.]])?[0] - 1.).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
+fn gaussian_log_density_uses_the_distance_in_bandwidths() -> Result<()> {
+    let m = f64::MAX;
+    for h in [1., 1e200, 1e-200, 2f64.powi(-537), f64::from_bits(1), m] {
+        // The first coordinate cancels, even when m / h would overflow.
+        let fit = KernelDensity::fit(&array![[m, -h]], h)?;
+        let scores = fit.score_samples(&array![[m, -h], [m, 0.], [m, h]])?;
+        let center = -2. * h.ln() - std::f64::consts::TAU.ln();
+        for (score, drop) in scores.iter().zip([0., 0.5, 2.]) {
+            assert!((score - (center - drop)).abs() < 1e-12, "h={h:e}: {score}");
+        }
+    }
+    // Squaring the standardized gap would overflow before halving.
+    let fit = KernelDensity::fit(&array![[0.]], 1.)?;
+    let log = fit.score_samples(&array![[1.6e154], [m]])?;
+    assert!((log[0] / -1.28e308 - 1.).abs() < 1e-14);
+    assert_eq!(log[1], f64::NEG_INFINITY);
+    Ok(())
+}
+
+#[test]
+fn gaussian_mixture_keeps_finite_terms_when_raw_squares_overflow() -> Result<()> {
+    for h in [1e-200, 1., 1e200] {
+        // The three kernel contributions at zero are exp(-2), 1, exp(-2).
+        let fit = KernelDensity::fit(&array![[-2. * h], [0.], [2. * h]], h)?;
+        let expected =
+            ((1. + 2. * (-2_f64).exp()) / 3.).ln() - h.ln() - 0.5 * std::f64::consts::TAU.ln();
+        assert!((fit.score_samples(&array![[0.]])?[0] - expected).abs() < 1e-12);
     }
     Ok(())
 }

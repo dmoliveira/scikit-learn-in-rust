@@ -63,6 +63,18 @@ def test_zero_smoothing_keeps_finite_log_probabilities_when_probabilities_underf
     assert_allclose(saved.predict_log_proba(x), expected)
 
 
+def test_stream_and_imported_model_agree_on_a_shared_varying_feature():
+    pair = np.array([[-1e-9], [1e-9]])
+    stream = _native.Bayes(pair, np.zeros(2, dtype=np.uintp))
+    for _ in range(2):
+        stream.update(pair, np.ones(2, dtype=np.uintp))
+    queries = np.array([[0.], [1.]])
+    for model in (stream, pickle.loads(pickle.dumps(stream))):
+        p = model.probabilities(queries)
+        assert_allclose(p, [[1/3, 2/3]] * 2, rtol=0, atol=1e-12)
+        assert_allclose(p, model.as_batch(2).probabilities(queries, False), rtol=0, atol=1e-12)
+
+
 def test_previous_gaussian_record_restores_missing_and_trailing_class_slots():
     old = GaussianNB.__new__(GaussianNB)
     old.classes_ = np.array(["blue", "green", "red", "yellow"])

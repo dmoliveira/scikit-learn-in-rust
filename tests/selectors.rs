@@ -166,6 +166,68 @@ fn invalid_classification_folds_fail_before_fitting() {
 }
 
 #[test]
+fn fold_permutations_preserve_ties_in_both_selectors() -> Result<()> {
+    let y = Labels::from_shape_fn(15, |i| i / 12);
+    let fit = |train: &Matrix, _: &Labels| Ok(train.ncols());
+    let score = |_: &usize, test: &Matrix, truth: &Labels| {
+        sklearn_rust::metrics::native::accuracy_score(truth, &test.column(0).mapv(|v| v as usize))
+    };
+    for reverse in [false, true] {
+        // Each feature scores 4/5 once and 1/5 twice.
+        let x = Matrix::from_shape_fn((15, 2), |(i, j)| {
+            let first = if (j == 0) == reverse { 8 } else { 0 };
+            f64::from(!(first..first + 3).contains(&i))
+        });
+        for backward in [false, true] {
+            let fit = SequentialFeatureSelector {
+                folds: 3,
+                backward,
+                ..Default::default()
+            }
+            .fit_classification(&x, &y, fit, score)?;
+            assert_eq!(fit.indices, [usize::from(backward)]);
+            assert_eq!(fit.cv_scores, [0.4]);
+        }
+        let r = RFECV {
+            folds: 3,
+            ..Default::default()
+        }
+        .fit_classification(&x, &y, fit, |&width| Ok(Vector::ones(width)), score)?;
+        assert_eq!(r.indices, [1]);
+        assert_eq!(r.cv_scores, [0.4, 0.4]);
+    }
+    Ok(())
+}
+
+#[test]
+fn compare_fold_totals_before_rounding_the_mean() -> Result<()> {
+    let x = array![[1., 1.], [1., 1.], [0., f64::EPSILON / 8.]];
+    let y = Vector::zeros(3);
+    let fit = |train: &Matrix, _: &Vector| Ok(train.ncols());
+    let s = SequentialFeatureSelector {
+        folds: 3,
+        ..Default::default()
+    }
+    .fit(&x, &y, fit, |_, test, _| Ok(test[[0, 0]]))?;
+    assert_eq!(s.indices, [1]);
+    let reversed = x.select(Axis(1), &[1, 0]);
+    let r = RFECV {
+        folds: 3,
+        ..Default::default()
+    }
+    .fit(
+        &reversed,
+        &y,
+        fit,
+        |&width| Ok(Vector::ones(width)),
+        |_, test, _| Ok(test[[0, 0]]),
+    )?;
+    assert_eq!(r.indices, [0, 1]);
+    assert_eq!(r.cv_scores, [2. / 3.; 2]);
+    Ok(())
+}
+
+#[test]
 fn equal_total_accuracy_prefers_the_narrower_path() -> Result<()> {
     // Both widths score six correct out of twenty. Dividing each fold by
     // five before summing rounds the second path up by one ulp.

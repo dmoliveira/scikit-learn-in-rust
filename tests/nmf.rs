@@ -15,6 +15,54 @@ fn check_kkt(factor: &Matrix, grad: &Matrix) {
 }
 
 #[test]
+fn reconstruction_error_includes_small_predictions_at_implicit_zeros() -> Result<()> {
+    for base in [10., 1e8] {
+        let x = array![[base, 0.], [base, 1.]];
+        let implicit = Features::from(&x).to_csr()?;
+        let explicit = CsrMatrix::new(
+            (2, 2),
+            vec![0, 2, 4],
+            vec![0, 1, 0, 1],
+            vec![base, 0., base, 1.],
+        )?;
+        let w = array![[1.], [1.]];
+        let h = array![[base, 0.5]];
+        let mut errors = Vec::new();
+        for rows in [
+            Features::from(&x),
+            Features::from(&implicit),
+            Features::from(&explicit),
+        ] {
+            let (fit, codes) = NMF::new(1).fit_transform_with_init(rows, Some((&w, &h)))?;
+            let residual = fit.inverse_transform(&codes)? - &x;
+            let direct = residual.mapv(|v| v * v).sum().sqrt();
+            assert!((direct - fit.reconstruction_err).abs() < 1e-9);
+            errors.push(fit.reconstruction_err);
+        }
+        assert!((errors[1] - errors[2]).abs() < 1e-9);
+    }
+    // A positive remainder can also have lost significant digits.
+    let x = array![
+        [4096., 0.25],
+        [4096., 0.],
+        [4096., 0.75],
+        [4096., 0.],
+        [4096., 1.25],
+        [4096., 1.5],
+        [4096., 0.],
+    ];
+    let mut cfg = NMF::new(1);
+    cfg.options.max_iter = 1;
+    let rows = Features::from(&x).to_csr()?;
+    let (fit, codes) =
+        cfg.fit_transform_with_init(&rows, Some((&Matrix::ones((7, 1)), &array![[4096., 0.5]])))?;
+    let residual = fit.inverse_transform(&codes)? - &x;
+    let direct = residual.mapv(|v| v * v).sum().sqrt();
+    assert!((direct - fit.reconstruction_err).abs() < 1e-10);
+    Ok(())
+}
+
+#[test]
 fn coordinate_solution_and_held_out_codes_satisfy_nonnegative_kkt() -> Result<()> {
     let x = array![
         [2., 0., 1., 0.],

@@ -3867,7 +3867,7 @@ fn check_books(
         ensure!(target == frame, "wrong reopened setting for {id}: {target}");
     }
     if generated.is_some() {
-        charts::recovery(browser, url)?;
+        charts::reader_recovery(browser, url)?;
     }
     browser.open(&format!("{url}notebooks/kmeans-motion.svg"))?;
     ensure!(
@@ -3893,6 +3893,46 @@ fn check_books(
         "unexpected animated SVG sequence: {replay}"
     );
     Ok(())
+}
+
+// Rustdoc embeds docs/svm.md at a different depth than the source guide.
+// Resolve the rendered links in Chrome. Check repository paths locally so
+// that a new proof or example can be verified before it reaches main.
+fn check_svm_guide(browser: &mut Browser, docs: &str) -> Result<()> {
+    browser.open(&format!("{docs}sklearn_rust/svm/index.html"))?;
+    let sources: Vec<String> = serde_json::from_value(browser.eval(
+        r#"
+        const repo = new URL('https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/');
+        const files = new Set();
+        for (const a of document.querySelectorAll('.docblock a[href]')) {
+            const u = new URL(a.href);
+            if (u.href.startsWith(repo.href)) {
+                files.add(decodeURIComponent(u.pathname.slice(repo.pathname.length)));
+            } else if (u.origin === location.origin) {
+                if (u.pathname === location.pathname) {
+                    if (u.hash && !el(decodeURIComponent(u.hash.slice(1))))
+                        throw Error('missing SVM section '+u.hash);
+                } else if (!(await fetch(u, {method:'HEAD'})).ok) {
+                    throw Error('missing SVM link '+u.href);
+                }
+            }
+        }
+        return [...files];
+    "#,
+    )?)?;
+    ensure!(!sources.is_empty(), "missing SVM guide source links");
+    let root = super::root()?;
+    for path in sources {
+        ensure!(root.join(&path).is_file(), "missing SVM source: {path}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Chrome and cargo doc --no-deps"]
+fn svm_guide_links() -> Result<()> {
+    let url = site::preview(super::root()?.join("target/doc").canonicalize()?, 0)?;
+    check_svm_guide(&mut Browser::launch()?, &url)
 }
 
 #[test]
@@ -4122,8 +4162,10 @@ pub fn lessons() -> Result<()> {
         "missing link to streaming lesson"
     );
     check_benchmarks(&mut browser, &url)?;
+    check_svm_guide(&mut browser, &format!("{url}api/"))?;
     check_evidence(&mut browser, &url)?;
     check_streams(&mut browser, &url, site::SITE)?;
+    charts::gallery_recovery(&mut browser, &url)?;
     check_books(
         &mut browser,
         &url,

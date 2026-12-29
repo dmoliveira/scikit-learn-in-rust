@@ -326,14 +326,12 @@ impl ChainedImputation {
         }
         Ok(z)
     }
-    /// Replay only the trained predictors, in exactly their original order.
+    /// Replay the trained predictors in their original order on each row,
+    /// including rows where every retained feature is missing.
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
         let mut z = self.initial.transform(x)?;
-        let all_missing = (0..z.ncols()).all(|j| (0..x.nrows()).all(|i| self.missing(x, i, j)));
-        if !all_missing {
-            for step in &self.sequence {
-                self.apply(step, x, &mut z, None)?;
-            }
+        for step in &self.sequence {
+            self.apply(step, x, &mut z, None)?;
         }
         self.append_flags(x, z)
     }

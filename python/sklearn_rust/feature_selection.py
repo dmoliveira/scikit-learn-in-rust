@@ -1,5 +1,6 @@
 """Dense and sparse feature scoring and selection."""
 import warnings
+from fractions import Fraction
 
 import numpy as np
 
@@ -298,6 +299,14 @@ class RFE(_MaskSelector):
         return self.estimator_.score(selected, y)
 
 
+def _fold_total(scores):
+    # Custom Python estimators run outside the Rust selector. Compare the
+    # same exact binary64 totals here, retaining NumPy's nonfinite behavior.
+    if not np.isfinite(scores).all():
+        return float(np.sum(scores))
+    return sum(Fraction(float(value)) for value in scores)
+
+
 class RFECV(RFE):
     """Score one elimination path per fold and refit at the best width."""
     _params = ("estimator", "step", "min_features_to_select", "cv")
@@ -319,10 +328,11 @@ class RFECV(RFE):
             results[f"split{i}_test_score"] = scores[i]
             results[f"split{i}_support"] = masks
             results[f"split{i}_ranking"] = ranks
-        results["mean_test_score"] = scores.mean(axis=0)
+        totals = [_fold_total(column) for column in scores.T]
+        results["mean_test_score"] = np.array([float(total / len(splits)) for total in totals])
         results["std_test_score"] = scores.std(axis=0)
         # First maximum in ascending width order keeps the smaller subset on ties.
-        best = np.argmax(scores.sum(axis=0))
+        best = np.argmax(totals) if np.isfinite(scores).all() else np.argmax(scores.sum(axis=0))
         self._refit(x, y, widths[best:])
         self.cv_results_ = results
         return self
@@ -387,9 +397,9 @@ class SequentialFeatureSelector(_MaskSelector):
                     test_y = None if y_arr is None else y_arr[test]
                     est = _with_target(_fresh_estimator(self.estimator).fit, x[train][:, cols], train_y)
                     scores.append(float(_with_target(est.score, x[test][:, cols], test_y)))
-                m = float(np.mean(scores))
-                if m > best_score:
-                    best_score, best_idx = m, c
+                total = _fold_total(scores)
+                if total > best_score:
+                    best_score, best_idx = total, c
             selected[best_idx] = self.direction == "forward"
         self.support_ = selected
         self.n_features_to_select_ = int(selected.sum())

@@ -100,6 +100,8 @@ const REFERENCES: &[(&str, &[&str])] = &[
             "src/preprocessing/multilabel.rs",
             "src/preprocessing/scaling.rs",
             "src/preprocessing/scaling/",
+            "src/preprocessing/standard.rs",
+            "src/preprocessing/standard/",
             "benchmarks/examples/robust/input.rs",
             "tests/encoding.rs",
             "tests/robust_scaling.rs",

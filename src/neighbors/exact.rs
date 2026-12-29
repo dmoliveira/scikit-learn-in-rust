@@ -7,6 +7,7 @@ use ndarray::ArrayViewMut1;
 
 mod average;
 pub(crate) use average::neighbor_mean;
+mod vote;
 
 #[cfg(feature = "full")]
 pub use ferrolearn_neighbors::Weights;
@@ -337,12 +338,6 @@ impl<I: ResponseIndex> FittedKNeighborsClassifier<I> {
         &self.classes
     }
 
-    fn add_votes(&self, edges: &[(usize, f64)], mut votes: ArrayViewMut1<f64>) {
-        for (i, w) in weighted(edges, self.weights) {
-            votes[self.encoded[i]] += w;
-        }
-    }
-
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
         self.predict_rows(x.into())
     }
@@ -357,14 +352,14 @@ impl<I: ResponseIndex> FittedKNeighborsClassifier<I> {
                 // Avoid a heap allocation per query for small class sets.
                 let mut local = [0.; 32];
                 let mut large;
-                let mut votes = if let Some(row) = local.get_mut(..self.classes.len()) {
+                let votes = if let Some(row) = local.get_mut(..self.classes.len()) {
                     ArrayViewMut1::from(row)
                 } else {
                     large = Vector::zeros(self.classes.len());
                     large.view_mut()
                 };
-                self.add_votes(edges, votes.view_mut());
-                Ok(self.classes[argmax(votes.view())])
+                let winner = vote::tally(edges, self.weights, &self.encoded, votes, false);
+                Ok(self.classes[winner])
             })
             .map(Labels::from_vec)
     }
@@ -387,8 +382,7 @@ impl<I: ResponseIndex> FittedKNeighborsClassifier<I> {
                         row[j] = 1.;
                     }
                 } else {
-                    self.add_votes(edges, row.view_mut());
-                    row /= row.sum();
+                    vote::tally(edges, self.weights, &self.encoded, row, true);
                 }
                 Ok(())
             })?;

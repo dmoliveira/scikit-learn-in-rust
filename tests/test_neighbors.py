@@ -9,6 +9,36 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+def test_kernel_density_preserves_standardized_distances_after_reload(restore):
+    largest = np.finfo(float).max
+    for h in (1., 1e200, 1e-200, np.nextafter(0., 1.), largest):
+        fit = rust.KernelDensity(bandwidth=h).fit([[-h], [h]])
+        query = [[-h], [0.], [h]]
+        # At either endpoint the other kernel is two bandwidths away.
+        edge = np.log((1 + np.exp(-2.)) / 2)
+        expected = np.array([edge, -.5, edge]) - np.log(h) - .5 * np.log(2 * np.pi)
+        for model in (fit, restore(fit)):
+            assert_allclose(model.score_samples(query), expected, atol=1e-12, rtol=0.)
+
+
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_matrix])
+def test_outlier_reachability_and_ratio_overflow(rows, restore):
+    model = rust.LocalOutlierFactor(n_neighbors=3, novelty=True)
+    x = rows([[0.], [0.], [0.], [np.finfo(float).max]])
+    fitted = restore(model.fit(x))
+    assert_array_equal(fitted.negative_outlier_factor_, [-1.] * 4)
+    assert_array_equal(fitted.score_samples(x), [-1.] * 4)
+    x = rows([[0.], [0.], [0.], [0.], [1e298]])
+    fitted = restore(model.fit(x))
+    assert_allclose(fitted.negative_outlier_factor_[-1], -1e308, rtol=1e-14)
+    assert_allclose(fitted.score_samples(rows([[-1e298]])), [-1e308], rtol=1e-14)
+    with pytest.raises(ValueError, match="overflow"):
+        fitted.fit(rows([[0.], [0.], [0.], [0.], [2e298]]))
+    with pytest.raises(ValueError, match="overflow"):
+        fitted.score_samples(rows([[-2e298]]))
+    assert_allclose(fitted.score_samples(rows([[-1e298]])), [-1e308], rtol=1e-14)
+
+
 @pytest.mark.parametrize("weights", ["uniform", "distance"])
 def test_neighbor_regression_and_imputation_retain_finite_means(weights, restore):
     a = 2.**60

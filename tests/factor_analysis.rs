@@ -16,6 +16,43 @@ fn observations(n: usize, p: usize) -> Matrix {
 }
 
 #[test]
+fn clipped_loadings_contribute_their_energy_to_the_likelihood() -> Result<()> {
+    let x = array![[-2., -1.], [2., 1.], [-1., -2.], [1., 2.]];
+    // The training covariance has eigenvalues 4.5 and 0.5. The second
+    // direction starts below the unit noise floor and has zero loading.
+    for k in [1, 2] {
+        for limit in [1, 2, 100] {
+            let fit = FactorAnalysis {
+                solver: FactorSolver::Exact,
+                tol: 1e-8,
+                max_iter: limit,
+                ..FactorAnalysis::new(k)
+            }
+            .fit(&x)?;
+            let cov = fit.get_covariance();
+            let minor = (cov[[0, 0]] + cov[[1, 1]] - 2. * cov[[0, 1]]) / 2.;
+            let direct =
+                -2. * (2. * std::f64::consts::TAU.ln() + (4.5 * minor).ln() + 1. + 0.5 / minor);
+            let ll = *fit.loglike().last().unwrap();
+            assert!((direct - ll).abs() < 1e-7);
+            assert!((fit.score_samples(&x)?.sum() - ll).abs() < 1e-7);
+            assert_eq!(fit.converged, limit == 100);
+            let expected = match limit {
+                1 => 1.,
+                2 => 0.75,
+                _ => 0.5,
+            };
+            assert!((minor - expected).abs() < 1e-3);
+        }
+    }
+    let flat = Matrix::zeros((4, 2));
+    let fit = FactorAnalysis::new(2).fit(&flat)?;
+    assert!(fit.converged);
+    assert!((fit.score_samples(&flat)?.sum() - fit.loglike().last().unwrap()).abs() < 1e-7);
+    Ok(())
+}
+
+#[test]
 fn posterior_means_and_likelihood_match_direct_covariance_solve() -> Result<()> {
     let x = observations(527, 7);
     let query = observations(16, 7) + 0.23;

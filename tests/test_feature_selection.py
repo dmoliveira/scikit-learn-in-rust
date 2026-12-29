@@ -93,6 +93,20 @@ def test_selected_names_follow_refits_and_empty_support():
     assert_array_equal(model.get_feature_names_out(), ["x2", "x3"])
 
 
+@pytest.mark.parametrize("layout", [np.asarray, csr_matrix])
+def test_large_timestamp_shifts_do_not_create_significant_features(layout):
+    for base in [0., 1_700_000_000_000_000.]:
+        flag = layout([[0.], [0.], [1.], [1.]])
+        y = base + np.array([0., 0., 0., .5])
+        r = 1 / np.sqrt(3)
+        assert_allclose(rust.r_regression(flag, y), [r], atol=1e-13, rtol=0)
+        assert_allclose(rust.f_regression(flag, y), [[1.], [1-r]], atol=1e-13, rtol=0)
+        values = layout(base + np.array([0., 0., .25, .25, .5, 1.])[:, None])
+        f = rust.SelectFpr(rust.f_classif, alpha=.05).fit(values, [0, 0, 0, 1, 1, 1])
+        assert_allclose(f.scores_, [4.5], atol=1e-13, rtol=0)
+        assert not f.get_support().any()
+
+
 def test_invalid_counts_constants_and_score_only_callbacks():
     x = [[0., 1.], [0., 2.], [0., 3.], [0., 5.]]
     y = [0, 0, 1, 1]
@@ -268,6 +282,30 @@ def _check_rfecv(actual, expected):
             assert_allclose(actual.cv_results_[key], values, rtol=1e-12, atol=1e-14)
         else:
             assert_array_equal(actual.cv_results_[key], values)
+
+
+def test_permuted_fold_scores_keep_the_first_candidate_and_narrowest_width():
+    class FirstColumn(Ridge):
+        def fit(self, X, y):
+            self.coef_ = np.ones(X.shape[1])
+            return self
+
+        def score(self, X, y):
+            return X[0, 0]
+
+    scores = np.array([[.8, .2], [.2, .2], [.2, .8]])
+    y = np.zeros(3)
+    for x in [scores, scores[::-1]]:
+        for direction in ["forward", "backward"]:
+            rule = rust.SequentialFeatureSelector(FirstColumn(), direction=direction, cv=3)
+            assert_array_equal(rule.fit(x, y).get_support(True), [int(direction == "backward")])
+        best = rust.RFECV(FirstColumn(), cv=3).fit(x, y)
+        assert_array_equal(best.get_support(True), [1])
+        assert_array_equal(best.cv_results_["mean_test_score"], [.4, .4])
+
+    close = np.array([[1., 1.], [1., 1.], [0., 2.**-54]])
+    assert_array_equal(rust.SequentialFeatureSelector(FirstColumn(), cv=3).fit(close, y).get_support(True), [1])
+    assert_array_equal(rust.RFECV(FirstColumn(), cv=3).fit(close[:, ::-1], y).get_support(True), [0, 1])
 
 
 def test_rfecv_step_does_not_score_skipped_subsets():

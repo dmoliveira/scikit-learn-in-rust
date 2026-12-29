@@ -5,6 +5,67 @@ use sklearn_rust::{
 };
 
 #[test]
+fn stage_losses_keep_their_scale_when_weighted_products_overflow_or_underflow() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [3.]];
+    let rows = Features::from(&x).to_csr()?;
+    let mut cfg = GradientBoostingRegressor::new()
+        .with_n_estimators(2)
+        .with_learning_rate(0.5)
+        .with_subsample(0.5)
+        .with_random_state(42);
+    cfg.options.init_zero = true;
+    // Whichever two rows are drawn, each step halves every residual.
+    for (target, scale) in [(4., 1.), (4., 4e307), (1., f64::from_bits(1)), (1e154, 8.)] {
+        let y = Vector::from_elem(4, target);
+        let w = Vector::from_elem(4, scale);
+        for features in [Features::from(&x), Features::from(&rows)] {
+            let fit = cfg.fit_with_sample_weight(features, &y, &w)?;
+            let (held, decrease) = fit.oob.as_ref().unwrap();
+            let mut previous = target * target;
+            for i in 0..2 {
+                let expected = previous / 4.;
+                assert!((fit.train_score[i] / expected - 1.).abs() < 1e-14);
+                assert_eq!(held[i], fit.train_score[i]);
+                assert!((decrease[i] / (previous - expected) - 1.).abs() < 1e-14);
+                previous = expected;
+            }
+        }
+    }
+    assert!(cfg.fit(&x, &Vector::from_elem(4, 1e155)).is_err());
+    Ok(())
+}
+
+#[test]
+fn unequal_stage_losses_use_the_weighted_mean_without_subsampling() -> Result<()> {
+    let x = Matrix::zeros((4, 1));
+    let y = array![4., 4., 4.5, 4.5];
+    let w = array![2e307, 2e307, 4e307, 4e307];
+    let mut cfg = GradientBoostingRegressor::new()
+        .with_n_estimators(1)
+        .with_learning_rate(0.5);
+    cfg.options.init_zero = true;
+    let fit = cfg.fit_with_sample_weight(&x, &y, &w)?;
+    let prediction = fit.predict(&x)?[0];
+    let expected = ((4. - prediction).powi(2) + 2. * (4.5 - prediction).powi(2)) / 3.;
+    assert!((fit.train_score[0] - expected).abs() < 1e-14);
+    assert!(fit.oob.is_none());
+    Ok(())
+}
+
+#[test]
+fn constant_binary_log_loss_survives_extreme_weight_scales() -> Result<()> {
+    let x = Matrix::zeros((4, 1));
+    let mut cfg = GradientBoostingClassifier::new().with_n_estimators(1);
+    cfg.options.init_zero = true;
+    for scale in [f64::from_bits(1), 1., 4e307] {
+        let w = Vector::from_elem(4, scale);
+        let fit = cfg.fit_with_sample_weight(&x, &array![0, 1, 0, 1], &w)?;
+        assert!((fit.train_score[0] - 2. * 2_f64.ln()).abs() < 1e-14);
+    }
+    Ok(())
+}
+
+#[test]
 fn shrinkage_halves_the_residual_at_every_stage() -> Result<()> {
     let x = array![[0.], [1.], [2.], [3.]];
     let y = array![1., 1., 3., 3.];

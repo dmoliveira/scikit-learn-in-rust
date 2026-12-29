@@ -27,8 +27,8 @@ pub(super) fn ready(browser: &mut Browser, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Only inject errors in the staged preview. The public audit uses real responses.
-pub(super) fn recovery(browser: &mut Browser, url: &str) -> Result<()> {
+/// Both local previews have individual readers. The public audit uses real responses.
+pub(super) fn reader_recovery(browser: &mut Browser, url: &str) -> Result<()> {
     let hook = browser.call(
         "Page.addScriptToEvaluateOnNewDocument",
         json!({"source":r#"
@@ -38,11 +38,6 @@ pub(super) fn recovery(browser: &mut Browser, url: &str) -> Result<()> {
                 const {pathname}=new URL(path,location.href);
                 if (!pathname.includes('/notebooks/') || !pathname.endsWith('.json')) return request(path,options);
                 const file=pathname.split('/').pop();
-                if (!location.pathname.endsWith('.html')) {
-                    if (file==='kde.json' || file==='kmeans.json') reads.push(file);
-                    if (file==='kde.json') return new Response('',{status:504});
-                    return request(path,options);
-                }
                 const n=reads.push(options?.cache ?? 'default');
                 if (n===1) window.started=performance.now();
                 if (n===2 && performance.now()-started<950) throw Error('immediate retry');
@@ -116,6 +111,29 @@ pub(super) fn recovery(browser: &mut Browser, url: &str) -> Result<()> {
             )?;
         }
     }
+    browser.call("Page.removeScriptToEvaluateOnNewDocument", hook)?;
+    Ok(())
+}
+
+/// Only the full site has a gallery at `/`. The standalone preview serves
+/// `target/notebooks` and the assets needed to read those pages.
+pub(super) fn gallery_recovery(browser: &mut Browser, url: &str) -> Result<()> {
+    let hook = browser.call(
+        "Page.addScriptToEvaluateOnNewDocument",
+        json!({"source":r#"
+            const request=window.fetch;
+            window.reads=[];
+            window.fetch=async (path,options)=>{
+                const {pathname}=new URL(path,location.href);
+                if (pathname.endsWith('/notebooks/kde.json')) {
+                    reads.push('kde.json');
+                    return new Response('',{status:504});
+                }
+                if (pathname.endsWith('/notebooks/kmeans.json')) reads.push('kmeans.json');
+                return request(path,options);
+            };
+        "#}),
+    )?;
     // Both cards become visible together. A failed download must not
     // reload the adjacent animation or break the saved result link.
     browser.resize(1280, 900, 1.)?;
@@ -146,5 +164,6 @@ fn notebook_chart_recovery() -> Result<()> {
     let url = super::site::preview(site, 0)?;
     let mut browser = Browser::launch()?;
     browser.resize(320, 850, 1.)?;
-    recovery(&mut browser, &url)
+    reader_recovery(&mut browser, &url)?;
+    gallery_recovery(&mut browser, &url)
 }

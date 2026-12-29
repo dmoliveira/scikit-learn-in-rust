@@ -18,6 +18,16 @@ X = np.array([[3.], [1.], [2.], [0.]])
 WEIGHTS = [1., .5, 1.5, 0.]
 
 
+@pytest.mark.parametrize("n", [3, 4, 8, 23, 41, 128])
+def test_constant_decimal_gamma_uses_the_zero_variance_fallback(n):
+    x = np.full((n, 1), .1)
+    for train in (x, sparse.csr_array(x)):
+        model = OneClassSVM().fit(train)
+        assert model._gamma == 1.
+        assert_allclose(model.score_samples([[.1], [.2]]), n / 2 * np.exp([0., -.01]),
+                        rtol=0, atol=1e-12)
+
+
 def test_capped_rows_bound_the_offset_but_a_free_row_fixes_it():
     model = OneClassSVM(kernel="linear").fit(X)
     assert_array_equal(model.support_, [1, 3])

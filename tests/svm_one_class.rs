@@ -1,9 +1,52 @@
 use ndarray::ShapeBuilder;
 use sklearn_rust::{
-    Matrix, Vector, array,
+    Matrix, Result, Vector, array,
     csr::Features,
-    svm::{Kernel, OneClassSVM},
+    svm::{Kernel, KernelOptions, OneClassSVM},
 };
+
+#[test]
+fn repeated_decimal_readings_have_zero_variance() -> Result<()> {
+    let q = array![[0.1], [0.2]];
+    let cfg = OneClassSVM::default();
+    for n in [3, 4, 8, 23, 41, 128] {
+        let x = Matrix::from_elem((n, 1), 0.1);
+        let sparse = Features::from(&x).to_csr()?;
+        assert_eq!(KernelOptions::scaled_gamma(&x)?, 1.);
+        for input in [Features::from(&x), Features::from(&sparse)] {
+            for fit in [
+                cfg.fit(input)?,
+                cfg.fit_with_reference_updates(input, None, true)?,
+            ] {
+                assert_eq!(fit.kernel(), Kernel::Rbf(1.));
+                let scores = fit.score_samples(&q)?;
+                let mass = n as f64 / 2.;
+                assert!((scores[0] - mass).abs() < 1e-12);
+                assert!((scores[1] - mass * (-0.01f64).exp()).abs() < 1e-12);
+            }
+            assert_eq!(
+                cfg.with_kernel(Kernel::Rbf(3.)).fit(input)?.kernel(),
+                Kernel::Rbf(3.)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn automatic_rbf_scale_resolves_small_spreads_and_implicit_zeros() -> Result<()> {
+    for offset in [0., 2f64.powi(52)] {
+        let x = array![[0.], [1.], [2.], [3.]] + offset;
+        let sparse = Features::from(&x).to_csr()?;
+        for input in [Features::from(&x), Features::from(&sparse)] {
+            assert_eq!(
+                OneClassSVM::default().fit(input)?.kernel(),
+                Kernel::Rbf(0.8)
+            );
+        }
+    }
+    Ok(())
+}
 
 #[test]
 fn rbf_boundary_mass_and_novelty() {

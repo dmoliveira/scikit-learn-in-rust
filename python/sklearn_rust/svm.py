@@ -293,6 +293,11 @@ def _kernel_gamma(x, kernel, gamma):
     if np.count_nonzero(values) != values.size:
         values = values[values != 0.]
     size = x.shape[0] * x.shape[1]
+    # Summing identical decimals can produce a mean different from every
+    # reading. A nonzero constant must also occupy every sparse coordinate.
+    if size and values.size == size and values[0] == values[-1] and np.isfinite(values[0]):
+        if values.min() == values.max():
+            return 1.
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         mean = values.sum() / size
         ss = np.square(values - mean).sum()

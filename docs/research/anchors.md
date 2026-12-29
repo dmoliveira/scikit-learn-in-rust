@@ -70,7 +70,7 @@ or a count for each chart when run without a name. The Rust runner
 executes the cells, checks their saved output and matches each summary,
 SVG title and table value to
 the [reference archive](notebook-anchors.json). The archive records the
-calculation at [`01f75936`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/01f75936df115161a29f478ae7c5911601d65dca);
+calculation at [`94667ca9`](https://github.com/dmoliveira/scikit-learn-in-rust/tree/94667ca96de2a14ab7352a227c2155d3e67baedf);
 use the checkout containing the table to check it. Its hash checks cover
 the `.ipynb` files and the calculation script.
 The [independent check](../../benchmarks/notebook_anchors.py) reproduces

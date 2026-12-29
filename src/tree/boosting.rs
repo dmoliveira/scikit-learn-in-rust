@@ -281,6 +281,40 @@ fn residuals(y: Target<'_>, raw: &Matrix, grad: &mut Matrix, loss: &mut Vector) 
     Ok(())
 }
 
+fn mean_loss(loss: &Vector, weights: &Vector) -> f64 {
+    let sum = weights.dot(loss);
+    let mean = sum / weights.sum();
+    if sum.is_normal() && mean.is_finite() {
+        return mean;
+    }
+    // A perfect fit is common. Distinguish it from products rounded to zero.
+    if sum == 0. && !weights.iter().zip(loss).any(|(&w, &v)| w > 0. && v > 0.) {
+        return 0.;
+    }
+    exact_mean_loss(loss, weights)
+}
+
+#[cold]
+fn exact_mean_loss(loss: &Vector, weights: &Vector) -> f64 {
+    use crate::binary_units::{integer, rounded_ratio};
+    use num_bigint::BigInt;
+
+    // The weighted sum can overflow or lose subnormal products before
+    // division. Accumulate products in units of 2^-2148 and mass in 2^-1074.
+    const UNIT: i32 = -1074;
+    let mut sum = BigInt::default();
+    let mut mass = BigInt::default();
+    for (&w, &v) in weights.iter().zip(loss) {
+        if w > 0. {
+            let weight = integer(w, UNIT);
+            sum += &weight * integer(v, UNIT);
+            mass += weight;
+        }
+    }
+    // The stage has positive mass and residuals checked every row's loss.
+    rounded_ratio(sum, mass, UNIT).expect("a weighted mean of finite losses is finite")
+}
+
 fn newton_leaves(tree: &mut Tree, x: Features<'_>, gradient: &Vector, w: &Vector, k: usize) {
     let mut sums = vec![(0., 0.); tree.nodes.len()];
     for (i, &weight) in w.iter().enumerate() {
@@ -362,7 +396,7 @@ fn train(
                 return Err("subsampling requires positive weight inside and outside every sample");
             }
             if stage == 0 {
-                previous = held.dot(&loss) / held.sum();
+                previous = mean_loss(&loss, &held);
             }
         }
         let start = trees.len();
@@ -382,9 +416,9 @@ fn train(
         }
         update(x, &mut raw, &trees[start..], rate);
         residuals(y, &raw, &mut grad, &mut loss)?;
-        scores[stage] = inbag.dot(&loss) / inbag.sum();
+        scores[stage] = mean_loss(&loss, &inbag);
         if let Some((history, improvement)) = &mut oob {
-            history[stage] = held.dot(&loss) / held.sum();
+            history[stage] = mean_loss(&loss, &held);
             improvement[stage] = previous - history[stage];
             previous = history[stage];
         }

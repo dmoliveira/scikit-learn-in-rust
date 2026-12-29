@@ -232,6 +232,93 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- The last charts in the [fourth row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/notebooks/fourth-row.ipynb)
+  and [repeated sensor](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/notebooks/repeat-sensor.ipynb)
+  Rust notebooks now reflect changes to the learning rate or the readings
+  ([#957](https://github.com/dmoliveira/scikit-learn-in-rust/issues/957)).
+- The [SVM guide](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md)
+  links to proofs, tests, fitted state and measurement data from both the
+  repository and the [Rust API](https://dmoliveira.github.io/scikit-learn-in-rust/api/sklearn_rust/svm/)
+  ([#956](https://github.com/dmoliveira/scikit-learn-in-rust/issues/956)).
+- The [local notebook reader check](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/anchors.md#reproduce-from-the-repository-root)
+  runs after `cargo xtask notebooks`. The separate gallery check runs
+  against the full site ([#964](https://github.com/dmoliveira/scikit-learn-in-rust/issues/964)).
+- The Rust library archive omits three [traffic profiling examples](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/online.md#reproduce-the-measurements)
+  that need a CSV from the separate CLI package. Run them from a checkout
+  ([#959](https://github.com/dmoliveira/scikit-learn-in-rust/issues/959)).
+- `LocalOutlierFactor` keeps finite training and novelty scores when
+  intermediate sums overflow in dense or CSR neighborhoods. A final score
+  outside the `f64` range now returns an error
+  ([#966](https://github.com/dmoliveira/scikit-learn-in-rust/issues/966)).
+- `KernelDensity` preserves finite Gaussian log densities when squaring
+  the distance before scaling by the bandwidth would overflow or underflow
+  ([#976](https://github.com/dmoliveira/scikit-learn-in-rust/issues/976)).
+- Gradient boosting keeps finite training and out-of-bag losses when
+  multiplying row losses by very large or small weights would overflow
+  or round away the error
+  ([#969](https://github.com/dmoliveira/scikit-learn-in-rust/issues/969)).
+- `RandomForestRegressor` and `ExtraTreesRegressor` keep finite predictions
+  when the sum of the tree responses overflows, including out-of-bag
+  predictions. `BaggingRegressor` also preserves tiny contributions that
+  would round to zero before addition
+  ([#973](https://github.com/dmoliveira/scikit-learn-in-rust/issues/973)).
+- `GaussianProcessRegressor` with `normalize_y` preserves uncertainty
+  when closely spaced readings share a large offset. The
+  [repeated sensor example](https://github.com/dmoliveira/scikit-learn-in-rust/issues/955)
+  gives the same variance after swapping readings. When the mean falls
+  between adjacent floats, results can differ from scikit-learn's rounded mean.
+- Native `GaussianNB` and the CSV CLI retain class odds when a varying
+  sensor has identical fitted means and variances across classes
+  ([#952](https://github.com/dmoliveira/scikit-learn-in-rust/issues/952)).
+- `Workflow::score` rejects identical decimal targets and scores varying
+  targets even when their squares underflow
+  ([#951](https://github.com/dmoliveira/scikit-learn-in-rust/issues/951)).
+- `NMF` and `MiniBatchNMF` include small predictions at implicit CSR zeros
+  in the Frobenius loss even when large stored entries dominate a row
+  ([#946](https://github.com/dmoliveira/scikit-learn-in-rust/issues/946)).
+- Linear `KernelPCA` preserves gaps between large timestamps by shifting
+  shared offsets before forming products. Refit affected models to update
+  the spectrum ([#942](https://github.com/dmoliveira/scikit-learn-in-rust/issues/942)).
+- Dense `PCA` assigns zero variance to identical decimal rows and rejects
+  variance-fraction requests on constant data
+  ([#943](https://github.com/dmoliveira/scikit-learn-in-rust/issues/943)).
+- Inverse whitening uses the forward scale for tiny and constant scores
+  ([#944](https://github.com/dmoliveira/scikit-learn-in-rust/issues/944)).
+- `IncrementalPCA` keeps the noise variance of the stacked design when
+  the latest batch has one row per retained component
+  ([#945](https://github.com/dmoliveira/scikit-learn-in-rust/issues/945)).
+- `r_regression`, `f_regression` and `f_classif` preserve small differences
+  on top of large timestamps in dense and CSR data
+  ([#940](https://github.com/dmoliveira/scikit-learn-in-rust/issues/940)).
+- `RFECV` and `SequentialFeatureSelector` compare exact totals of validation
+  scores, preserving ties when fold scores arrive in a different order
+  ([#941](https://github.com/dmoliveira/scikit-learn-in-rust/issues/941)).
+- `PLSRegression` and `PLSCanonical` try another response when the first
+  has zero projection onto the predictors
+  ([#938](https://github.com/dmoliveira/scikit-learn-in-rust/issues/938)).
+- `FactorAnalysis` evaluates likelihood on the fitted covariance, including
+  directions with zero loadings. At the iteration limit, the returned
+  noise variances now match the last likelihood in the history
+  ([#939](https://github.com/dmoliveira/scikit-learn-in-rust/issues/939)).
+- Dense median fills in `SimpleImputer` and `IterativeImputer` preserve
+  identical readings down to the smallest positive `f64`, matching CSR
+  ([#935](https://github.com/dmoliveira/scikit-learn-in-rust/issues/935)).
+- `IterativeImputer` replays fitted predictions for a fully missing row
+  even when it is the only row in the query. Scikit-learn 1.10.0 can
+  return the initial fills in that case
+  ([#937](https://github.com/dmoliveira/scikit-learn-in-rust/issues/937)).
+- Balanced `NuSVC` fits at `nu=1` keep feasible class weights when the
+  minority row comes first
+  ([#933](https://github.com/dmoliveira/scikit-learn-in-rust/issues/933)).
+- The [automatic SVM kernel scale](docs/svm.md) uses `gamma=1` for
+  identical decimal readings. Refit affected models to update the scale
+  ([#934](https://github.com/dmoliveira/scikit-learn-in-rust/issues/934)).
+- `KNeighborsClassifier` and `RadiusNeighborsClassifier` keep the smaller
+  class ID when different inverse distances give both labels the same vote
+  ([#931](https://github.com/dmoliveira/scikit-learn-in-rust/issues/931)).
+- `LabelPropagation` and `LabelSpreading` preserve class probabilities on
+  distant queries when RBF weights underflow
+  ([#932](https://github.com/dmoliveira/scikit-learn-in-rust/issues/932)).
 - Classification trees keep zero-gain splits that enable later predictions,
   such as the first split in XOR with equal sample weights. These splits
   contribute zero feature importance

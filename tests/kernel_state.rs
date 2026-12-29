@@ -146,6 +146,35 @@ fn distinguish_absent_axes_from_an_empty_projection() -> Test {
 }
 
 #[test]
+fn translated_linear_kernel_preserves_queries_and_offsets_after_reload() -> Test {
+    let x = array![[1.7e9, 0.], [1.7e9 + 1., 1.], [1.7e9 + 2., 0.]];
+    let q = array![[1.7e9 + 4., 5.], [0., 1.]];
+    let sparse = Features::from(&x).to_csr()?;
+    let sq = Features::from(&q).to_csr()?;
+    for rows in [Features::from(&x), Features::from(&sparse)] {
+        let fit = KernelPCA::new(2).fit(rows)?;
+        let state = to_value(&fit)?;
+        assert!(state.get("raw_offset").is_none());
+        let copy: KernelProjection = from_value(state.clone())?;
+        assert_eq!(
+            copy.projection_coefficients(),
+            fit.projection_coefficients()
+        );
+        assert_eq!(copy.transform(&sq)?, fit.transform(&sq)?);
+        assert_eq!(copy.transform(&q)?, fit.transform(&q)?);
+        reject::<KernelProjection>(
+            &state,
+            &[
+                ("/origin/0/1", json!(3)),
+                ("/origin/0/0", json!(2)),
+                ("/kernel", json!("Cosine")),
+            ],
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn centered_kernel_coordinates_and_their_inverse_share_one_spectrum() -> Test {
     let x = array![[1., 2.], [2., 5.], [3., 1.], [7., 4.], [9., 1.]];
     let query = array![[-2., 0.], [4., 5.]];
@@ -154,6 +183,7 @@ fn centered_kernel_coordinates_and_their_inverse_share_one_spectrum() -> Test {
     assert!(z.column(2).iter().all(|&v| v == 0.));
     let state = to_value(&fit)?;
     assert!(state.get("coef").is_none());
+    assert!(state.get("origin").is_none());
     let copy: KernelProjection = from_value(state.clone())?;
     assert_eq!(copy.training_coordinates(), fit.training_coordinates());
     assert_eq!(copy.transform(&query)?, z);

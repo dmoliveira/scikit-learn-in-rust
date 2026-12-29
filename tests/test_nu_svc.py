@@ -19,6 +19,20 @@ Y = np.array([4, 9, 4, 9])
 W = np.array([.5, 1., .25, .25])
 
 
+@pytest.mark.parametrize("minority", [0, 41])
+def test_saturating_sample_weights_are_feasible_in_both_orders(minority):
+    # Rust's balanced multipliers, supplied as explicit sample weights.
+    x = np.ones((42, 1))
+    x[minority] = -1.
+    y = np.where(x[:, 0] < 0, 4, 9)
+    w = np.where(y == 4, 21., 21. / 41.)
+    for rows in (x, sparse.csr_matrix(x)):
+        fit = NuSVC(nu=1., kernel="linear").fit(rows, y, sample_weight=w)
+        assert_array_equal(fit.n_support_, [1, 41])
+        assert_array_equal(fit.predict([[-1.], [1.]]), [4, 9])
+        assert_allclose(fit.decision_function(x), x[:, 0], rtol=0, atol=1e-12)
+
+
 @pytest.mark.parametrize("storage", [np.asarray, sparse.csc_matrix, sparse.coo_array])
 @pytest.mark.parametrize("weights, slope, bias", [(None, .5, -1.5), (W, .4, -1.2)])
 def test_row_weights_change_the_bias_interval(storage, weights, slope, bias):
