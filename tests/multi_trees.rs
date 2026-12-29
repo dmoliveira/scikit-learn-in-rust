@@ -154,6 +154,63 @@ fn weighted_marginals_use_the_same_population_before_multiplication() -> Result<
 }
 
 #[test]
+fn class_balancing_only_needs_representable_final_weights() -> Result<()> {
+    let x = Matrix::zeros((4, 1));
+    let cfg = RandomForestClassifier::new()
+        .with_n_estimators(1)
+        .with_bootstrap(false);
+    let mode = ForestClassWeight::Balanced;
+    let tiny = f64::from_bits(1);
+    let w = array![1., 2., 1., tiny];
+    // The rare class needs a multiplier of 2 / tiny. The second
+    // output is constant, so the two classes still get equal weight.
+    let y = array![[0, 7], [0, 7], [0, 7], [1, 7]];
+    let (fit, _) = cfg.fit_multiple_with_sampling(&x, &y, &w, mode, None)?;
+    let p = fit.predict_proba(&x)?;
+    assert_eq!(p[0], Matrix::from_elem((4, 2), 0.5));
+    assert_eq!(p[1], Matrix::ones((4, 1)));
+
+    // Here both multipliers fit individually. Their product is 2^1072
+    // for the first row, but all four adjusted weights are exactly 1/4.
+    let a = 2_f64.powi(-537);
+    let y = array![[1, 1], [1, 0], [0, 1], [0, 0]];
+    let weights = array![tiny, a, a, 1.];
+    let (fit, _) = cfg.fit_multiple_with_sampling(&x, &y, &weights, mode, None)?;
+    for p in fit.predict_proba(&x)? {
+        assert_eq!(p, Matrix::from_elem((4, 2), 0.5));
+    }
+    // A duplicated rare label makes the final weight itself overflow.
+    let both = array![[0, 0], [0, 0], [0, 0], [1, 1]];
+    assert!(
+        cfg.fit_multiple_with_sampling(&x, &both, &w, mode, None)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn overflowing_tree_votes_use_the_correct_row_and_output() -> Result<()> {
+    let x = Matrix::zeros((8, 2));
+    let csr = Features::from(&x).to_csr()?;
+    let values = [f64::MAX, 4., -1e308];
+    let y = Matrix::from_shape_fn((8, 3), |(_, j)| values[j]);
+    let fit = RandomForestRegressor::new()
+        .with_n_estimators(64)
+        .with_random_state(0)
+        .with_oob_score(true)
+        .fit_multiple(&csr, &y, None)?;
+    let held = fit.out_of_bag.as_ref().unwrap();
+    assert!(held.counts.iter().all(|&n| n > 1 && n < 64));
+    assert_eq!(held.predictions, y);
+    assert_eq!(held.score, 1.);
+    let query = Matrix::zeros((1027, 2));
+    let expected = Matrix::from_shape_fn((1027, 3), |(_, j)| values[j]);
+    assert_eq!(fit.predict(&query)?, expected);
+    assert_eq!(fit.predict(&Features::from(&query).to_csr()?)?, expected);
+    Ok(())
+}
+
+#[test]
 fn bootstrap_counts_and_oob_scores_are_shared_across_outputs() -> Result<()> {
     let x = array![[0.], [1.], [2.], [3.]];
     let y = array![[7, 1], [9, 2], [9, 2], [7, 2]];

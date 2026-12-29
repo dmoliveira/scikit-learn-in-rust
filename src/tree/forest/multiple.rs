@@ -46,29 +46,34 @@ impl ForestTarget for Multiple<'_> {
         };
         // All marginals must see the original population, including for
         // correlated outputs. A sequential rebalance would change the next one.
-        let mut factors = vec![0.; y.width];
+        let mut totals = vec![0.; y.width];
         for (row, &w) in y.codes.rows().into_iter().zip(weights.iter()) {
             for &code in row {
-                factors[code] += w;
+                totals[code] += w;
             }
         }
-        let mut offset = 0;
+        let mut factors = Vec::with_capacity(y.width);
         for names in &y.classes {
-            let block = &mut factors[offset..offset + names.len()];
+            let start = factors.len();
+            let block = &totals[start..start + names.len()];
             let (total, k) = balance_scale(block, sampled)?;
-            for mass in block {
-                if *mass > 0. {
-                    *mass = total / (k * *mass);
+            let (num, exp) = libm::frexp(total);
+            for &mass in block {
+                if mass == 0. {
+                    // An absent bootstrap class has no positive rows to adjust.
+                    factors.push((0., 0));
+                } else {
+                    // Keep total / (k * mass) in the ordinary operation order.
+                    // A rare class can need a multiplier larger than f64::MAX.
+                    let (den, e) = libm::frexp(mass);
+                    let (fraction, shift) = libm::frexp(num / (k * den));
+                    factors.push((fraction, exp - e + shift));
                 }
             }
-            offset += names.len();
         }
         for (row, w) in y.codes.rows().into_iter().zip(weights.iter_mut()) {
             if *w > 0. {
-                *w *= row.iter().map(|&c| factors[c]).product::<f64>();
-                if !w.is_finite() || *w <= 0. {
-                    return Err("invalid product of class weights; rescale weights");
-                }
+                *w = balanced_weight(*w, row.iter().map(|&c| factors[c]))?;
             }
         }
         if sampled {
@@ -76,6 +81,28 @@ impl ForestTarget for Multiple<'_> {
         }
         Ok(())
     }
+}
+
+// Even when every factor fits, their product can overflow before the
+// original row weight brings it back into range. Keep its fraction in
+// [0.5, 1) and apply the combined exponent only to the final weight.
+fn balanced_weight(w: f64, factors: impl Iterator<Item = (f64, i32)>) -> Result<f64> {
+    let (mut product, mut shift) = (1., 0_i64);
+    for (fraction, exp) in factors {
+        product *= fraction;
+        shift += i64::from(exp);
+        if product < 0.5 {
+            product *= 2.;
+            shift -= 1;
+        }
+    }
+    let (weight, exp) = libm::frexp(w);
+    let err = "invalid product of class weights; rescale weights";
+    let power = i32::try_from(shift + i64::from(exp)).map_err(|_| err)?;
+    let adjusted = libm::scalbn(weight * product, power);
+    (adjusted.is_finite() && adjusted > 0.)
+        .then_some(adjusted)
+        .ok_or(err)
 }
 
 /// Each tree averages impurity across outputs. Prediction averages the

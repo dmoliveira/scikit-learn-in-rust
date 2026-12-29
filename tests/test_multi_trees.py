@@ -64,6 +64,22 @@ def test_all_outputs_vote_for_a_single_partition(family, task):
             assert_allclose(saved.score(query, y, w), ref.score(x, y, w))
 
 
+@pytest.mark.parametrize("family", FORESTS)
+def test_tiny_balanced_rows_keep_their_weight_and_bootstrap_membership(family):
+    x = sparse.csr_matrix(np.arange(4.)[:, None])
+    y = np.array([[1, 1], [1, 0], [0, 1], [0, 0]])
+    a = 2. ** -537
+    w = [a * a, a, a, 1.]
+    opts = dict(bootstrap=True, n_estimators=64, oob_score=True)
+    fit = estimator(family, "Classifier", class_weight="balanced", **opts).fit(x, y, w)
+    # All four effective weights are 1/4 after multiplying the two factors.
+    control = estimator(family, "Classifier", **opts).fit(x, y)
+    assert_array_equal(fit.apply(x), control.apply(x))
+    assert_array_equal(fit.oob_counts_, control.oob_counts_)
+    assert_array_equal(fit.oob_decision_function_, control.oob_decision_function_)
+    assert_array_equal(fit.predict_proba(x), control.predict_proba(x))
+
+
 @pytest.mark.parametrize("family", FAMILIES)
 @pytest.mark.parametrize("mode", ["balanced", [{7: 2.}, {3: .5}, {2: 3.}]])
 def test_each_class_weight_uses_its_original_column(family, mode):
