@@ -9,6 +9,20 @@ use libm::scalbn;
 use ndarray::ArrayView1;
 use num_bigint::{BigInt, Sign};
 
+mod stats;
+pub use stats::{TargetEncoding, WeightedTargetMap};
+
+// Only the opt-in methods retain per-key statistics. The regular fit drops
+// the moments immediately after each category's estimate is computed.
+#[derive(Default)]
+pub(super) struct Retained {
+    columns: Vec<Vec<Moments>>,
+    weight_unit: i32,
+    target_unit: i32,
+    smooth: BigInt,
+    held_support: Option<Matrix>,
+}
+
 // Exact binary units keep both products and fold complements independent of
 // the scale of the held-out rows. In particular, no large total is subtracted.
 #[derive(Clone, Default)]
@@ -64,8 +78,8 @@ fn aggregate(
     mass: ArrayView1<'_, BigInt>,
     sums: &[BigInt],
     scratch: &mut Vec<(usize, Moments, Moments)>,
-    mut exclude: impl FnMut(&[usize], usize, &Moments),
-) -> Moments {
+    mut exclude: impl FnMut(&[usize], usize, &Moments) -> Result<()>,
+) -> Result<Moments> {
     scratch.clear();
     let mut all = Moments::default();
     for group in rows.chunk_by(|&i, &j| folds[i] == folds[j]) {
@@ -83,11 +97,11 @@ fn aggregate(
         let start = end - size;
         let mut complement = before.clone();
         complement.add(&suffix);
-        exclude(&rows[start..end], folds[rows[start]], &complement);
+        exclude(&rows[start..end], folds[rows[start]], &complement)?;
         suffix.add(part);
         end = start;
     }
-    all
+    Ok(all)
 }
 
 impl<T: PartialOrd + Clone> TargetEncoder<T> {
@@ -104,7 +118,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         y: &Vector,
         weights: &Vector,
     ) -> Result<TargetMap<T>> {
-        Ok(self.learn_weighted(x, y, weights, Split::Full)?.0)
+        Ok(self.learn_weighted(x, y, weights, Split::Full, None)?.0)
     }
 
     /// Fit a full weighted map and encode each row using its fold complement.
@@ -136,7 +150,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         folds: &Labels,
         weights: &Vector,
     ) -> Result<(TargetMap<T>, Matrix)> {
-        let (fit, output) = self.learn_weighted(x, y, weights, Split::Assigned(folds))?;
+        let (fit, output) = self.learn_weighted(x, y, weights, Split::Assigned(folds), None)?;
         Ok((fit, output.unwrap()))
     }
 
@@ -146,6 +160,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         y: &Vector,
         weights: &Vector,
         split: Split<'_>,
+        retained: Option<&mut Retained>,
     ) -> Result<(TargetMap<T>, Option<Matrix>)> {
         let smooth = match (self.target_type, self.smooth) {
             (TargetType::Continuous, Some(smooth)) => smooth,
@@ -157,7 +172,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         };
         let t = self.validate(x, y)?;
         sample_weight::check(Some(weights), x.nrows(), Rules::POSITIVE)?;
-        self.learn_fixed(x, &t, split, smooth, weights)
+        self.learn_fixed(x, &t, split, smooth, weights, retained)
     }
 
     pub(super) fn learn_fixed(
@@ -167,6 +182,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         split: Split<'_>,
         smooth: f64,
         weights: &Vector,
+        mut retained: Option<&mut Retained>,
     ) -> Result<(TargetMap<T>, Option<Matrix>)> {
         let (n, p) = x.dim();
         let training = !matches!(split, Split::Full);
@@ -190,13 +206,15 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
                 .collect();
 
         let mut output = training.then(|| Matrix::zeros((p, n)));
+        let mut support = (training && retained.is_some()).then(|| Matrix::zeros((p, n)));
         let mut order: Vec<_> = (0..n).collect();
         order.sort_unstable_by_key(|&i| (folds[i], i));
         let mut priors = vec![Moments::default(); count];
         let mut scratch = Vec::new();
         let global = aggregate(&order, &folds, mass, &sums, &mut scratch, |_, f, m| {
-            priors[f] = m.clone()
-        });
+            priors[f] = m.clone();
+            Ok(())
+        })?;
         if training && priors.iter().any(Moments::empty) {
             return Err("every training fold complement must have positive weight mass");
         }
@@ -213,6 +231,9 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
                 None => groups.clone().map(|g| col[g[0]].clone()).collect(),
             };
             let mut table = Matrix::from_elem((keys.len(), 1), mean);
+            let mut stats = retained
+                .as_ref()
+                .map(|_| vec![Moments::default(); keys.len()]);
             for (idx, rows) in groups.enumerate() {
                 let code = if self.categories.is_some() {
                     keys.binary_search_by(|a| compare(a, &col[rows[0]])).ok()
@@ -230,14 +251,35 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
                         for &i in held {
                             z[[j, i]] = estimate;
                         }
+                        if code.is_some()
+                            && let Some(m) = &mut support
+                        {
+                            let included = train.support(weight_unit)?;
+                            for &i in held {
+                                m[[j, i]] = included;
+                            }
+                        }
                     }
-                });
+                    Ok(())
+                })?;
                 if let Some(k) = code {
                     table[[k, 0]] = all.estimate(&global, &smooth, target_unit);
+                    if let Some(column) = &mut stats {
+                        column[k] = all;
+                    }
                 }
+            }
+            if let (Some(store), Some(column)) = (&mut retained, stats) {
+                store.columns.push(column);
             }
             categories.push(keys);
             encodings.push(table);
+        }
+        if let Some(store) = retained {
+            store.weight_unit = weight_unit;
+            store.target_unit = target_unit;
+            store.smooth = smooth;
+            store.held_support = support.map(Matrix::reversed_axes);
         }
         let fit = TargetMap {
             categories,
