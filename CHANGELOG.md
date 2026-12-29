@@ -228,6 +228,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- The last charts in the [fourth row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/notebooks/fourth-row.ipynb)
+  and [repeated sensor](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/notebooks/repeat-sensor.ipynb)
+  Rust notebooks now reflect changes to the learning rate or the readings
+  ([#957](https://github.com/dmoliveira/scikit-learn-in-rust/issues/957)).
 - The [SVM guide](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/svm.md)
   links to proofs, tests, fitted state and measurement data from both the
   repository and the [Rust API](https://dmoliveira.github.io/scikit-learn-in-rust/api/sklearn_rust/svm/)
