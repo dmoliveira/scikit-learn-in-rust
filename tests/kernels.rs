@@ -27,6 +27,39 @@ fn sparse_distance_kernels_do_not_regroup_the_longer_rows_tail() -> Result<()> {
 }
 
 #[test]
+fn linear_kernel_pca_preserves_timestamp_gaps_in_both_layouts() -> Result<()> {
+    for start in [0., 100., 1_700_000_000., -1_700_000_000.] {
+        let x = array![[start], [start + 1.], [start + 2.]];
+        let q = array![[start - 1.], [start + 4.], [0.]];
+        let sx = Features::from(&x).to_csr()?;
+        let sq = Features::from(&q).to_csr()?;
+        for train in [Features::from(&x), Features::from(&sx)] {
+            let fit = KernelPCA::new(1).fit(train)?;
+            assert!((fit.eigenvalues()[0] - 2.).abs() < 1e-8);
+            let z = fit.training_coordinates();
+            let sign = z[[2, 0]].signum();
+            assert!(((z[[2, 0]] - z[[0, 0]]) * sign - 2.).abs() < 1e-8);
+            for input in [Features::from(&x), Features::from(&sx)] {
+                assert!((fit.transform(input)? - &z).mapv(f64::abs).sum() < 1e-8);
+            }
+            for query in [Features::from(&q), Features::from(&sq)] {
+                let out = fit.transform(query)? * sign;
+                assert!((out[[0, 0]] + 2.).abs() < 1e-8);
+                assert!((out[[1, 0]] - 3.).abs() < 1e-8);
+                assert!((out[[2, 0]] / (start + 1.) + 1.).abs() < 1e-8);
+            }
+            if start == 100. {
+                // The public coefficients still apply to unshifted kernels.
+                let (coef, offset) = fit.projection_coefficients();
+                let raw = q.dot(&x.t()).dot(coef) - offset;
+                assert!((fit.transform(&q)? - raw).mapv(f64::abs).sum() < 1e-10);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn kernel_pca_coordinates_and_centered_cross_kernel() -> Result<()> {
     let x = array![[1., 2.], [1., 3.], [5., 4.], [2., 3.]];
     let q = array![[0., 3.], [4., 3.]];

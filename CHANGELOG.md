@@ -228,6 +228,17 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Linear `KernelPCA` preserves gaps between large timestamps by shifting
+  shared offsets before forming products. Refit affected models to update
+  the spectrum ([#942](https://github.com/dmoliveira/scikit-learn-in-rust/issues/942)).
+- Dense `PCA` assigns zero variance to identical decimal rows and rejects
+  variance-fraction requests on constant data
+  ([#943](https://github.com/dmoliveira/scikit-learn-in-rust/issues/943)).
+- Inverse whitening uses the forward scale for tiny and constant scores
+  ([#944](https://github.com/dmoliveira/scikit-learn-in-rust/issues/944)).
+- `IncrementalPCA` keeps the noise variance of the stacked design when
+  the latest batch has one row per retained component
+  ([#945](https://github.com/dmoliveira/scikit-learn-in-rust/issues/945)).
 - `r_regression`, `f_regression` and `f_classif` preserve small differences
   on top of large timestamps in dense and CSR data
   ([#940](https://github.com/dmoliveira/scikit-learn-in-rust/issues/940)).

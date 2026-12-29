@@ -1,6 +1,40 @@
 use sklearn_rust::{cluster::*, decomposition::*, manifold::ClassicalMDS, *};
 
 #[test]
+fn identical_decimal_rows_have_zero_pca_variance() -> Result<()> {
+    let x = Matrix::from_shape_fn((10, 2), |(_, j)| [1.1, -0.1][j]);
+    let sparse = csr::Features::from(&x).to_csr()?;
+    assert!(PCA::with_variance_ratio(0.9).fit_matrix(&x).is_err());
+    let pca = PCA::new(1).with_whiten(true);
+    for fit in [pca.fit_matrix(&x)?, pca.fit_matrix(&sparse)?] {
+        assert_eq!(fit.mean(), &x.row(0));
+        assert_eq!(fit.explained_variance()[0], 0.);
+        assert!(fit.explained_variance_ratio()[0].is_nan());
+        assert_eq!(fit.transform(&x)?, Matrix::zeros((10, 1)));
+        assert_eq!(fit.transform(&sparse)?, Matrix::zeros((10, 1)));
+    }
+    Ok(())
+}
+
+#[test]
+fn inverse_whitening_uses_the_forward_scale_even_at_zero_variance() -> Result<()> {
+    let x = array![[10., -2.], [10., 0.], [10., 2.]];
+    let fit = TruncatedSVD::new(1).fit_matrix(&x)?;
+    assert_eq!(fit.explained_variance()[0], 0.);
+    let raw = fit.inverse_transform(&fit.transform(&x)?)?;
+    let z = fit.transform_with_whitening(&x, true)?;
+    let decoded = fit.inverse_with_whitening(&z, true)?;
+    assert!((decoded - raw).mapv(f64::abs).sum() < 1e-12);
+    for scale in [1., f64::EPSILON, 1e-17, 1e-100] {
+        let train = array![[-scale], [0.], [scale]];
+        let pca = PCA::new(1).with_whiten(true).fit_matrix(&train)?;
+        let recovered = pca.inverse_transform(&pca.transform(&train)?)?;
+        assert!(((recovered - train) / scale).mapv(f64::abs).sum() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
 fn pca_variance_selection_and_whitening() -> Result<()> {
     let train = array![[7., 0.], [13., 0.], [10., 1.], [10., -1.]];
     let fit = PCA::with_variance_ratio(0.85)
@@ -138,6 +172,20 @@ fn sparse_pca_training_does_not_materialize_observations() -> Result<()> {
     assert!((fit.mean()[0] - 10.).abs() < 1e-12);
     assert!(fit.components().column(0).mapv(f64::abs).sum() < 1e-8);
     assert!((fit.explained_variance_ratio().sum() - 1.).abs() < 1e-8);
+    Ok(())
+}
+
+#[test]
+fn incremental_noise_includes_the_axis_added_by_a_one_row_batch() -> Result<()> {
+    let first = array![[-2., 0.], [2., 0.]];
+    for gap in [0., 3.] {
+        let mut fit = IncrementalPCA::new(1).fit_matrix(&first)?;
+        fit.partial_fit(&array![[0., gap]])?;
+        let noise = gap * gap / 3.;
+        assert!((fit.noise_variance() - noise).abs() < 1e-12);
+        assert!((fit.explained_variance()[0] - 4.).abs() < 1e-12);
+        assert!((fit.explained_variance_ratio()[0] - 4. / (4. + noise)).abs() < 1e-12);
+    }
     Ok(())
 }
 

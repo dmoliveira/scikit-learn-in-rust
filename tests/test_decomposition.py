@@ -39,6 +39,21 @@ def test_kernel_pca_centering_and_reconstruction(kernel):
         model.inverse_transform(z)
 
 
+@pytest.mark.parametrize("layout", [np.asarray, sparse.csr_matrix])
+def test_linear_kernel_pca_centers_before_multiplying_timestamps(layout, restore):
+    t = 1_700_000_000.
+    x = np.array([[t], [t + 1], [t + 2]])
+    model = rust.KernelPCA(1)
+    z = model.fit_transform(layout(x))
+    saved = restore(model)
+    assert_allclose(saved.eigenvalues_, [2.], rtol=0, atol=1e-10)
+    assert_allclose(np.abs(z[2] - z[0]), 2., rtol=0, atol=1e-10)
+    for query in [np.asarray, sparse.csr_matrix]:
+        assert_allclose(saved.transform(query(x)), z, rtol=0, atol=1e-10)
+        score = saved.transform(query([[t - 1], [t + 4], [0.]]))
+        assert_allclose(score[:, 0] * np.sign(z[2, 0]), [-2., 3., -t - 1], rtol=1e-12, atol=1e-10)
+
+
 def test_kernel_pca_null_directions_and_non_psd_input():
     x = np.arange(10).reshape(-1, 1)
     assert rust.KernelPCA().fit_transform(x).shape == (10, 1)
@@ -68,6 +83,24 @@ def test_pca_held_out_digits(k, whiten):
     assert_allclose(pca.inverse_transform(z), ref.inverse_transform(z), atol=1e-9)
     if whiten:
         assert_allclose(np.cov(pca.transform(train).T), np.eye(k), atol=1e-10)
+
+
+def test_constant_pca_has_no_explained_variance_or_whitened_signal(restore):
+    x = np.tile([1.1, -.1], (10, 1))
+    with pytest.raises(ValueError, match="constant"):
+        rust.PCA(.9).fit(x)
+    pca = restore(rust.PCA(1, whiten=True).fit(x))
+    assert_allclose(pca.mean_, x[0], rtol=0, atol=0)
+    assert_allclose(pca.explained_variance_, [0.], rtol=0, atol=0)
+    assert np.isnan(pca.explained_variance_ratio_[0])
+    assert_allclose(pca.transform(x), 0., rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("scale", [1., 1e-17, 1e-100])
+def test_inverse_whitening_recovers_small_full_rank_inputs(scale, restore):
+    x = scale * np.array([[-1.], [0.], [1.]])
+    pca = restore(rust.PCA(1, whiten=True).fit(x))
+    assert_allclose(pca.inverse_transform(pca.transform(x)), x, rtol=1e-12, atol=0.)
 
 
 def test_pca_wide_low_rank_matrix_and_invalid_fit():
@@ -193,6 +226,14 @@ def test_sparse_svd_uses_a_reproducible_range_for_text():
     assert_allclose(model.components_ @ model.components_.T, np.eye(5), atol=1e-10)
     optimum = np.linalg.svd(train.toarray(), compute_uv=False)[:5]
     assert np.sum(a ** 2) > 0.95 * np.sum(optimum ** 2)
+
+
+def test_incremental_noise_uses_the_stacked_axes_after_a_single_row_update(restore):
+    model = restore(rust.IncrementalPCA(1).partial_fit([[-2., 0.], [2., 0.]]))
+    model.partial_fit([[0., 3.]])
+    assert_allclose(model.noise_variance_, 3., rtol=0, atol=1e-12)
+    assert_allclose(model.explained_variance_, [4.], rtol=0, atol=1e-12)
+    assert_allclose(model.explained_variance_ratio_, [4. / 7.], rtol=0, atol=1e-12)
 
 
 @pytest.mark.parametrize("whiten", [False, True])

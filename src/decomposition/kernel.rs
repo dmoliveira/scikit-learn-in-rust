@@ -1,7 +1,7 @@
 use crate::{
     Axis, Matrix, Result, Vector,
     covariance::symmetric_eigen,
-    csr::Features,
+    csr::{CsrMatrix, Features},
     kernel_ridge::{KernelFit, KernelRidge},
     metrics::pairwise::{Basis, Kernel},
     preprocessing::KernelCenterer,
@@ -10,6 +10,7 @@ use ndarray::s;
 
 #[cfg(feature = "serde")]
 mod checkpoint;
+mod linear;
 
 /// Principal coordinates of a centered training kernel. Fitting uses a
 /// full eigendecomposition. Transforming new rows uses bounded kernel blocks.
@@ -46,6 +47,10 @@ pub struct KernelProjection {
     offset: Vector,
     #[cfg_attr(feature = "serde", serde(serialize_with = "checkpoint::inverse"))]
     inverse: Option<KernelFit>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    origin: Option<CsrMatrix>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    raw_offset: Option<Vector>,
 }
 
 // (K_test − 1 cᵀ) H V Λ^(-1/2): push the centering operator H onto
@@ -87,7 +92,18 @@ impl KernelPCA {
         {
             return Err("inverse fitting requires dense original features and nonnegative alpha");
         }
-        let mut gram = self.kernel.gram(x)?;
+        let origin = if self.kernel == Kernel::Linear {
+            linear::origin(x)?
+        } else {
+            None
+        };
+        let shifted = origin
+            .as_ref()
+            .map(|a| linear::shift(x, a, 0..n))
+            .transpose()?;
+        let mut gram = self
+            .kernel
+            .gram(shifted.as_ref().and_then(Basis::view).unwrap_or(x))?;
         let center = KernelCenterer::fit(&gram)?;
         center.transform_in_place(&mut gram)?;
         let (values, vectors) = symmetric_eigen(&gram)?;
@@ -116,6 +132,11 @@ impl KernelPCA {
         }
         let coef = coefficients(&eigenvectors, &eigenvalues);
         let offset = center.column_mean().dot(&coef);
+        let basis = match shifted {
+            Some(basis) => basis,
+            None => Basis::training(self.kernel, x)?,
+        };
+        let raw_offset = linear::raw_offset(&origin, &basis, &coef, &offset)?;
         let inverse = match (self.inverse_alpha, x) {
             (Some(alpha), Features::Dense(features)) => {
                 let z = &eigenvectors * &eigenvalues.mapv(f64::sqrt);
@@ -131,10 +152,12 @@ impl KernelPCA {
             eigenvalues,
             eigenvectors,
             kernel: self.kernel,
-            basis: Basis::training(self.kernel, x)?,
+            basis,
             coef,
             offset,
             inverse,
+            origin,
+            raw_offset,
         })
     }
 }
@@ -151,11 +174,18 @@ impl KernelProjection {
         &self.eigenvectors * &self.eigenvalues.mapv(f64::sqrt)
     }
     /// The map from an uncentered cross-kernel K to K · coefficients − offset.
+    /// For linear data with a large common offset, use [`Self::transform`]
+    /// to preserve small differences before forming the products.
     pub fn projection_coefficients(&self) -> (&Matrix, &Vector) {
-        (&self.coef, &self.offset)
+        (&self.coef, self.raw_offset.as_ref().unwrap_or(&self.offset))
     }
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
-        let mut z = self.kernel.project(x.into(), &self.basis, &self.coef)?;
+        let x = x.into();
+        let mut z = if let Some(a) = &self.origin {
+            linear::project(x, a, &self.basis, &self.coef)?
+        } else {
+            self.kernel.project(x, &self.basis, &self.coef)?
+        };
         z -= &self.offset;
         Ok(z)
     }
