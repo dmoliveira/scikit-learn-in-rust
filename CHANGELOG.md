@@ -189,6 +189,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Rust `TargetEncoder` uses exact fold totals for continuous targets with
   fixed smoothing. Reordering cancelling targets now preserves the prior and
   held-out means ([#839](https://github.com/dmoliveira/scikit-learn-in-rust/issues/839)).
+- `SplineTransformer` uses the last nonempty interval at a repeated maximum
+  quantile. The endpoint keeps its basis values in dense and sparse output,
+  unlike scikit-learn 1.10.0 ([#841](https://github.com/dmoliveira/scikit-learn-in-rust/issues/841)).
 - Python type checkers retain the `Ridge` subclass through `fit` and `partial_fit`
   and infer NumPy `float64` predictions for single and multiple targets
   ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).

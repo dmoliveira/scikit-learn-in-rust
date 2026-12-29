@@ -4,6 +4,71 @@ use sklearn_rust::{
 };
 
 #[test]
+fn tied_quantile_extremes_use_the_nearest_nonempty_span() -> Result<()> {
+    let x = array![
+        [0., 0., 5.],
+        [1., 0., 5.],
+        [2., 0., 5.],
+        [2., 1., 5.],
+        [2., 2., 5.]
+    ];
+    let q = array![
+        [1., 1., 5.],
+        [2., 0., 5.],
+        [3., -1., 5.],
+        [f64::NAN, f64::NAN, f64::NAN]
+    ];
+    for degree in 0..=3 {
+        for count in 3..=5 {
+            let cfg = SplineTransformer {
+                knots: SplineKnots::Quantile,
+                missing_zeros: true,
+                ..SplineTransformer::new(count, degree)
+            };
+            for fit in [
+                cfg.fit(&x)?,
+                cfg.fit_with_sample_weight(&x, &array![1., 1., 1., 1., 1.])?,
+            ] {
+                let h = count + degree - 1;
+                let z = fit.transform(&q)?;
+                assert_eq!(z.dim(), (4, 3 * h));
+                assert_eq!(z, fit.transform_sparse(&q)?.to_dense());
+                assert_eq!(z.row(1), z.row(2));
+                for (i, row) in z.rows().into_iter().enumerate() {
+                    for (j, block) in row.as_slice().unwrap().chunks(h).enumerate() {
+                        let expected = f64::from(i != 3 && j != 2);
+                        assert!((block.iter().sum::<f64>() - expected).abs() < 1e-12);
+                    }
+                }
+                if degree == 1 && count == 3 {
+                    assert_eq!(z.row(1).to_vec(), [0., 1., 0., 0., 1., 0., 0., 0., 0.]);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn extrapolation_uses_the_nonempty_interval_before_dropping_bias() -> Result<()> {
+    let x = array![[0., 0.], [1., 0.], [2., 0.], [2., 1.], [2., 2.]];
+    let q = array![[2., 0.], [3., -1.]];
+    for extrapolation in [Extrap::Linear, Extrap::Continue] {
+        let fit = SplineTransformer {
+            knots: SplineKnots::Quantile,
+            include_bias: false,
+            extrapolation,
+            ..SplineTransformer::new(3, 1)
+        }
+        .fit(&x)?;
+        let expected = array![[0., 1., 0., 1.], [-0.5, 1.5, 0., 1.5]];
+        assert_eq!(fit.transform(&q)?, expected);
+        assert_eq!(fit.transform_sparse(&q)?.to_dense(), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn quadratic_basis_and_tangent_extension() -> Result<()> {
     let cfg = SplineTransformer {
         extrapolation: Extrap::Linear,
