@@ -24,6 +24,24 @@ def test_constant_prediction_has_zero_explained_variance(bias):
     assert rust.explained_variance_score([1., 2.], [4., 5.]) == 1.
 
 
+@pytest.mark.parametrize("w", [np.finfo(float).tiny, float(np.nextafter(0., 1.))])
+def test_light_positive_weight_cancels_before_absolute_loss_normalization(w):
+    y = np.finfo(float).eps
+    for p, loss in [(y / 2, y / 8), (y * 1.5, 3 * y / 8)]:
+        kw = dict(sample_weight=[w])
+        assert rust.mean_absolute_error([y], [p], **kw) == y / 2
+        assert rust.mean_pinball_loss([y], [p], alpha=.25, **kw) == loss
+        assert rust.mean_absolute_percentage_error([y], [p], **kw) == .5
+
+
+@pytest.mark.parametrize("width", [2, 3])
+@pytest.mark.parametrize("d", [1.5 * 2.**511, 2.**-537])
+def test_uniform_output_mean_keeps_large_and_tiny_equal_scores(width, d):
+    y, pred = np.zeros((1, width)), np.full((1, width), d)
+    for mode in ["uniform_average", np.ones(width)]:
+        assert rust.mean_squared_error(y, pred, multioutput=mode) == d * d
+
+
 def test_reversed_tiny_targets_do_not_score_as_perfect():
     s = 2.**-600
     y = np.array([-s, s, -s, s])

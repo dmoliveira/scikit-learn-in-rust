@@ -206,6 +206,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   low-weight first row and between residuals under a large prediction bias
   ([#863](https://github.com/dmoliveira/scikit-learn-in-rust/issues/863),
   [#869](https://github.com/dmoliveira/scikit-learn-in-rust/issues/869)).
+- Small positive weights preserve absolute, pinball and percentage errors.
+  Uniform averages retain both large and tiny equal scores
+  ([#868](https://github.com/dmoliveira/scikit-learn-in-rust/issues/868),
+  [#870](https://github.com/dmoliveira/scikit-learn-in-rust/issues/870)).
 - Continuous `TargetEncoder` keeps empirical Bayes smoothing finite for
   small responses, using only each training complement for its scale (#761).
 - Dense positive-penalty Ridge and `RidgeStats` retain fractional feature and
