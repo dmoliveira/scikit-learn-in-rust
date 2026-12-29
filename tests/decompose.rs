@@ -17,6 +17,24 @@ fn identical_decimal_rows_have_zero_pca_variance() -> Result<()> {
 }
 
 #[test]
+fn inverse_whitening_uses_the_forward_scale_even_at_zero_variance() -> Result<()> {
+    let x = array![[10., -2.], [10., 0.], [10., 2.]];
+    let fit = TruncatedSVD::new(1).fit_matrix(&x)?;
+    assert_eq!(fit.explained_variance()[0], 0.);
+    let raw = fit.inverse_transform(&fit.transform(&x)?)?;
+    let z = fit.transform_with_whitening(&x, true)?;
+    let decoded = fit.inverse_with_whitening(&z, true)?;
+    assert!((decoded - raw).mapv(f64::abs).sum() < 1e-12);
+    for scale in [1., f64::EPSILON, 1e-17, 1e-100] {
+        let train = array![[-scale], [0.], [scale]];
+        let pca = PCA::new(1).with_whiten(true).fit_matrix(&train)?;
+        let recovered = pca.inverse_transform(&pca.transform(&train)?)?;
+        assert!(((recovered - train) / scale).mapv(f64::abs).sum() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
 fn pca_variance_selection_and_whitening() -> Result<()> {
     let train = array![[7., 0.], [13., 0.], [10., 1.], [10., -1.]];
     let fit = PCA::with_variance_ratio(0.85)

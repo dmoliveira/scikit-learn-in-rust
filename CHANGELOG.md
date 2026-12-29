@@ -234,6 +234,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Dense `PCA` assigns zero variance to identical decimal rows and rejects
   variance-fraction requests on constant data
   ([#943](https://github.com/dmoliveira/scikit-learn-in-rust/issues/943)).
+- Inverse whitening uses the forward scale for tiny and constant scores
+  ([#944](https://github.com/dmoliveira/scikit-learn-in-rust/issues/944)).
 - `r_regression`, `f_regression` and `f_classif` preserve small differences
   on top of large timestamps in dense and CSR data
   ([#940](https://github.com/dmoliveira/scikit-learn-in-rust/issues/940)).

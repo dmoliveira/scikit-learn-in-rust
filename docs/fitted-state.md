@@ -623,6 +623,9 @@ Two checks to try:
 `PCA` centers incoming rows. `TruncatedSVD` does not. The record keeps
 that choice and the order of the learned axes. A sparse PCA query can
 rebuild its centering plan from those axes and the training mean.
+Whitening divides scores by the larger of the fitted standard deviation
+and `f64::EPSILON`. Reconstruction multiplies by that same scale, even
+when a retained coordinate is constant.
 `cargo xtask reference pca_reference` compares both dense and sparse
 queries after a restart, including 397 held-out handwritten digits.
 

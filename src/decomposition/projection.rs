@@ -230,6 +230,12 @@ impl Projection {
         self.transform_with_whitening(x, self.whiten)
     }
 
+    // The floor is part of the map in both directions. A constant score
+    // can be nonzero in uncentered SVD.
+    fn whitening_scale(&self) -> Vector {
+        self.explained_variance.mapv(|v| v.sqrt().max(f64::EPSILON))
+    }
+
     /// Choose the scale at readout time, without changing the learned basis.
     pub fn transform_with_whitening<'a>(
         &self,
@@ -252,7 +258,7 @@ impl Projection {
             Features::Sparse(x) => sparse::project(self, x),
         };
         if whiten {
-            z /= &self.explained_variance.mapv(|v| v.sqrt().max(f64::EPSILON));
+            z /= &self.whitening_scale();
         }
         check(&z, self.components.nrows())?;
         Ok(z)
@@ -265,7 +271,7 @@ impl Projection {
     pub fn inverse_with_whitening(&self, z: &Matrix, whiten: bool) -> Result<Matrix> {
         check(z, self.components.nrows())?;
         let mut x = if whiten {
-            (z * &self.explained_variance.mapv(f64::sqrt)).dot(&self.components)
+            (z * &self.whitening_scale()).dot(&self.components)
         } else {
             z.dot(&self.components)
         };

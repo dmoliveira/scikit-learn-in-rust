@@ -96,6 +96,13 @@ def test_constant_pca_has_no_explained_variance_or_whitened_signal(restore):
     assert_allclose(pca.transform(x), 0., rtol=0, atol=0)
 
 
+@pytest.mark.parametrize("scale", [1., 1e-17, 1e-100])
+def test_inverse_whitening_recovers_small_full_rank_inputs(scale, restore):
+    x = scale * np.array([[-1.], [0.], [1.]])
+    pca = restore(rust.PCA(1, whiten=True).fit(x))
+    assert_allclose(pca.inverse_transform(pca.transform(x)), x, rtol=1e-12, atol=0.)
+
+
 def test_pca_wide_low_rank_matrix_and_invalid_fit():
     rng = np.random.default_rng(12)
     x = rng.normal(size=(10, 4)) @ rng.normal(size=(4, 51))
