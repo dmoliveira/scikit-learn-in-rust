@@ -232,6 +232,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `RandomTreesEmbedding` and `IsolationForest` keep valid splits when
+  sampling with replacement on dense or CSR rows whose finite endpoints
+  are too far apart to subtract. This can change leaf counts and outlier
+  labels at extreme scales
+  ([#978](https://github.com/dmoliveira/scikit-learn-in-rust/issues/978)).
 - The last charts in the [fourth row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/notebooks/fourth-row.ipynb)
   and [repeated sensor](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/notebooks/repeat-sensor.ipynb)
   Rust notebooks now reflect changes to the learning rate or the readings
