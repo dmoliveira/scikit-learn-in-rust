@@ -1,6 +1,7 @@
 //! Mergeable weighted errors. Store one summary per output, independent of row count.
 use crate::{
     Axis, Matrix, Result, Vector,
+    reduction::roundoff,
     sample_weight::{self, Rules},
     sum_squares::{Scaled, Squares},
 };
@@ -19,13 +20,8 @@ pub enum RegressionMetric {
     ExplainedVariance,
 }
 
-// Use `&` so independent summary checks can run together on the common valid path.
-fn finite_nonnegative(v: f64) -> bool {
-    v.is_finite() & (v >= 0.)
-}
-
-// Keep the mean relative to the first nonzero-weight value. A large
-// constant offset then cancels before any small increments are added.
+// Keep the mean relative to a value from the heavier side of each merge.
+// A large constant offset then cancels before small increments are added.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 struct Moments<S = Scaled> {
@@ -35,20 +31,22 @@ struct Moments<S = Scaled> {
 }
 
 impl Moments {
-    fn repair_unit_scatter(&mut self, values: impl Iterator<Item = f64>) {
-        // At |base| >= 2^-400 the first different f64 is at least
-        // 2^-453 away. Half that squared distance cannot round to zero.
-        if !self.scatter.small() || (self.scatter.is_zero() && self.base.abs() >= 2f64.powi(-400)) {
+    fn repair_unit_scatter(&mut self, mut values: impl Iterator<Item = (f64, f64)>) {
+        if !self.scatter.small() {
             return;
         }
+        // The residual may differ only in its subtraction remainder. Take
+        // differences before scaling: the shared high part can be large.
+        let (_, first_low) = values.next().unwrap();
         let (mut mean, mut sum) = (0., 0.);
-        for (i, value) in values.enumerate().skip(1) {
-            let delta = (value - self.base) * Squares::TINY_SCALE - mean;
-            let step = delta / (i + 1) as f64;
+        for (i, (value, low)) in values.enumerate() {
+            let distance = (value - self.base) + (low - first_low);
+            let delta = distance * Squares::TINY_SCALE - mean;
+            let step = delta / (i + 2) as f64;
             mean += step;
             sum += delta * (delta - step);
         }
-        self.offset = Scaled::offset(mean, Scaled::TINY_BITS);
+        self.offset = Scaled::plain(first_low).plus(Scaled::offset(mean, Scaled::TINY_BITS));
         self.scatter = Squares::tiny_sum(sum);
     }
 
@@ -93,10 +91,10 @@ struct Output<S = Squares> {
     error: Moments<S>,
     // Store the two sides separately. This avoids subtracting nearly
     // equal sums for extreme quantiles and allows scoring any q after merging.
-    under: f64,
-    over: f64,
+    under: S,
+    over: S,
     squared: S,
-    relative: f64,
+    relative: S,
 }
 
 impl Output {
@@ -104,10 +102,10 @@ impl Output {
     fn validate(&self) -> Result<()> {
         let valid = self.truth.is_valid()
             & self.error.is_valid()
-            & finite_nonnegative(self.under)
-            & finite_nonnegative(self.over)
+            & self.under.valid()
+            & self.over.valid()
             & self.squared.valid()
-            & finite_nonnegative(self.relative);
+            & self.relative.valid();
         if !valid {
             return Err("regression summary overflow; rescale targets or weights");
         }
@@ -116,6 +114,8 @@ impl Output {
 
     fn observation<const SCALED: bool>(y: f64, p: f64, w: f64) -> Self {
         let d = y - p;
+        let absolute = Scaled::plain(w).times(d.abs());
+        let zero = Scaled::default();
         Self {
             truth: Moments {
                 base: y,
@@ -123,29 +123,41 @@ impl Output {
             },
             error: Moments {
                 base: d,
+                // A large constant prediction can round distinct y - p to
+                // the same f64. Keep the low part for centered residuals.
+                offset: Scaled::plain(roundoff(y, -p, d)),
                 ..Default::default()
             },
-            under: w * d.max(0.),
-            over: w * (-d).max(0.),
+            under: if d > 0. { absolute } else { zero },
+            over: if d < 0. { absolute } else { zero },
             squared: if SCALED {
                 Squares::weighted(w, d)
             } else {
                 Squares::plain(w * d * d)
             },
-            relative: (w * d.abs()) / y.abs().max(f64::EPSILON),
+            relative: absolute.divided_by(y.abs().max(f64::EPSILON)),
         }
     }
-    fn merge<const SCALED: bool>(&mut self, other: Self, fraction: f64, a: f64, b: f64) {
+    fn merge<const SCALED: bool>(&mut self, mut other: Self, fraction: f64, a: f64, b: f64) {
+        // If the incoming mass dominates, b / (a + b) can round to 1.
+        // Move the origin as well, so later rows near the new mean keep
+        // their contrasts even if the light shard was very far away.
+        let (a, b, fraction) = if b > a {
+            std::mem::swap(self, &mut other);
+            (b, a, a / (a + b))
+        } else {
+            (a, b, fraction)
+        };
         self.truth.merge::<SCALED>(other.truth, fraction, a, b);
         self.error.merge::<SCALED>(other.error, fraction, a, b);
-        self.under += other.under;
-        self.over += other.over;
+        self.under = self.under.plus(other.under);
+        self.over = self.over.plus(other.over);
         self.squared = if SCALED {
             self.squared.plus(other.squared)
         } else {
             self.squared.plain_sum(other.squared.unscaled())
         };
-        self.relative += other.relative;
+        self.relative = self.relative.plus(other.relative);
     }
 
     // Check even excluded rows, but skip their residuals: two finite
@@ -222,7 +234,8 @@ impl<'de> serde::Deserialize<'de> for RegressionStats {
 #[cfg(feature = "serde")]
 impl RegressionStats {
     fn checked(self) -> Result<Self> {
-        if !finite_nonnegative(self.mass)
+        if !self.mass.is_finite()
+            || self.mass < 0.
             || (self.rows == 0) != self.outputs.is_empty()
             || (self.rows == 0 && self.mass != 0.)
             || self
@@ -263,10 +276,10 @@ impl RegressionStats {
             .map(|o| Output {
                 truth: convert(o.truth),
                 error: convert(o.error),
-                under: o.under,
-                over: o.over,
+                under: Scaled::plain(o.under),
+                over: Scaled::plain(o.over),
                 squared: Squares::plain(o.squared),
-                relative: o.relative,
+                relative: Scaled::plain(o.relative),
             })
             .collect();
         Self {
@@ -333,14 +346,21 @@ impl RegressionStats {
                 // perfect fit needs no second pass over the residuals.
                 let Some(weights) = w else {
                     let a = y.column(j);
-                    out.truth.repair_unit_scatter(a.iter().copied());
-                    if out.under != 0. || out.over != 0. {
+                    // At |base| >= 2^-400, distinct targets are at least
+                    // 2^-453 apart, so their scatter cannot round to zero.
+                    if !out.truth.scatter.is_zero() || out.truth.base.abs() < 2f64.powi(-400) {
+                        out.truth.repair_unit_scatter(a.iter().map(|&v| (v, 0.)));
+                    }
+                    if !out.under.is_zero() || !out.over.is_zero() {
                         let b = p.column(j);
-                        let errors = a.iter().zip(b).map(|(&v, &u)| v - u);
+                        let errors = a.iter().zip(b).map(|(&v, &u)| {
+                            let d = v - u;
+                            (d, roundoff(v, -u, d))
+                        });
                         out.error.repair_unit_scatter(errors.clone());
                         if out.squared.small() {
                             out.squared = Squares::tiny_sum(
-                                errors.map(|d| (d * Squares::TINY_SCALE).powi(2)).sum(),
+                                errors.map(|(d, _)| (d * Squares::TINY_SCALE).powi(2)).sum(),
                             );
                         }
                     }
@@ -359,7 +379,9 @@ impl RegressionStats {
                             weights[i] > 0.
                                 && ((out.squared.is_zero() && d != 0.)
                                     || (out.truth.scatter.is_zero() && t != out.truth.base)
-                                    || (out.error.scatter.is_zero() && d != out.error.base))
+                                    || (out.error.scatter.is_zero()
+                                        && (d != out.error.base
+                                            || roundoff(t, -u, d) != out.error.offset.unscaled())))
                         });
                 if lost {
                     return Self::reduce::<true>(y, p, w);
@@ -514,16 +536,17 @@ impl RegressionStats {
             return Ok(Vector::from_elem(self.outputs.len(), f64::NAN));
         }
         let mut scores = Vector::zeros(self.outputs.len());
+        let mass = Scaled::plain(self.mass);
         for (value, out) in scores.iter_mut().zip(&self.outputs) {
             *value = match metric {
-                Mae => (out.under + out.over) / self.mass,
+                Mae => out.under.plus(out.over).ratio(mass),
                 Pinball(q) if (0.0..=1.).contains(&q) => {
-                    (q * out.under + (1. - q) * out.over) / self.mass
+                    out.under.times(q).plus(out.over.times(1. - q)).ratio(mass)
                 }
                 Pinball(_) => return Err("expected a quantile in [0, 1]"),
-                Mse => out.squared.ratio(Squares::plain(self.mass)),
+                Mse => out.squared.ratio(mass),
                 Rmse => out.squared.rms(self.mass),
-                Mape => out.relative / self.mass,
+                Mape => out.relative.ratio(mass),
                 R2 | ExplainedVariance => {
                     let loss = if metric == R2 {
                         out.squared
@@ -583,14 +606,24 @@ impl RegressionStats {
 }
 
 pub(super) fn average_outputs(values: Vector, weights: Option<&Vector>) -> Result<f64> {
-    let Some(w) = weights else {
-        return Ok(values.mean().unwrap());
-    };
-    let sum = w.sum();
-    if w.len() != values.len() || !sum.is_finite() || sum <= 0. || w.iter().any(|v| *v < 0.) {
-        return Err("expected nonnegative output weights with positive finite mass");
+    if let Some(w) = weights {
+        let sum = w.sum();
+        if w.len() != values.len() || !sum.is_finite() || sum <= 0. || w.iter().any(|v| *v < 0.) {
+            return Err("expected nonnegative output weights with positive finite mass");
+        }
+        if w.iter().any(|&weight| weight != w[0]) {
+            return Ok(values.dot(&(w / sum)));
+        }
     }
-    Ok(values.dot(&(w / sum)))
+    // Sum tiny equal scores before dividing. Only rescale if finite outputs
+    // overflow their sum; leave undefined scores (NaN or -inf) alone.
+    let mean = values.mean().unwrap();
+    if mean.is_finite() || values.iter().any(|v| !v.is_finite()) {
+        return Ok(mean);
+    }
+    let scale = values.iter().fold(0_f64, |m, v| m.max(v.abs()));
+    let sum: f64 = values.iter().map(|v| v / scale).sum();
+    Ok((sum / values.len() as f64) * scale)
 }
 
 pub fn r2_score(y: &Vector, predicted: &Vector) -> Result<f64> {

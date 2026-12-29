@@ -6,6 +6,166 @@ use sklearn_rust::{
 };
 
 #[test]
+fn a_light_first_row_cannot_hide_variation_within_the_heavier_rows() -> Result<()> {
+    let large = 2f64.powi(56);
+    let w = 2f64.powi(-120);
+    // Combine the singleton with two unit-weight targets of mean 1.5.
+    let scatter = 0.5 + w * (2. / (2. + w)) * (large - 1.5).powi(2);
+    let expected = [
+        (R2, 1. - 1. / scatter),
+        (ExplainedVariance, 1. - (1. - 1. / (2. + w)) / scatter),
+    ];
+    let a = (large, large, w);
+    let b = (1., 1., 1.);
+    let c = (2., 1., 1.);
+    for [first, second, last] in [
+        [a, b, c],
+        [a, c, b],
+        [b, a, c],
+        [b, c, a],
+        [c, a, b],
+        [c, b, a],
+    ] {
+        let rows = [first, second, last, (f64::MAX, -f64::MAX, 0.)];
+        let y = Vector::from(rows.map(|r| r.0).to_vec()).insert_axis(Axis(1));
+        let p = Vector::from(rows.map(|r| r.1).to_vec()).insert_axis(Axis(1));
+        let weights = Vector::from(rows.map(|r| r.2).to_vec());
+        let batch = RegressionStats::from_weighted(&y, &p, &weights)?;
+        let mut online = RegressionStats::default();
+        for (v, pred, weight) in rows {
+            online.partial_fit_with_sample_weight(
+                &array![[v]],
+                &array![[pred]],
+                &array![weight],
+            )?;
+        }
+        let one = RegressionStats::from_weighted(
+            &array![[first.0]],
+            &array![[first.1]],
+            &array![first.2],
+        )?;
+        let two = RegressionStats::from_weighted(
+            &array![[second.0], [last.0]],
+            &array![[second.1], [last.1]],
+            &array![second.2, last.2],
+        )?;
+        let (mut left, mut right) = (one.clone(), two.clone());
+        left.merge(&two)?;
+        right.merge(&one)?;
+        for stats in [batch, online, left, right] {
+            for (metric, value) in expected {
+                for force in [false, true] {
+                    assert!((stats.average(metric, force, None)? - value).abs() < 2e-13);
+                }
+            }
+        }
+    }
+    let constant =
+        RegressionStats::from_weighted(&array![[1.], [1.]], &array![[0.], [1.]], &array![w, 1.])?;
+    for metric in [R2, ExplainedVariance] {
+        assert_eq!(constant.score(metric)?, 0.);
+        assert_eq!(constant.average(metric, false, None)?, f64::NEG_INFINITY);
+    }
+    Ok(())
+}
+
+#[test]
+fn large_constant_predictions_still_leave_the_target_variance() -> Result<()> {
+    for bias in [-2f64.powi(56), 2f64.powi(56)] {
+        for [a, b] in [[1., 2.], [2., 1.]] {
+            let batch = RegressionStats::from_vectors(&array![a, b], &array![bias, bias])?;
+            let mut online = RegressionStats::default();
+            online.partial_fit_one(a, bias)?;
+            let mut merged = online.clone();
+            #[cfg(feature = "serde")]
+            {
+                merged = serde_json::from_slice(&serde_json::to_vec(&merged).unwrap()).unwrap();
+            }
+            online.partial_fit_one(b, bias)?;
+            merged.merge(&RegressionStats::from_vectors(&array![b], &array![bias])?)?;
+            for stats in [batch, online, merged] {
+                for force in [false, true] {
+                    assert!(stats.average(ExplainedVariance, force, None)?.abs() < 1e-14);
+                }
+            }
+        }
+        let same = RegressionStats::from_vectors(&array![1., 1.], &array![bias, bias])?;
+        assert_eq!(same.score(ExplainedVariance)?, 1.);
+        assert!(same.average(ExplainedVariance, false, None)?.is_nan());
+        // Here both the subtraction remainder and its scatter need care.
+        let s = 2f64.powi(-600);
+        let tiny = array![[s], [2. * s]];
+        let fixed = Matrix::from_elem((2, 1), bias);
+        for weights in [array![1., 1.], array![2., 3.]] {
+            let stats = RegressionStats::from_weighted(&tiny, &fixed, &weights)?;
+            assert!(stats.score(ExplainedVariance)?.abs() < 1e-14);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn tiny_positive_mass_cancels_before_rounding_absolute_errors() -> Result<()> {
+    let y = f64::EPSILON;
+    for w in [
+        1.,
+        f64::MIN_POSITIVE * 4.,
+        f64::MIN_POSITIVE,
+        f64::from_bits(1),
+    ] {
+        let one = |p| RegressionStats::from_weighted(&array![[y]], &array![[p]], &array![w]);
+        let low = one(y / 2.)?;
+        let high = one(y * 1.5)?;
+        assert_eq!(low.score(Pinball(0.25))?, y / 8.);
+        assert_eq!(high.score(Pinball(0.25))?, 3. * y / 8.);
+        #[cfg(feature = "serde")]
+        let low: RegressionStats =
+            serde_json::from_slice(&serde_json::to_vec(&low).unwrap()).unwrap();
+        let mut merged = low.clone();
+        merged.merge(&high)?;
+        let batch = RegressionStats::from_weighted(
+            &array![[y], [y], [0.]],
+            &array![[y / 2.], [y * 1.5], [1.]],
+            &array![w, w, 0.],
+        )?;
+        for stats in [low, high, merged, batch] {
+            assert_eq!(stats.score(Mae)?, y / 2.);
+            assert_eq!(stats.score(Pinball(0.5))?, y / 4.);
+            assert_eq!(stats.score(Mape)?, 0.5);
+            assert_eq!(stats.score(Rmse)?, y / 2.);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn repeated_output_scores_keep_their_finite_value_at_both_extremes() -> Result<()> {
+    for n in [2, 3] {
+        let zeros = Matrix::zeros((1, n));
+        for residual in [1.5 * 2f64.powi(511), 2f64.powi(-537)] {
+            let data = RegressionStats::from_batch(&zeros, &Matrix::from_elem((1, n), residual))?;
+            let mse = residual * residual;
+            assert_eq!(data.raw_values(Mse, true)?, Vector::from_elem(n, mse));
+            assert_eq!(data.score(Mse)?, mse);
+            assert_eq!(data.average(Mse, true, Some(&Vector::ones(n)))?, mse);
+        }
+    }
+    let y = array![[0., 0.], [2., 2.]];
+    let stats = RegressionStats::from_batch(&y, &array![[0., 2.], [2., 0.]])?;
+    assert_eq!(stats.raw_values(R2, true)?, array![1., -3.]);
+    assert_eq!(stats.score(R2)?, -1.);
+    let zeros = Matrix::zeros((2, 2));
+    let constant = RegressionStats::from_batch(&zeros, &zeros)?;
+    assert!(
+        RegressionStats::from_batch(&zeros, &y)?
+            .average(R2, false, None)?
+            .is_infinite()
+    );
+    assert!(constant.average(R2, false, None)?.is_nan());
+    Ok(())
+}
+
+#[test]
 fn reversed_targets_keep_their_units_across_updates_and_merges() -> Result<()> {
     for k in [0, -500, -537, -540, -600, -1000] {
         let s = 2f64.powi(k);

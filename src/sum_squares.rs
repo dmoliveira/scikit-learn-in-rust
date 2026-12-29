@@ -54,6 +54,31 @@ impl Scaled {
         Self { value, shift: 0 }
     }
 
+    // Absolute and relative errors can have a subnormal weighted total
+    // even when both the weight and the final score are normal. Retain
+    // the exponent until normalization. Keep the usual overflow checks.
+    #[inline]
+    pub fn times(self, factor: f64) -> Self {
+        let product = self.value * factor;
+        if self.is_zero() || factor == 0. || (self.shift == 0 && product >= f64::MIN_POSITIVE) {
+            return Self::plain(product);
+        }
+        let (a, i) = self.parts();
+        let (b, j) = frexp(factor);
+        Self::from_parts(a * b, i + j)
+    }
+
+    #[inline]
+    pub fn divided_by(self, divisor: f64) -> Self {
+        let ratio = self.value / divisor;
+        if self.is_zero() || (self.shift == 0 && ratio >= f64::MIN_POSITIVE) {
+            return Self::plain(ratio);
+        }
+        let (a, i) = self.parts();
+        let (b, j) = frexp(divisor);
+        Self::from_parts(a / b, i - j)
+    }
+
     pub fn is_zero(self) -> bool {
         self.value == 0.
     }

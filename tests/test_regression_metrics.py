@@ -1,10 +1,66 @@
 """Independent checks for weighted target aggregation and bias handling."""
+import warnings
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from sklearn import metrics
 
 from sklearn_rust import metrics as rust
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128, object])
+def test_regression_and_tweedie_reject_complex_inputs_before_casting(dtype):
+    y = np.array([1., 2.])
+    bad = np.array([1., 2. + 3j], dtype=dtype)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for score in [rust.mean_squared_error, rust.r2_score,
+                      rust.mean_tweedie_deviance, rust.d2_tweedie_score]:
+            for a, b, w in [(bad, y, None), (y, bad, None), (y, y, bad)]:
+                with pytest.raises(ValueError, match="Complex"):
+                    score(a, b, sample_weight=w)
+        for score in [rust.mean_squared_error, rust.r2_score]:
+            with pytest.raises(ValueError, match="Complex"):
+                score([y, y], [y, y], multioutput=bad)
+    assert rust.mean_squared_error(y[:, None], y) == 0.
+    assert rust.r2_score(y, y[:, None], force_finite=False) == 1.
+    assert rust.mean_tweedie_deviance(y, y) == 0.
+
+
+def test_low_weight_outlier_preserves_the_heavier_pair():
+    big, w = 2.**56, 2.**-120
+    y, p = np.array([big, 1., 2.]), np.array([big, 1., 1.])
+    weights = np.array([w, 1., 1.])
+    scatter = .5 + 2 * w / (2 + w) * (big - 1.5)**2
+    for order in [[0, 1, 2], [2, 1, 0]]:
+        for metric, loss in [(rust.r2_score, 1.), (rust.explained_variance_score, .5)]:
+            value = metric(y[order], p[order], sample_weight=weights[order])
+            assert_allclose(value, 1 - loss / scatter, rtol=0, atol=2e-13)
+
+
+@pytest.mark.parametrize("bias", [2.**56, -2.**56])
+def test_constant_prediction_has_zero_explained_variance(bias):
+    assert rust.explained_variance_score([1., 2.], [bias, bias]) == 0.
+    assert rust.explained_variance_score([1., 2.], [4., 5.]) == 1.
+
+
+@pytest.mark.parametrize("w", [np.finfo(float).tiny, float(np.nextafter(0., 1.))])
+def test_light_positive_weight_cancels_before_absolute_loss_normalization(w):
+    y = np.finfo(float).eps
+    for p, loss in [(y / 2, y / 8), (y * 1.5, 3 * y / 8)]:
+        kw = dict(sample_weight=[w])
+        assert rust.mean_absolute_error([y], [p], **kw) == y / 2
+        assert rust.mean_pinball_loss([y], [p], alpha=.25, **kw) == loss
+        assert rust.mean_absolute_percentage_error([y], [p], **kw) == .5
+
+
+@pytest.mark.parametrize("width", [2, 3])
+@pytest.mark.parametrize("d", [1.5 * 2.**511, 2.**-537])
+def test_uniform_output_mean_keeps_large_and_tiny_equal_scores(width, d):
+    y, pred = np.zeros((1, width)), np.full((1, width), d)
+    for mode in ["uniform_average", np.ones(width)]:
+        assert rust.mean_squared_error(y, pred, multioutput=mode) == d * d
 
 
 def test_reversed_tiny_targets_do_not_score_as_perfect():
