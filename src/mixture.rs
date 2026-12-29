@@ -1,6 +1,8 @@
 #![doc = include_str!("mixture/guide.md")]
 
-use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, cluster::KMeans};
+use crate::{
+    Axis, Labels, Matrix, Result, Vector, argmax, check, cluster::KMeans, reduction::roundoff,
+};
 use nalgebra::{DMatrix, DVector};
 use std::f64::consts::TAU;
 
@@ -208,6 +210,22 @@ fn fit(
     })
 }
 
+// Difference of half squared norms in whitened coordinates. A query can
+// have several very large components in common across the two Gaussians.
+// Cancel each shared term before the reduction, retaining small differences
+// between the other terms even when the absolute scores round to a tie.
+fn cost_gain(reference: &DVector<f64>, candidate: &DVector<f64>) -> f64 {
+    let (mut sum, mut low) = (0., 0.);
+    for (&a, &b) in reference.iter().zip(candidate.iter()) {
+        let (a, b) = (a.abs(), b.abs());
+        let diff = (a - b) * (0.5 * a + 0.5 * b);
+        let next = sum + diff;
+        low += roundoff(sum, diff, next);
+        sum = next;
+    }
+    sum + low
+}
+
 impl Parameters {
     // M step. For the variational model also return the parameter-dependent
     // log normalizers in the simplified evidence lower bound.
@@ -279,7 +297,9 @@ impl Parameters {
         let mut scores = Vector::zeros(x.nrows());
         let mut joint = Vector::zeros(self.weights.len());
         let mut delta = DVector::zeros(x.ncols());
+        let mut closest = DVector::zeros(x.ncols());
         for (i, row) in x.rows().into_iter().enumerate() {
+            let mut min_cost = f64::INFINITY;
             for (j, factor) in self.factors.iter().enumerate() {
                 for c in 0..x.ncols() {
                     delta[c] = (row[c] - origin.map_or(0., |v| v[c])) - self.means[[j, c]];
@@ -287,14 +307,40 @@ impl Parameters {
                 if !factor.solve_lower_triangular_mut(&mut delta) {
                     return Err("singular mixture factor");
                 }
-                joint[j] = self.constants[j] - 0.5 * delta.norm_squared();
+                let cost = delta.iter().map(|&v| (0.5 * v) * v).sum::<f64>();
+                if cost.is_infinite() {
+                    joint[j] = f64::NEG_INFINITY;
+                    continue;
+                }
+                if cost.is_nan() {
+                    return Err("mixture score overflow; rescale X");
+                }
+                // Record each component relative to the closest one so far.
+                // Positive entries mark improvements to the reference.
+                joint[j] = if min_cost.is_finite() {
+                    cost_gain(&closest, &delta)
+                } else {
+                    0.
+                };
+                if !min_cost.is_finite() || joint[j] > 0. {
+                    std::mem::swap(&mut closest, &mut delta);
+                    min_cost = cost;
+                }
             }
-            // Normalize on the shifted scale, even when adding log(sum)
-            // back to the maximum would round it away.
+            // A component trails the final minimum by its original deficit
+            // plus all subsequent improvements. Add log weights only now:
+            // adding ln(3) to a shared cost of 5e17 loses the 3:1 preference.
+            let mut later_gain = 0.;
+            for j in (0..joint.len()).rev() {
+                let gain = joint[j];
+                joint[j] = (gain.min(0.) - later_gain) + self.constants[j];
+                later_gain += gain.max(0.);
+            }
+            // The closest component need not be the most probable one.
             let max = joint.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             joint.mapv_inplace(|v| (v - max).exp());
             let sum = joint.sum();
-            scores[i] = max + sum.ln();
+            scores[i] = (max + sum.ln()) - min_cost;
             if !scores[i].is_finite() {
                 return Err("mixture score overflow; rescale X");
             }
