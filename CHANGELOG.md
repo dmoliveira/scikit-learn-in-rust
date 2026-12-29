@@ -231,6 +231,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Balanced `NuSVC` fits at `nu=1` keep feasible class weights when the
   minority row comes first
   ([#933](https://github.com/dmoliveira/scikit-learn-in-rust/issues/933)).
+- The [automatic SVM kernel scale](docs/svm.md) uses `gamma=1` for
+  identical decimal readings. Refit affected models to update the scale
+  ([#934](https://github.com/dmoliveira/scikit-learn-in-rust/issues/934)).
 - `KNeighborsClassifier` and `RadiusNeighborsClassifier` keep the smaller
   class ID when different inverse distances give both labels the same vote
   ([#931](https://github.com/dmoliveira/scikit-learn-in-rust/issues/931)).

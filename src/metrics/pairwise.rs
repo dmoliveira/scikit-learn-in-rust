@@ -209,6 +209,33 @@ pub(crate) fn squared_distance(x: Features<'_>, i: usize, y: Features<'_>, j: us
     sum(x, i, y, j, |a, b| (a - b).powi(2))
 }
 
+/// Inverse feature count times inverse population variance of validated
+/// training entries. Shift before summation so equal decimals give exactly
+/// zero variance. Use zero as the origin when CSR omits any coordinates.
+pub(crate) fn rbf_scale(x: Features<'_>) -> f64 {
+    let (n, p) = x.shape();
+    let size = n as f64 * p as f64;
+    let (origin, implicit) = match x {
+        Features::Dense(a) => (a[[0, 0]], 0.),
+        Features::Sparse(a) if n.checked_mul(p) == Some(a.nnz()) => (a.value(0, 0), 0.),
+        Features::Sparse(a) => (0., size - a.nnz() as f64),
+    };
+    let mut sum = 0.;
+    for i in 0..n {
+        x.visit(i, |_, v| sum += v - origin);
+    }
+    let mean = sum / size;
+    let mut squares = implicit * mean.powi(2);
+    for i in 0..n {
+        x.visit(i, |_, v| squares += (v - origin - mean).powi(2));
+    }
+    if squares == 0. {
+        1.
+    } else {
+        n as f64 / squares
+    }
+}
+
 struct Pairs<'a> {
     x: Features<'a>,
     y: Features<'a>,

@@ -8,7 +8,7 @@ use super::{
 use crate::{
     Array1, Labels, Matrix, Result, Vector, argmax, check,
     csr::Features,
-    metrics::pairwise::{Basis, squared_distance, sum},
+    metrics::pairwise::{Basis, rbf_scale, squared_distance, sum},
 };
 
 #[cfg(feature = "serde")]
@@ -81,13 +81,17 @@ pub(super) fn value(kernel: Kernel, x: Features<'_>, i: usize, y: Features<'_>, 
 }
 
 impl KernelOptions {
-    /// Dense `gamma="scale"` using NumPy's two-pass variance reduction.
+    /// Dense `gamma="scale"` using NumPy's two-pass variance reduction
+    /// for varying data. Identical entries always give gamma 1.
     /// A one-ulp change can affect the active set of an indefinite kernel.
     pub fn scaled_gamma(x: &Matrix) -> Result<f64> {
         use crate::reduction::column_sums;
         check(x, x.ncols())?;
         let x = x.as_standard_layout();
         let values = x.as_slice().unwrap();
+        if values.iter().all(|&v| v == values[0]) {
+            return Ok(1.);
+        }
         let n = values.len() as f64;
         // The flat NumPy iterator reduces one buffer at a time.
         fn sum(values: &[f64], f: impl Fn(f64) -> [f64; 1]) -> f64 {
@@ -132,23 +136,7 @@ impl KernelOptions {
     fn resolve_kernel(self, x: Features<'_>) -> Result<Kernel> {
         let (n, p) = x.shape();
         let Some(kernel) = self.kernel else {
-            // Two passes avoid cancellation for nearly constant columns.
-            // Count implicit sparse zeros without visiting them.
-            let mut total = 0.;
-            let mut stored = 0usize;
-            for i in 0..n {
-                x.visit(i, |_, v| {
-                    total += v;
-                    stored += 1;
-                });
-            }
-            let size = n as f64 * p as f64;
-            let mean = total / size;
-            let mut ss = (size - stored as f64) * mean.powi(2);
-            for i in 0..n {
-                x.visit(i, |_, v| ss += (v - mean).powi(2));
-            }
-            let gamma = if ss == 0. { 1. } else { n as f64 / ss };
+            let gamma = rbf_scale(x);
             if !gamma.is_finite() || gamma <= 0. {
                 return Err("invalid scaled gamma; rescale features");
             }

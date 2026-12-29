@@ -5,7 +5,10 @@ use crate::{
     csr::{CsrMatrix, Features},
     mt19937::Mt19937,
 };
-use crate::{covariance::symmetric_eigen, metrics::pairwise::Basis};
+use crate::{
+    covariance::symmetric_eigen,
+    metrics::pairwise::{Basis, rbf_scale},
+};
 use rayon::prelude::*;
 use rustfft::{FftPlanner, num_complex::Complex};
 use std::f64::consts::{PI, TAU};
@@ -293,31 +296,8 @@ impl RBFSampler {
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<RandomFeatures> {
         let x = x.into();
         x.validate(|_| true)?;
-        let (n, p) = x.shape();
-        let gamma = self.gamma.unwrap_or_else(|| {
-            // Shift before summation: a constant, non-binary decimal must
-            // still have exactly zero variance, even over many batches.
-            let size = n as f64 * p as f64;
-            let (origin, implicit) = match x {
-                Features::Dense(a) => (a[[0, 0]], 0.),
-                Features::Sparse(a) if size == a.nnz() as f64 => (a.row(0).next().unwrap().1, 0.),
-                Features::Sparse(a) => (0., size - a.nnz() as f64),
-            };
-            let mut sum = 0.;
-            for i in 0..n {
-                x.visit(i, |_, v| sum += v - origin);
-            }
-            let mean = sum / size;
-            let mut squares = implicit * mean.powi(2);
-            for i in 0..n {
-                x.visit(i, |_, v| squares += (v - origin - mean).powi(2));
-            }
-            if squares == 0. {
-                1.
-            } else {
-                n as f64 / squares
-            }
-        });
+        let p = x.shape().1;
+        let gamma = self.gamma.unwrap_or_else(|| rbf_scale(x));
         if !gamma.is_finite() || gamma < 0. {
             return Err("gamma must be finite and nonnegative");
         }
