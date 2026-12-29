@@ -56,7 +56,7 @@ impl SimpleImputer {
             Strategy::Mean => {
                 let mut means = columns(width, Mean::EMPTY)?;
                 for (j, value) in x.entries() {
-                    means[j].observe(value, rows);
+                    means[j].observe(value);
                 }
                 self.fit_columns(x.shape(), add_indicator, |j| means[j].statistic(rows))
             }

@@ -6,6 +6,7 @@ use crate::profile::trees;
 use crate::{
     Labels, Matrix, Result, Vector,
     csr::{CsrMatrix, Features},
+    metrics::deviance::half,
     sample_weight::{self, Rules},
 };
 use rand::{Rng, SeedableRng, rngs::StdRng};
@@ -80,6 +81,48 @@ impl Stats {
             self.bins / self.mass
         }
     }
+}
+
+// Measure how far each child's class probabilities move from the pooled
+// probabilities. Both contributions vanish for identical distributions.
+// Gini uses squared distance; entropy uses KL divergence in bits. The
+// linear terms in the Poisson half-deviance cancel across the two children.
+fn class_gain(left: &Stats, right: &Stats, criterion: Criterion) -> f64 {
+    let mass = left.mass + right.mass;
+    let mut gain = 0.;
+    for (&a, &b) in left.bins.iter().zip(&right.bins) {
+        let p = a / left.mass;
+        let q = b / right.mass;
+        if p == q {
+            continue;
+        }
+        gain += match criterion {
+            Criterion::Gini => {
+                let small = left.mass.min(right.mass);
+                small * (left.mass.max(right.mass) / mass) * (p - q).powi(2)
+            }
+            Criterion::Entropy | Criterion::LogLoss => {
+                let pooled = (a + b) / mass;
+                if pooled == 0. {
+                    // A positive bin can underflow as a proportion. Keep
+                    // the counts outside the logarithms in that case.
+                    let log_pool = (a + b).log2() - mass.log2();
+                    let term = |w: f64, total: f64| {
+                        if w == 0. {
+                            0.
+                        } else {
+                            w * (w.log2() - total.log2() - log_pool)
+                        }
+                    };
+                    (term(a, left.mass) + term(b, right.mass)).max(0.)
+                } else {
+                    (left.mass * half(p, pooled, 1.) + right.mass * half(q, pooled, 1.))
+                        * std::f64::consts::LOG2_E
+                }
+            }
+        };
+    }
+    gain
 }
 
 struct Split {
@@ -378,6 +421,31 @@ impl Search<'_> {
                     let n = pos + 1 + if missing_left { missing } else { 0 };
                     consider(threshold, missing_left, n, &left, &right);
                 }
+            }
+        }
+        // Subtracting the child losses from the parent can give a zero-gain
+        // split either sign. Recount only the winning cut, once per node,
+        // so the right histogram is independent of row removal roundoff.
+        // The threshold selects the calculation; it never discards a gain.
+        if let Some(split) = &mut best
+            && let Target::Classes(_, _, criterion) = self.y
+            && split.gain <= parent.mass * f64::EPSILON.sqrt()
+        {
+            let source = self.columns.map_or(split.feature, |ids| ids[split.feature]);
+            let column = self.x.column(source, rows, &mut self.scratch)?;
+            let mut left = Stats::new(self.y, rows[0]);
+            let mut right = left.clone();
+            for &i in rows {
+                let child = if super::raw_left(column[i], split.threshold, split.missing_left) {
+                    &mut left
+                } else {
+                    &mut right
+                };
+                child.add(self.y, i, self.weights[i]);
+            }
+            let gain = class_gain(&left, &right, criterion);
+            if gain.is_finite() {
+                split.gain = gain;
             }
         }
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

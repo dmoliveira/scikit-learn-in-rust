@@ -232,6 +232,41 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Classification trees keep zero-gain splits that enable later predictions,
+  such as the first split in XOR with equal sample weights. These splits
+  contribute zero feature importance
+  ([#928](https://github.com/dmoliveira/scikit-learn-in-rust/issues/928)).
+- `SimpleImputer`, the `KNNImputer` fallback and `NearestCentroid` keep
+  small readings when large values cancel at multiple scales. Refit to
+  update stored means and class centers
+  ([#927](https://github.com/dmoliveira/scikit-learn-in-rust/issues/927)).
+- Neighbor regressors and `KNNImputer` preserve finite means when large
+  responses cancel, constant donors approach the limits of `f64`, or a
+  small inverse distance still contributes to the answer
+  ([#925](https://github.com/dmoliveira/scikit-learn-in-rust/issues/925)).
+- Native `BayesianGaussianMixture` applies the documented prior correction
+  to dependent features even when Cholesky returns a tiny positive pivot.
+  `GaussianMixture` preserves relative component weights in the tails
+  ([#920](https://github.com/dmoliveira/scikit-learn-in-rust/issues/920),
+  [#921](https://github.com/dmoliveira/scikit-learn-in-rust/issues/921)).
+- KMeans preserves small distances to implicit zeros in CSR queries and
+  copies weighted singleton centers exactly. MiniBatchKMeans falls back to
+  the full batch when an initialization draw has too few positive weights
+  ([#917](https://github.com/dmoliveira/scikit-learn-in-rust/issues/917),
+  [#918](https://github.com/dmoliveira/scikit-learn-in-rust/issues/918),
+  [#919](https://github.com/dmoliveira/scikit-learn-in-rust/issues/919)).
+- MeanShift keeps coincident seeds fixed, BIRCH retains the low part of
+  each updated mean for radius checks, and average linkage preserves equal
+  heights across strict cuts
+  ([#911](https://github.com/dmoliveira/scikit-learn-in-rust/issues/911),
+  [#912](https://github.com/dmoliveira/scikit-learn-in-rust/issues/912),
+  [#913](https://github.com/dmoliveira/scikit-learn-in-rust/issues/913)).
+- DBSCAN resolves ambiguous signed neighborhood masses exactly. OPTICS
+  starts clusters at unreached roots even at infinite radius, and HDBSCAN
+  compares epsilon with the original split distances
+  ([#914](https://github.com/dmoliveira/scikit-learn-in-rust/issues/914),
+  [#915](https://github.com/dmoliveira/scikit-learn-in-rust/issues/915),
+  [#916](https://github.com/dmoliveira/scikit-learn-in-rust/issues/916)).
 - `Ridge.partial_fit` leaves the previous statistics intact if solving
   the combined batches fails. Rust callers can use
   `RidgeStats::partial_fit_and_solve` for the same guarantee

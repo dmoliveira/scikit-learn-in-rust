@@ -1,5 +1,5 @@
 use sklearn_rust::{
-    Result, array,
+    Matrix, Result, array,
     impute::{
         ImputationOrder, IterativeImputer, KNNImputer, MissingIndicator, SimpleImputer, Strategy,
     },
@@ -126,6 +126,40 @@ fn jointly_observed_distance_rescales_and_tolerates_extreme_differences() -> Res
     }
     assert!(d.row(1).iter().all(|v| v.is_nan()));
     assert!(nan_euclidean_distances(&a, &array![[0., 0.]]).is_err());
+    Ok(())
+}
+
+#[test]
+fn neighbor_means_agree_with_the_fallback_for_the_same_donors() -> Result<()> {
+    let a = 2f64.powi(60);
+    let tiny = f64::from_bits(1);
+    let x = array![[0., a, tiny], [0., 3., tiny], [0., -a, tiny]];
+    let q = array![[0., NA, NA], [NA, NA, NA]];
+    for weights in [Weights::Uniform, Weights::Distance] {
+        let rule = KNNImputer {
+            weights,
+            ..KNNImputer::new(11)
+        };
+        assert_eq!(
+            rule.fit(&x)?.transform(&q)?,
+            array![[0., 1., tiny], [0., 1., tiny]]
+        );
+        let mut constant = Matrix::from_elem((11, 2), f64::MAX);
+        constant.column_mut(0).fill(0.);
+        assert_eq!(
+            rule.fit(&constant)?.transform(&array![[0., NA]])?[[0, 1]],
+            f64::MAX
+        );
+    }
+    let rule = KNNImputer {
+        weights: Weights::Distance,
+        ..KNNImputer::new(3)
+    };
+    let weighted = array![[1., a], [2., 3.5], [4., -4. * a]];
+    assert_eq!(
+        rule.fit(&weighted)?.transform(&array![[0., NA]])?,
+        array![[0., 1.]]
+    );
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 use sklearn_rust::{
     Matrix, Result, array,
     csr::CsrMatrix,
-    impute::{MissingIndicator, SimpleImputer, Strategy},
+    impute::{KNNImputer, MissingIndicator, SimpleImputer, Strategy},
     linear_model::RidgeClassifier,
 };
 
@@ -112,6 +112,89 @@ fn zero_width_interchange_validates_before_returning_an_empty_projection() -> Re
 }
 
 #[test]
+fn cancellation_in_the_mean_correction_keeps_gaps_and_implicit_zeros() -> Result<()> {
+    let (a, b) = (2f64.powi(200), 2f64.powi(60));
+    let tiny = f64::from_bits(1);
+    // Column 0 skips two stored gaps; column 1 counts two omitted zeros.
+    // In the last column the running sum overflows before cancellation.
+    let m = f64::MAX;
+    let x = CsrMatrix::with_missing(
+        (7, 3),
+        vec![0, 3, 6, 9, 12, 15, 17, 19],
+        [[0, 1, 2].repeat(5), vec![0, 2, 0, 2]].concat(),
+        vec![
+            a,
+            -a,
+            m,
+            b,
+            -b,
+            m,
+            5.,
+            -7.,
+            m,
+            -b,
+            b,
+            7. * tiny,
+            -a,
+            a,
+            -m,
+            NA,
+            -m,
+            NA,
+            -m,
+        ],
+    )?;
+    let rule = SimpleImputer::new(Strategy::Mean);
+    let dense = x.to_dense();
+    let strided = dense.t().as_standard_layout().into_owned().reversed_axes();
+    let gaps = array![[NA, NA, NA]];
+    for fit in [
+        rule.fit_with_options(&dense, true)?,
+        rule.fit_with_options(&strided, true)?,
+        rule.fit_sparse_with_options(&x, true)?,
+    ] {
+        assert_eq!(fit.statistics(), &array![1., -1., tiny]);
+        assert_eq!(fit.indicator_features(), [0]);
+        assert_eq!(fit.transform(&gaps)?, array![[1., -1., tiny, 1.]]);
+    }
+    let fallback = KNNImputer::new(5).fit(&dense)?;
+    #[cfg(feature = "serde")]
+    let fallback: sklearn_rust::impute::NeighborImputation =
+        serde_json::from_value(serde_json::to_value(fallback).unwrap()).unwrap();
+    assert_eq!(fallback.transform(&gaps)?, array![[1., -1., tiny]]);
+    Ok(())
+}
+
+#[test]
+fn a_column_mean_rounds_after_dividing_by_the_observation_count() -> Result<()> {
+    // (2^53 + 1) is divisible by three. The exact mean is representable
+    // even though the intermediate sum rounds to one.
+    let rule = SimpleImputer::new(Strategy::Mean);
+    let x = CsrMatrix::new(
+        (3, 1),
+        vec![0, 1, 2, 2],
+        vec![0, 0],
+        vec![1., 2f64.powi(-53)],
+    )?;
+    let expected = (1f64 / 3.).next_up();
+    assert_eq!(rule.fit_sparse(&x)?.statistics()[0], expected);
+    assert_eq!(rule.fit(&x.to_dense())?.statistics()[0], expected);
+    Ok(())
+}
+
+#[test]
+fn a_finite_sum_can_overflow_when_recovering_its_residual() -> Result<()> {
+    let unit = 2f64.powi(970);
+    let a = -3. * unit;
+    let m = f64::MAX;
+    assert!((m + a).is_finite() && ((m + a) - a).is_infinite());
+    let x = array![[a, -a], [m, -m], [-m, m]];
+    let fit = SimpleImputer::new(Strategy::Mean).fit(&x)?;
+    assert_eq!(fit.statistics(), &array![-unit, unit]);
+    Ok(())
+}
+
+#[test]
 fn finite_means_survive_overflow_and_cancellation() -> Result<()> {
     let max = f64::MAX;
     let x = CsrMatrix::with_missing(
@@ -126,7 +209,7 @@ fn finite_means_survive_overflow_and_cancellation() -> Result<()> {
     assert_eq!(dense.statistics(), mean.statistics());
     let median = SimpleImputer::new(Strategy::Median).fit_sparse(&x)?;
     assert_eq!(median.statistics(), &array![max, 1., 0.]);
-    // Five equal values require rounding the scaled sum. In column 1
+    // Five equal values overflow the sum. In column 1
     // only the low part of the sum makes the total overflow.
     let x = CsrMatrix::with_missing(
         (5, 2),

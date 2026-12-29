@@ -11,6 +11,47 @@ pub(super) struct Prior {
     inverse_scale: Matrix,
 }
 
+// A singular covariance can acquire positive Cholesky pivots from rounding.
+// Check suspect factorizations against the centered observations: forming
+// a Gram matrix squares the condition number. Scale columns independently
+// so that changing units cannot trigger the correction.
+fn needs_regularization(centered: &Matrix, covariance: &Matrix) -> bool {
+    let (n, p) = centered.dim();
+    if n <= p {
+        return true;
+    }
+    let Some(factor) = DMatrix::from_fn(p, p, |i, j| covariance[[i, j]]).cholesky() else {
+        return true;
+    };
+    let tol = n as f64 * f64::EPSILON;
+    let scales = covariance.diag().mapv(f64::sqrt);
+    // An earlier near-dependence can amplify roundoff in a later pivot.
+    // For L = diag(scales)^-1 * chol, bound |L^-1 b| by forward substitution
+    // with |b_i| <= 1. The sum of squared bounds limits ||L^-1||_2^2,
+    // the inverse smallest eigenvalue of the correlation matrix. Its
+    // entrywise rounding errors can add up across all p features.
+    let chol = factor.l_dirty();
+    let mut bounds = Vec::with_capacity(p);
+    let mut norm2 = 0.;
+    for i in 0..p {
+        let mut bound = scales[i];
+        for j in 0..i {
+            bound += chol[(i, j)].abs() * bounds[j];
+        }
+        bound /= chol[(i, i)];
+        bounds.push(bound);
+        norm2 += bound * bound;
+    }
+    if norm2 * p as f64 * tol < 1. {
+        return false;
+    }
+    drop(factor);
+    let design = DMatrix::from_fn(n, p, |i, j| centered[[i, j]] / scales[j]);
+    let r = design.col_piv_qr().unpack_r();
+    let cutoff = tol * r[(0, 0)].abs();
+    (0..p).any(|j| r[(j, j)].abs() <= cutoff)
+}
+
 impl Prior {
     pub fn new(centered: &Matrix, opts: &BayesianGaussianMixture) -> Result<Self> {
         let concentration = opts
@@ -21,17 +62,20 @@ impl Prior {
         }
         let (n, p) = centered.dim();
         let mut inverse_scale = centered.t().dot(centered) / (n - 1) as f64;
+        crate::check(&inverse_scale, p)?;
         // A proper Wishart prior needs a positive-definite inverse scale.
-        let positive = |m: &Matrix| {
-            DMatrix::from_fn(p, p, |i, j| m[[i, j]])
-                .cholesky()
-                .is_some()
-        };
-        if n <= p || !positive(&inverse_scale) {
-            inverse_scale
-                .diag_mut()
-                .mapv_inplace(|v| v + opts.reg_covar);
-            if opts.reg_covar == 0. || !positive(&inverse_scale) {
+        if needs_regularization(centered, &inverse_scale) {
+            let mut changed = false;
+            for v in inverse_scale.diag_mut() {
+                changed |= *v + opts.reg_covar > *v;
+                *v += opts.reg_covar;
+            }
+            if !changed
+                || !inverse_scale.diag().iter().all(|v| v.is_finite())
+                || DMatrix::from_fn(p, p, |i, j| inverse_scale[[i, j]])
+                    .cholesky()
+                    .is_none()
+            {
                 return Err("singular covariance prior; increase reg_covar or rescale X");
             }
         }

@@ -15,6 +15,24 @@ import sklearn_rust as rust
 from sklearn_rust import cluster as native
 
 
+def test_coincident_modes_at_zero_automatic_bandwidth():
+    x = np.array([[.1], [.1], [.1], [2.]])
+    model = rust.MeanShift().fit(x)
+    assert_array_equal(model.predict(x), model.labels_)
+    assert_array_equal(model.cluster_centers_[model.labels_], x)
+
+
+def test_dbscan_signed_mass_distinguishes_exact_cancellation_from_a_deficit():
+    x = np.zeros((3, 1))
+    for rows in [x, sparse.csr_matrix(x)]:
+        model = rust.DBSCAN(eps=1, min_samples=1)
+        for v, label in [(1., 0), (np.nextafter(1., 0.), -1)]:
+            for w in [[v, .4, -.4], [.4, -.4, v]]:
+                model.fit(rows, sample_weight=w)
+                assert_array_equal(model.labels_, [label] * 3)
+                assert_array_equal(model.core_sample_indices_, [0, 1, 2] if label == 0 else [])
+
+
 @pytest.mark.parametrize("weighted", [True, False])
 def test_dbscan_nonconvex_partition_and_outliers(weighted):
     x, _ = make_moons(n_samples=900, noise=0.045, random_state=201)
@@ -217,6 +235,34 @@ def test_padded_lloyd_restores_full_centers_before_prediction(init):
     with pytest.raises(ValueError):
         model.fit(x)
     assert_array_equal(model.labels_, full.labels_)
+
+
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_array, sparse.csc_matrix])
+def test_kmeans_singletons_and_omitted_coordinates(make):
+    x = np.array([[.1], [np.nextafter(.1, 1.)]])
+    model = rust.KMeans(2, init=x, n_init=1, tol=0.).fit(make(x), sample_weight=[3., 3.])
+    assert_array_equal(model.cluster_centers_, x)
+    assert_array_equal(model.labels_, [0, 1])
+    assert model.inertia_ == 0.
+
+    x = np.array([[1., 1e-8], [1., 0.]])
+    model = rust.KMeans(2, init=x, n_init=1, tol=0.).fit(make(x))
+    q = make([[1.00002, 0.], [1.00002, 5e-9]])
+    d = 1.00002 - 1.
+    assert_array_equal(model.predict(q), [1, 0])
+    assert_allclose(model.transform(q)[0], [np.hypot(d, 1e-8), d], rtol=1e-12)
+
+
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_array])
+def test_minibatch_masked_initialization_subset(make):
+    x = make([[2.], [8.], [2.], [9.], [2.]])
+    fit = rust.MiniBatchKMeans(1, batch_size=1, random_state=0)
+    fit.fit(x, sample_weight=[1., 0., 1., 0., 1.])
+    assert_array_equal(fit.cluster_centers_, [[2.]])
+    assert fit.inertia_ == 0.
+    with pytest.raises(ValueError, match="positive mass"):
+        fit.fit(x, sample_weight=np.zeros(5))
+    assert_array_equal(fit.cluster_centers_, [[2.]])
 
 
 @pytest.mark.parametrize("clusters", [1, 8])

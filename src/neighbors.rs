@@ -13,7 +13,7 @@ mod exact;
 mod outlier;
 mod search;
 pub use crate::cluster::DistanceMetric;
-pub(crate) use exact::weighted;
+pub(crate) use exact::neighbor_mean;
 pub use exact::{
     FittedKNeighborsClassifier, FittedKNeighborsRegressor, FittedRadiusNeighborsClassifier,
     FittedRadiusNeighborsRegressor, KNeighborsClassifier, KNeighborsRegressor,
@@ -97,10 +97,10 @@ impl NearestCentroid {
             labels.push(label);
             let count = rows.len();
             for i in rows {
-                x.visit(i, |j, value| means[j].observe(value, count));
+                x.visit(i, |j, value| means[j].observe(value));
             }
             for mean in &mut means {
-                values.push(mean.finish(count as f64));
+                values.push(mean.finish(count));
                 *mean = Mean::EMPTY;
             }
         }

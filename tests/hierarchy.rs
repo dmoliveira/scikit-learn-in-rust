@@ -112,6 +112,32 @@ fn minkowski_recovers_finite_lengths_after_unrepresentable_powers() -> Result<()
 }
 
 #[test]
+fn average_linkage_preserves_identical_heights_for_unequal_groups() -> Result<()> {
+    for d in [6_f64, 7., 8.] {
+        let x = array![[0.], [0.], [0.], [d]];
+        let sparse = Features::from(&x).to_csr()?;
+        for rows in [Features::from(&x), (&sparse).into()] {
+            let fit = AgglomerativeClustering {
+                linkage: Linkage::Average,
+                cut: TreeCut::Distance(d),
+                ..Default::default()
+            }
+            .fit(rows)?;
+            assert_eq!(fit.tree.distances(), &array![0., 0., d]);
+            assert_eq!(fit.n_clusters, 2);
+            assert_eq!(fit.labels[0], fit.labels[2]);
+            assert_ne!(fit.labels[0], fit.labels[3]);
+            assert_eq!(fit.tree.cut(TreeCut::Distance(d))?, fit.labels);
+            assert_eq!(
+                fit.tree.cut(TreeCut::Distance(d.next_up()))?,
+                array![0, 0, 0, 0]
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn all_linkages_preserve_the_dendrogram_and_cut_at_strict_thresholds() -> Result<()> {
     let x = array![[0.], [2.], [7.], [10.]];
     let sparse = Features::from(&x).to_csr()?;
@@ -279,6 +305,32 @@ fn birch_leaf_splits_and_delayed_ward_match_one_pass_training() -> Result<()> {
     );
     assert_eq!(stream.count(), 240);
     assert_eq!(stream.subcluster_centers(), &before);
+    Ok(())
+}
+
+#[test]
+fn birch_radius_equality_survives_translation_and_batch_boundaries() -> Result<()> {
+    for a in [0., 4., -4., 1e12] {
+        let x = array![[a], [a], [a + 1.], [a + 1.]];
+        let cfg = Birch {
+            n_clusters: None,
+            ..Birch::default()
+        };
+        let mut stream = cfg.partial_fit(&array![[a], [a], [a + 1.]])?;
+        stream.partial_fit(&array![[a + 1.]])?;
+        for fit in [cfg.fit(&x)?, stream] {
+            assert_eq!(fit.subcluster_sizes(), array![4]);
+            assert_eq!(fit.subcluster_centers(), &array![[a + 0.5]]);
+            assert_eq!(fit.subcluster_radii(), array![0.5]);
+            assert_eq!(fit.predict(&x)?, array![0, 0, 0, 0]);
+        }
+        let strict = Birch {
+            threshold: 0.5_f64.next_down(),
+            ..cfg
+        }
+        .fit(&x)?;
+        assert_eq!(strict.subcluster_sizes(), array![3, 1]);
+    }
     Ok(())
 }
 

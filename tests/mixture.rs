@@ -56,6 +56,170 @@ fn variational_scores_include_precision_mean_and_stick_uncertainty() -> Result<(
 }
 
 #[test]
+fn variational_prior_regularizes_dependent_columns_once() -> Result<()> {
+    for kind in [
+        WeightPrior::DirichletProcess,
+        WeightPrior::DirichletDistribution,
+    ] {
+        let cfg = BayesianGaussianMixture {
+            reg_covar: 1.,
+            weight_concentration_prior_type: kind,
+            ..Default::default()
+        };
+        for (n, amplitude) in [(3, 1.), (5, 2.)] {
+            let mut x = Matrix::zeros((n, 2));
+            x.row_mut(0).fill(-amplitude);
+            x.row_mut(n - 1).fill(amplitude);
+            let m = cfg.fit(&x)?;
+            let scatter = 2. * amplitude * amplitude;
+            let common = scatter + scatter / (n - 1) as f64;
+            let nu = (n + 2) as f64;
+            let cov = &m.covariances()[0];
+            for ((i, j), &value) in cov.indexed_iter() {
+                let expected = common + if i == j { n as f64 + 1. } else { 0. };
+                assert!((value - expected / nu).abs() < 1e-12);
+            }
+            assert!((cov[[0, 0]] - cov[[0, 1]] - (n + 1) as f64 / nu).abs() < 1e-12);
+            assert!(
+                BayesianGaussianMixture {
+                    reg_covar: 0.,
+                    ..cfg
+                }
+                .fit(&x)
+                .is_err()
+            );
+        }
+        // Independent directions still receive only per-component regularization,
+        // even with a large difference in units.
+        for b in [1., 1e-12] {
+            let x = array![[-2., 0.], [2., 0.], [0., -b], [0., b], [0., 0.]];
+            let m = cfg.fit(&x)?;
+            let cov = &m.covariances()[0];
+            assert!((cov[[0, 0]] - 15. / 7.).abs() < 1e-12);
+            assert!((cov[[1, 1]] - (5. + 2.5 * b * b) / 7.).abs() < 1e-12);
+            assert_eq!(cov[[0, 1]], 0.);
+        }
+        // The last Cholesky pivot is close to roundoff, but the third
+        // and fourth rows distinguish the two centered columns.
+        let full = array![[-2., -2.], [2., 2.], [0., -5e-8], [0., 5e-8], [0., 0.]];
+        let m = cfg.fit(&full)?;
+        let cov = &m.covariances()[0];
+        assert!((cov[[0, 0]] - cov[[0, 1]] - 5. / 7.).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
+fn prior_regularization_is_independent_of_elimination_order() -> Result<()> {
+    // Column 1 = 2 * (column 0 - column 2). Eliminating the first two
+    // columns can magnify the rounding error in the final pivot.
+    let rows = array![
+        [0., -0.25, 0.125],
+        [0., 0.25, -0.125],
+        [1., 2., 0.],
+        [-1., -2., 0.],
+        [0., 0., 0.],
+        [0., 0., 0.],
+        [0., 0., 0.]
+    ];
+    for order in [[0, 1, 2], [1, 2, 0], [2, 0, 1]] {
+        let x = Matrix::from_shape_fn(rows.dim(), |(i, j)| rows[[i, order[j]]]);
+        let cfg = BayesianGaussianMixture {
+            reg_covar: 1.,
+            ..Default::default()
+        };
+        let fit = cfg.fit(&x)?;
+        for j in 0..3 {
+            let scatter = x.column(j).dot(&x.column(j));
+            let expected = (scatter + scatter / 6. + 8.) / 10.;
+            assert!((fit.covariances()[0][[j, j]] - expected).abs() < 1e-12);
+        }
+        assert!(
+            BayesianGaussianMixture {
+                reg_covar: 0.,
+                ..cfg
+            }
+            .fit(&x)
+            .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn tail_posteriors_preserve_relative_weights_and_separation() -> Result<()> {
+    let x = array![[-1., 0.], [1., 0.], [1., 0.], [1., 0.]];
+    let model = GaussianMixture {
+        seed: 5,
+        reg_covar: 1e-12,
+        ..GaussianMixture::new(2)
+    }
+    .fit(&x)?;
+    assert_eq!(model.weights(), &array![0.25, 0.75]);
+    let q = array![
+        [0., 0.],
+        [0., 1000.],
+        [0., -1000.],
+        [0., 1e100],
+        [0., -1e100]
+    ];
+    let posterior = model.predict_proba(&q)?;
+    for row in posterior.rows() {
+        for (&actual, &expected) in row.iter().zip(model.weights()) {
+            assert!((actual - expected).abs() < 1e-10);
+        }
+    }
+    assert_eq!(model.predict(&q)?, array![1, 1, 1, 1, 1]);
+    assert!(model.score_samples(&q)?.iter().all(|v| v.is_finite()));
+    // A shared orthogonal cost must also preserve an unequal first-axis cost.
+    let side = array![[-1., 0.], [1., 0.], [-1., 1e100], [1., -1e100]];
+    assert_eq!(model.predict(&side)?, array![0, 1, 0, 1]);
+    Ok(())
+}
+
+#[test]
+fn two_shared_axes_do_not_mask_a_smaller_log_odds_difference() -> Result<()> {
+    // Two nearby centers and one distant center. The last two axes have
+    // the same distribution in every component and cancel from the odds.
+    let mut x = Matrix::zeros((8, 3));
+    x.column_mut(0)
+        .assign(&array![-1., -1., 65536., 1., 1., 1., 1., 1.]);
+    let reg = 2_f64.powi(-40);
+    let query = array![
+        [-reg, 0., 0.],
+        [-reg, 1e80, 1e30],
+        [0., -1e30, 1e80],
+        [reg, -1e80, 1e30]
+    ];
+    for seed in 0..6 {
+        let fit = GaussianMixture {
+            seed,
+            reg_covar: reg,
+            ..GaussianMixture::new(3)
+        }
+        .fit(&x)?;
+        let right = fit.means().column(0).iter().position(|&v| v == 1.).unwrap();
+        let post = fit.predict_proba(&query)?;
+        let labels = fit.predict(&query)?;
+        for (i, &q) in query.column(0).iter().enumerate() {
+            let expected = 1. / (1. + 0.4 * (-2. * q / reg).exp());
+            assert!((post[[i, right]] - expected).abs() < 1e-10);
+            assert_eq!(labels[i] == right, expected > 0.5);
+        }
+        assert!(fit.score_samples(&array![[f64::MAX, 0., 0.]]).is_err());
+    }
+    let fit = GaussianMixture {
+        reg_covar: 1.,
+        ..Default::default()
+    }
+    .fit(&array![[0.], [0.]])?;
+    // Half the squared norm still fits, even though the square overflows.
+    let score = fit.score_samples(&array![[1.6e154]])?[0];
+    assert!((score / -1.28e308 - 1.).abs() < 1e-14);
+    Ok(())
+}
+
+#[test]
 fn posteriors_are_normalized_in_the_tails_and_follow_component_order() -> Result<()> {
     let x = array![[-5.], [-4.], [-3.], [3.], [4.], [5.]];
     let query = array![[-1e6], [0.], [1e6]];

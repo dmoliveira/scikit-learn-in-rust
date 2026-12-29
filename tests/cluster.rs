@@ -116,6 +116,42 @@ fn zero_storage_does_not_reorder_cancelling_weights() -> Result<()> {
 }
 
 #[test]
+fn dbscan_compares_signed_mass_at_the_exact_core_threshold() -> Result<()> {
+    let rule = DBSCAN::new(1.).with_min_samples(1);
+    let x = Matrix::zeros((3, 1));
+    let implicit = Features::from(&x).to_csr()?;
+    let explicit = CsrMatrix::new((3, 1), vec![0, 1, 2, 3], vec![0; 3], vec![0.; 3])?;
+    for rows in [Features::from(&x), (&implicit).into(), (&explicit).into()] {
+        for opposite in [0.4, 2_f64.powi(54), f64::MAX] {
+            for position in 0..3 {
+                let mut w = array![1., opposite, -opposite];
+                w.swap(0, position);
+                let fit = rule.partition(rows, Some(&w))?;
+                assert_eq!(fit.core_sample_indices, [0, 1, 2]);
+                assert_eq!(fit.labels, array![0, 0, 0]);
+                w[position] = 1_f64.next_down();
+                let below = rule.partition(rows, Some(&w))?;
+                assert!(below.core_sample_indices.is_empty());
+                assert_eq!(below.labels, array![-1, -1, -1]);
+            }
+        }
+        let deficit = array![1., 0., -f64::from_bits(1)];
+        assert_eq!(rule.partition(rows, Some(&deficit))?.n_clusters, 0);
+        let huge = f64::MAX;
+        assert_eq!(
+            rule.partition(rows, Some(&array![huge, huge, -huge]))?
+                .n_clusters,
+            1
+        );
+        assert_eq!(
+            rule.partition(rows, Some(&array![huge, huge, 0.])).err(),
+            Some("neighborhood weight overflow")
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn sparse_zero_cut_cannot_split_a_chain_that_reaches_zero_at_the_boundary() -> Result<()> {
     // In each group the first coordinate reaches zero via the middle row.
     // The two other coordinates separate groups, including negative values.
@@ -261,6 +297,60 @@ fn lloyd_matches_strided_search_through_reassignments_and_ties() -> Result<()> {
 }
 
 #[test]
+fn weighted_two_row_fit_preserves_adjacent_centers_exactly() -> Result<()> {
+    let x = array![[0.1], [0.1_f64.next_up()]];
+    let csr = Features::from(&x).to_csr()?;
+    let init = CentroidInit::Centers(x.clone());
+    for rows in [Features::from(&x), (&csr).into()] {
+        for w in [1., 2., 3.] {
+            let model =
+                KMeans::new(2).fit_with_options(rows, Some(&array![w, w]), &init, None, 0.)?;
+            assert_eq!(model.centers, x);
+            assert_eq!(model.labels, array![0, 1]);
+            assert_eq!(model.inertia, 0.);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn weighted_singletons_stay_exact_even_after_empty_center_repair() -> Result<()> {
+    for p in [1, 19] {
+        let x = Matrix::from_shape_fn((3, p), |(i, j)| match (i, j) {
+            (0, 0) => 0.1,
+            (1, 0) => 0.1_f64.next_up(),
+            (2, 0) => -1.,
+            _ => 0.,
+        });
+        let csr = Features::from(&x).to_csr()?;
+        let initial = CentroidInit::Centers(x.select(Axis(0), &[0, 1]));
+        let same = CentroidInit::Centers(x.select(Axis(0), &[0, 0]));
+        for rows in [Features::from(&x), (&csr).into()] {
+            for w in [1., 2., 3., 7., 0.1, f64::from_bits(1)] {
+                let weights = array![w, w, 0.];
+                for init in [&initial, &same] {
+                    let fit =
+                        KMeans::new(2).fit_with_options(rows, Some(&weights), init, None, 0.)?;
+                    assert_eq!(fit.centers, x.select(Axis(0), &[0, 1]));
+                    assert_eq!(fit.labels, array![0, 1, 0]);
+                    assert_eq!(fit.predict(rows)?, fit.labels);
+                    assert_eq!(fit.inertia, 0.);
+                }
+                let online = MiniBatchKMeans {
+                    init: initial.clone(),
+                    reassignment_ratio: 0.,
+                    ..MiniBatchKMeans::new(2)
+                }
+                .partial_fit_with_sample_weight(rows, &weights)?;
+                assert_eq!(online.centers(), &x.select(Axis(0), &[0, 1]));
+                assert_eq!(online.inertia, Some(0.));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn weighted_lloyd_repairs_empty_centers_and_scores_held_out_rows() -> Result<()> {
     let x = array![[0., 0.], [0., 2.], [8., 0.], [8., 2.], [100., 100.]];
     let weights = array![1., 3., 3., 1., 0.];
@@ -313,6 +403,39 @@ fn partial_fit_matches_weighted_means_and_rejects_bad_batches_atomically() -> Re
 }
 
 #[test]
+fn mini_batch_falls_back_when_initialization_draws_only_masked_rows() -> Result<()> {
+    let x = array![[2.], [8.], [2.], [9.], [2.]];
+    let w = array![1., 0., 1., 0., 1.];
+    let sparse = Features::from(&x).to_csr()?;
+    for rows in [Features::from(&x), (&sparse).into()] {
+        for (seed, init_size) in [(0, None), (1, None), (0, Some(5))] {
+            for init in [CentroidInit::KMeansPlusPlus, CentroidInit::Random] {
+                let cfg = MiniBatchKMeans {
+                    init,
+                    seed,
+                    init_size,
+                    batch_size: 1,
+                    ..MiniBatchKMeans::new(1)
+                };
+                let a = cfg.fit_with_sample_weight(rows, &w)?;
+                let b = cfg.fit_with_sample_weight(rows, &w)?;
+                assert_eq!(a.centers(), &array![[2.]]);
+                assert_eq!(a.inertia, Some(0.));
+                assert_eq!(a.centers(), b.centers());
+                assert_eq!(a.labels, b.labels);
+                assert_eq!(a.n_steps, b.n_steps);
+                assert_eq!(
+                    cfg.partial_fit_with_sample_weight(rows, &w)?.centers(),
+                    a.centers()
+                );
+                assert!(cfg.fit_with_sample_weight(rows, &Vector::zeros(5)).is_err());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn mini_batches_are_seeded_and_use_all_steps_without_early_stopping() -> Result<()> {
     let x = Matrix::from_shape_fn((173, 8), |(i, j)| {
         if i % 3 == j {
@@ -350,6 +473,46 @@ fn mini_batches_are_seeded_and_use_all_steps_without_early_stopping() -> Result<
         .partial_fit(&x)?;
         assert!(stream.inertia.is_none() && stream.labels.is_none());
     }
+    Ok(())
+}
+
+#[test]
+fn sparse_center_distance_checks_the_omitted_energy_separately() -> Result<()> {
+    let x = array![[1., 1e-8], [1., 0.]];
+    let fit =
+        KMeans::new(2).fit_with_options(&x, None, &CentroidInit::Centers(x.clone()), None, 0.)?;
+    let q = array![[1.00002, 0.], [1.00002, 5e-9]];
+    let implicit = Features::from(&q).to_csr()?;
+    let explicit = CsrMatrix::new(
+        (2, 2),
+        vec![0, 2, 4],
+        vec![0, 1, 0, 1],
+        q.iter().copied().collect(),
+    )?;
+    let d = q[[0, 0]] - 1.;
+    for rows in [Features::from(&q), (&implicit).into(), (&explicit).into()] {
+        assert_eq!(fit.predict(rows)?, array![1, 0]);
+        let distances = fit.transform(rows)?;
+        assert!(distances[[0, 0]] > distances[[0, 1]]);
+        assert_eq!(distances[[1, 0]], distances[[1, 1]]);
+        for (j, expected) in [d.hypot(1e-8), d.abs()].into_iter().enumerate() {
+            assert!((distances[[0, j]] - expected).abs() <= 1e-12 * expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sparse_center_distance_distinguishes_nonzero_omitted_costs() -> Result<()> {
+    let q = array![[1.00002, 0.]];
+    let sparse = Features::from(&q).to_csr()?;
+    // The two squared norms both round to 1.00000001, although the
+    // omitted coordinate gives a different cost at each center.
+    let x = array![[1., 1e-4 * (1. + 1e-9)], [1., 1e-4]];
+    let fit =
+        KMeans::new(2).fit_with_options(&x, None, &CentroidInit::Centers(x.clone()), None, 0.)?;
+    assert_eq!(fit.transform(&sparse)?, fit.transform(&q)?);
+    assert_eq!(fit.predict(&sparse)?, array![1]);
     Ok(())
 }
 
@@ -433,6 +596,29 @@ fn shift_modes_merge_overlapping_seeds_and_leave_remote_rows_unassigned() -> Res
         .fit(&x)
         .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn shift_keeps_coincident_seeds_fixed_even_at_zero_bandwidth() -> Result<()> {
+    for value in [0.1, 0.125] {
+        let repeated = Matrix::from_elem((3, 1), value);
+        for rule in [MeanShift::default(), MeanShift::new(1e-20)] {
+            let fit = rule.fit(&repeated)?;
+            assert_eq!(fit.centers(), &array![[value]]);
+            assert_eq!(fit.labels, array![0, 0, 0]);
+            assert_eq!(fit.predict(&repeated)?, array![0, 0, 0]);
+        }
+        let x = array![[value], [value], [value], [2.]];
+        let fit = MeanShift::default().fit(&x)?;
+        assert_eq!(fit.bandwidth, 0.);
+        assert_eq!(fit.centers().nrows(), 2);
+        assert_eq!(fit.labels[0], fit.labels[1]);
+        assert_eq!(fit.labels[1], fit.labels[2]);
+        assert_ne!(fit.labels[2], fit.labels[3]);
+        assert_eq!(fit.predict(&x)?.mapv(|i| i as isize), fit.labels);
+        assert_eq!(fit.centers()[[fit.labels[0] as usize, 0]], value);
+    }
     Ok(())
 }
 

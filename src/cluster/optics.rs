@@ -200,8 +200,10 @@ impl OpticsGraph {
         let mut labels = Array1::from_elem(self.ordering.len(), -1);
         let mut id = -1;
         for &i in &self.ordering {
-            if self.reach[i] > eps {
-                if self.core[i] > eps {
+            // Unreached roots have no incoming edge, even when the
+            // extraction radius itself is unlimited.
+            if self.predecessor[i] < 0 || self.reach[i] > eps {
+                if !self.core[i].is_finite() || self.core[i] > eps {
                     continue;
                 }
                 id += 1;

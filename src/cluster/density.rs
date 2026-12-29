@@ -1,9 +1,12 @@
 use crate::{
     Array1, Axis, Matrix, Result, Vector,
+    binary_units::{common_unit, integer},
     csr::{CsrMatrix, Features},
     metrics::pairwise::euclidean_distance,
+    reduction::roundoff,
     sample_weight::{self, Rules},
 };
+use num_bigint::BigInt;
 use rayon::prelude::*;
 use std::collections::HashMap;
 
@@ -96,8 +99,7 @@ impl DBSCAN {
                 (projected.view(), groups)
             }
         };
-        // Signed zeros tie with implicit zeros, including in the order of
-        // floating-point weight additions. All coordinates are finite.
+        // Signed zeros tie with implicit zeros. All coordinates are finite.
         let mut order: Vec<_> = (0..n).collect();
         let compare = |&a: &usize, &b: &usize| key[a].partial_cmp(&key[b]).unwrap().then(a.cmp(&b));
         let buckets = if let Some(group) = groups {
@@ -125,11 +127,7 @@ impl DBSCAN {
             .map(|i| {
                 let mut neighbors = candidates(i).filter(|&j| within(i, j));
                 if let Some(w) = weights {
-                    let mass = neighbors.map(|j| w[j]).sum::<f64>();
-                    if !mass.is_finite() {
-                        return Err("neighborhood weight overflow");
-                    }
-                    Ok(mass >= self.min_samples as f64)
+                    core_mass(neighbors.map(|j| w[j]), self.min_samples)
                 } else {
                     Ok(neighbors.nth(self.min_samples - 1).is_some())
                 }
@@ -173,6 +171,45 @@ impl DBSCAN {
             n_clusters,
         })
     }
+}
+
+/// Compare signed mass with an integer threshold. Track the error of each
+/// addition so the common case (including exact integer sums) needs only
+/// one scan. An ambiguous comparison must not round a small deficit away.
+fn core_mass(weights: impl Iterator<Item = f64> + Clone, minimum: usize) -> Result<bool> {
+    let (mut sum, mut error) = (0., 0.);
+    for w in weights.clone() {
+        let next = sum + w;
+        if !next.is_finite() {
+            sum = next;
+            break;
+        }
+        let loss = roundoff(sum, w, next);
+        if loss != 0. {
+            error = (error + loss.abs()).next_up();
+        }
+        sum = next;
+    }
+    let cut = minimum as f64;
+    if sum.is_finite() && minimum as u64 <= 1 << 53 {
+        if error == 0. {
+            return Ok(sum >= cut);
+        }
+        if sum - error > cut && sum + error < f64::MAX {
+            return Ok(true);
+        }
+        if sum + error < cut && sum - error > -f64::MAX {
+            return Ok(false);
+        }
+    }
+    // Replay in binary units only when cancellation or overflow could
+    // change the decision. Row weights have already been validated.
+    let unit = common_unit(weights.clone()).unwrap().min(0);
+    let exact: BigInt = weights.map(|w| integer(w, unit)).sum();
+    if exact.magnitude() > integer(f64::MAX, unit).magnitude() {
+        return Err("neighborhood weight overflow");
+    }
+    Ok(exact >= BigInt::from(minimum) << (-unit) as usize)
 }
 
 struct Column {
