@@ -6,6 +6,7 @@ use crate::{
     distance2,
     metrics::pairwise::squared_distance,
     mt19937::Mt19937,
+    reduction::roundoff,
     sample_weight::{self, Rules},
 };
 use rayon::prelude::*;
@@ -593,11 +594,30 @@ impl Tiles {
     }
 }
 
+// CSR queries subtract the energy of covered coordinates from a center's
+// total. Even when the difference is nonzero, rounded totals can turn two
+// distinct omitted costs into a tie. Keep the low parts until subtraction.
+#[derive(Default)]
+struct Energy {
+    sum: f64,
+    low: f64,
+    nonzero: usize,
+}
+
+impl Energy {
+    fn add(&mut self, value: f64) {
+        self.nonzero += usize::from(value != 0.);
+        let term = value * value;
+        let next = self.sum + term;
+        self.low += roundoff(self.sum, term, next);
+        self.sum = next;
+    }
+}
+
 pub(super) struct Distances<'a> {
     x: Features<'a>,
     centers: &'a Matrix,
-    // CSR distances need only the stored input coordinates.
-    energy: Vec<(f64, usize)>,
+    energy: Vec<Energy>,
     tiles: Option<Tiles>,
 }
 
@@ -609,7 +629,13 @@ impl<'a> Distances<'a> {
             Features::Sparse(_) => centers
                 .rows()
                 .into_iter()
-                .map(|row| (row.dot(&row), row.iter().filter(|&&v| v != 0.).count()))
+                .map(|row| {
+                    let mut total = Energy::default();
+                    for &v in row {
+                        total.add(v);
+                    }
+                    total
+                })
                 .collect(),
         };
         Ok(Self {
@@ -679,21 +705,21 @@ impl<'a> Distances<'a> {
         match self.x {
             Features::Dense(a) => distance2(a.row(i), center),
             Features::Sparse(a) => {
-                let (mut sum, mut included, mut matched) = (0., 0., 0);
+                let mut sum = 0.;
+                let mut included = Energy::default();
                 for (c, v) in a.row(i) {
                     sum += (v - center[c]).powi(2);
-                    included += center[c] * center[c];
-                    matched += usize::from(center[c] != 0.);
+                    included.add(center[c]);
                 }
-                let (total, count) = self.energy[j];
-                if matched == count {
+                let total = &self.energy[j];
+                if included.nonzero == total.nonzero {
                     return sum;
                 }
-                let omitted = total - included;
+                let omitted = (total.sum - included.sum) + (total.low - included.low);
                 // Check cancellation before adding the residuals on stored
                 // coordinates. They can hide a lost contribution from an
                 // implicit zero and turn a strict nearest center into a tie.
-                if omitted > total * 1e-10 {
+                if omitted > total.sum * 1e-10 {
                     sum + omitted
                 } else {
                     squared_distance(self.x, i, self.centers.into(), j)

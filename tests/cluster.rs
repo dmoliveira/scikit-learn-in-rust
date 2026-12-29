@@ -503,6 +503,20 @@ fn sparse_center_distance_checks_the_omitted_energy_separately() -> Result<()> {
 }
 
 #[test]
+fn sparse_center_distance_distinguishes_nonzero_omitted_costs() -> Result<()> {
+    let q = array![[1.00002, 0.]];
+    let sparse = Features::from(&q).to_csr()?;
+    // The two squared norms both round to 1.00000001, although the
+    // omitted coordinate gives a different cost at each center.
+    let x = array![[1., 1e-4 * (1. + 1e-9)], [1., 1e-4]];
+    let fit =
+        KMeans::new(2).fit_with_options(&x, None, &CentroidInit::Centers(x.clone()), None, 0.)?;
+    assert_eq!(fit.transform(&sparse)?, fit.transform(&q)?);
+    assert_eq!(fit.predict(&sparse)?, array![1]);
+    Ok(())
+}
+
+#[test]
 fn sparse_center_distance_keeps_small_unshared_coordinates() -> Result<()> {
     let x = array![[1e12, 1.], [1e12, 2.]];
     let query = Features::from(&array![[1e12, 0.]]).to_csr()?;
