@@ -31,6 +31,14 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   excess against an observed oracle. See the
   [five-job example](https://dmoliveira.github.io/scikit-learn-in-rust/research/decision-cost.md)
   for ranking ties, weights and limitations (#822).
+- Rust `NuSVC::fit_with_reference_updates` supports two fixed class masses,
+  shrinking and an optional kernel diagonal. Python `NuSVC` now uses this
+  solver for dense, sparse and precomputed fits with sample weights in the
+  default build. Short fits may change, and a nonpositive normalization
+  margin raises an error. Probability calibration still needs `full` and
+  dense unweighted features. See the
+  [four-row example](docs/svm.md#how-much-weight-must-each-class-supply)
+  (#162, #166, #167).
 - Rust paired ROC AUC plans report within- and between-group pair
   contributions and expose directional cells from prepared draw tables.
   The report describes fixed predictions, not future-fit uncertainty (#821).

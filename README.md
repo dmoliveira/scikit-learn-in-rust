@@ -292,7 +292,8 @@ Use `max_features` to [sample columns once per tree](examples/anomaly_forest.md#
 [which tree and leaf produced a column](examples/anomaly_forest.md#which-tree-owns-column-three)
 with `get_feature_names_out()`. Choose `sparse_output=False` for dense NumPy output.
 
-`LinearSVR`, `SVR`, `NuSVR`, `SVC`, L2 one-vs-rest `LinearSVC` and `OneClassSVM` accept
+`LinearSVR`, `SVR`, `NuSVR`, `SVC`, [NuSVC](docs/svm.md#how-much-weight-must-each-class-supply),
+L2 one-vs-rest `LinearSVC` and `OneClassSVM` accept
 dense or sparse rows and sample weights in the default build. [Try both linear
 regression losses](docs/svm.md#can-a-zero-weight-row-overflow), [widen the
 epsilon tube](docs/svm.md#can-a-regressor-have-no-support-vectors),
@@ -301,8 +302,8 @@ kernel column](docs/svm.md#which-column-casts-the-deciding-vote), [predict which
 wins a tie](docs/svm.md#which-class-wins-a-tie) or [move a zero-weight
 row](docs/svm.md#can-moving-an-unused-row-change-a-prediction).
 
-To enable the 7 optional FerroLearn-backed estimators (`NuSVC`, Gaussian
-mixtures, `AdaBoost*`, `Bagging*`), `SVC` probability calibration and L1 or Crammer–Singer `LinearSVC`
+To enable the 6 optional FerroLearn-backed estimators (Gaussian
+mixtures, `AdaBoost*`, `Bagging*`), `SVC` and `NuSVC` probability calibration and L1 or Crammer–Singer `LinearSVC`
 training, install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and build with
 `maturin develop --release --features full`.
@@ -1379,8 +1380,8 @@ the same Rust summaries.
 The default Rust build compiles imports for **all 207 paths** in scikit-learn
 1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
 transformers, selectors and meta-estimators. Python bindings export all
-**207 paths** (200 core and pure-Python estimators out of the box, plus
-7 optional FerroLearn-backed estimators when built with `--features full`
+**207 paths** (201 core and pure-Python estimators out of the box, plus
+6 optional FerroLearn-backed estimators when built with `--features full`
 and OpenBLAS).
 
 > [!IMPORTANT]

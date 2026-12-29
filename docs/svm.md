@@ -388,7 +388,60 @@ checks was `7.90e−4`, falling to `1.09e−4` at fixed `gamma=.5` and
 It needs dense features, a nonzero update budget and no `sample_weight`;
 calibrated fits do not support copying or saving. Callable kernels, sparse
 precomputed matrices, `random_state` and `verbose` are unsupported.
-`NuSVC` requires `full`; its class masses remain fixed by `nu`.
+
+## How much weight must each class supply?
+
+Give four readings the labels **4, 9, 4, 9**. With `nu=.25` and unit
+weights, each class supplies `nu × 4 / 2 = ½`. The closest opponents
+are the last two rows. Moving half a unit from 0 to 1 and from 6 to 5
+gives an unnormalized slope of 2 and a margin of 4. Dividing by that
+margin gives the line `0.5x − 1.5`.
+
+```python
+from scipy.sparse import csr_matrix
+from sklearn_rust import NuSVC
+
+x = csr_matrix([[0.], [6.], [1.], [5.]])
+model = NuSVC(nu=.25, kernel="linear")
+for weights in (None, [.5, 1., .25, .25]):
+    model.fit(x, [4, 9, 4, 9], sample_weight=weights)
+    print(model.support_.tolist(), model.coef_[0, 0], model.intercept_[0])
+# [2, 3] 0.5 -1.5
+# [2, 3] 0.4 -1.2
+```
+
+The second fit needs only ¼ from each class. Both nearest rows now
+reach their caps. The solver uses the midpoint between the nearest
+and next available score on each side. The resulting line still
+crosses zero at 3. A class with less than the required weight makes
+the pair infeasible. If all rows in one class reach their caps, the
+implementation uses the finite end of its optimality interval. A
+nonpositive margin cannot normalize the decision and raises an error.
+
+Even distinct rows can give zero separation. With a linear kernel,
+`nu=.5`, inputs `[0, 2, 1]` and labels `[4, 4, 9]`, each class needs
+weight ¾. Placing ⅜ on each endpoint gives the same weighted sum as
+placing ¾ at the center. The optimal slope and margin are both zero.
+Near this boundary, rounded kernel entries can change the sign of the
+computed margin. Scikit-learn can return a model with reversed signs
+if that value is slightly negative. The Rust solver rejects this case
+in both builds. Check the separation and the choice of `nu` before
+interpreting large coefficients.
+
+Rust's `NuSVC::fit_with_reference_updates` uses a rounded kernel cache,
+separate working sets and optional shrinking. Inspect `nu_scale` on
+each pair to undo normalization. The [step-by-step test](../tests/nu_classification.rs)
+checks both class masses at zero, one and two updates. `fit` keeps its
+existing full-precision solver. Both Rust methods honor class multipliers.
+
+The [Python wrapper](../tests/test_nu_svc.py) uses the reference updates
+in both builds. As in scikit-learn 1.10.0, it reports `class_weight_` but
+only `sample_weight` changes the caps. `violation_` is measured before
+normalization. Each pair has a default ceiling of 100,000 updates.
+Predictions near a zero margin and fits stopped early can differ from
+the former dense backend. The same calibration restrictions as `SVC`
+apply. Precomputed inputs need a dense column for every training row,
+including rows with zero weight.
 
 ## Can moving an unused row change a prediction?
 

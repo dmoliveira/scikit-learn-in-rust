@@ -119,4 +119,18 @@ fn reference_rejects_invalid_inputs_and_an_unidentifiable_scale() {
             .fit_with_reference_updates(&array![[1.], [1.]], &y, None, false, None)
             .is_err()
     );
+    // Distinct inputs can have zero separation too. A mass of 3/8
+    // on each endpoint has the same first moment as 3/4 on the center.
+    let overlap = array![[0.], [2.], [1.]];
+    let y = array![4, 4, 9];
+    let cfg = NuSVC::new(0.5).with_kernel(Kernel::Linear);
+    for result in [
+        cfg.fit(&overlap, &y),
+        cfg.fit_with_reference_updates(&overlap, &y, None, true, None),
+    ] {
+        assert_eq!(
+            result.err(),
+            Some("nu-SVC has no positive margin to normalize")
+        );
+    }
 }

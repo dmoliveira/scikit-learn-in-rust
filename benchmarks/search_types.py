@@ -6,7 +6,7 @@ from numpy.typing import NDArray
 from scipy.sparse import csc_array, csr_matrix  # type: ignore[import-untyped]
 from sklearn.model_selection import GroupKFold  # type: ignore[import-untyped]
 from sklearn_rust import (SVC, SVR, GridSearchCV, KMeans, LinearSVC, LinearSVR, LogisticRegression,
-                          NuSVR, Pipeline, RandomizedSearchCV)
+                          NuSVC, NuSVR, Pipeline, RandomizedSearchCV)
 
 
 class Separator(LinearSVC):
@@ -18,6 +18,10 @@ class BoundaryGrid(GridSearchCV[Separator]):
 
 
 class PairwiseBoundary(SVC):
+    pass
+
+
+class FixedMassBoundary(NuSVC):
     pass
 
 
@@ -75,6 +79,16 @@ def check_search() -> None:
     assert_type(pairs.best_estimator_, PairwiseBoundary)
     assert_type(pairs.best_estimator_.decision_function(query), NDArray[np.float64])
     assert_type(pairs.best_estimator_.predict(query), NDArray[Any])
+
+    fixed = FixedMassBoundary(nu=.25).fit(train, labels, sample_weight=weights)
+    assert_type(fixed, FixedMassBoundary)
+    assert_type(fixed.n_iter_, NDArray[np.intp])
+    assert_type(fixed.violation_, NDArray[np.float64])
+    assert_type(fixed.score(train, labels), float)
+    selected_nu = GridSearchCV(fixed, {"nu": [.25, .5]}, cv=2).fit(train, labels)
+    assert_type(selected_nu.best_estimator_, FixedMassBoundary)
+    assert_type(selected_nu.predict(query), NDArray[Any])
+    assert_type(selected_nu.decision_function(query), NDArray[np.float64])
 
     draws = PenaltyDraws(LinearSVR(), space, cv=2, n_iter=1, random_state=np.random.RandomState(3),
                         n_jobs=np.int64(2), error_score=-1.)
