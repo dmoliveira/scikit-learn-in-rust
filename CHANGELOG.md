@@ -232,6 +232,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   links to proofs, tests, fitted state and measurement data from both the
   repository and the [Rust API](https://dmoliveira.github.io/scikit-learn-in-rust/api/sklearn_rust/svm/)
   ([#956](https://github.com/dmoliveira/scikit-learn-in-rust/issues/956)).
+- The [local notebook reader check](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/anchors.md#reproduce-from-the-repository-root)
+  runs after `cargo xtask notebooks`. The separate gallery check runs
+  against the full site ([#964](https://github.com/dmoliveira/scikit-learn-in-rust/issues/964)).
 - The Rust library archive omits three [traffic profiling examples](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/streams/online.md#reproduce-the-measurements)
   that need a CSV from the separate CLI package. Run them from a checkout
   ([#959](https://github.com/dmoliveira/scikit-learn-in-rust/issues/959)).

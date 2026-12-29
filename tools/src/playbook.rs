@@ -3867,7 +3867,7 @@ fn check_books(
         ensure!(target == frame, "wrong reopened setting for {id}: {target}");
     }
     if generated.is_some() {
-        charts::recovery(browser, url)?;
+        charts::reader_recovery(browser, url)?;
     }
     browser.open(&format!("{url}notebooks/kmeans-motion.svg"))?;
     ensure!(
@@ -4165,6 +4165,7 @@ pub fn lessons() -> Result<()> {
     check_svm_guide(&mut browser, &format!("{url}api/"))?;
     check_evidence(&mut browser, &url)?;
     check_streams(&mut browser, &url, site::SITE)?;
+    charts::gallery_recovery(&mut browser, &url)?;
     check_books(
         &mut browser,
         &url,
