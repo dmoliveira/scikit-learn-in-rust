@@ -1284,6 +1284,13 @@ training folds. `fit_weighted_with_stats` builds the same map without
 cross-fitting. These opt-in methods retain sums and weights per category.
 A requested support above `f64::MAX` returns an error; ordinary mean-only
 queries via `map().transform` still work.
+
+For inference, `transform_with_priors` accepts one finite estimate per
+query and feature. A category with weighted target sum `S` and weight `W`
+uses `(S + smooth * prior) / (W + smooth)`. With no matching weight it
+returns the supplied prior, even for zero smoothing. Only use information
+available at prediction time. For training features, exclude the held
+fold from the prior calculation and the map fit.
 [Support examples →](tests/target_support.rs)
 
 ```rust

@@ -18,6 +18,8 @@ pub use stats::{TargetEncoding, WeightedTargetMap};
 pub(super) struct Retained {
     columns: Vec<Vec<Moments>>,
     weight_unit: i32,
+    target_unit: i32,
+    smooth: BigInt,
     held_support: Option<Matrix>,
 }
 
@@ -275,6 +277,8 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         }
         if let Some(store) = retained {
             store.weight_unit = weight_unit;
+            store.target_unit = target_unit;
+            store.smooth = smooth;
             store.held_support = support.map(Matrix::reversed_axes);
         }
         let fit = TargetMap {

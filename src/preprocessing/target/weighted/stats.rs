@@ -1,7 +1,7 @@
 //! Optional training support for fixed-smoothing continuous targets.
 use super::{
     Array2, Labels, Matrix, Moments, Result, Retained, Split, TargetEncoder, TargetMap, Vector,
-    integer, scalbn,
+    common_unit, integer, ratio, scalbn,
 };
 
 /// Continuous encodings and the matching category weight before smoothing.
@@ -110,5 +110,58 @@ impl<T: PartialOrd> WeightedTargetMap<T> {
             }
         }
         Ok(TargetEncoding { values, support })
+    }
+
+    /// Shrink each category toward a supplied estimate for this query.
+    ///
+    /// For a training weight `W > 0`, weighted target sum `S`, smoothing
+    /// `a` and prior `p`, the result is `(S + a * p) / (W + a)`. Unknown,
+    /// excluded and zero-weight categories return `p` even when `a` is zero.
+    /// Priors must be finite and match the shape of `x`.
+    ///
+    /// This is a full-map inference method. Supply only information available
+    /// at prediction time. To build training features, exclude the entire
+    /// held fold from both the map fit and the prior calculation.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, preprocessing::{TargetEncoder, TargetType}};
+    /// let cfg = TargetEncoder {
+    ///     target_type: TargetType::Continuous, smooth: Some(2.),
+    ///     ..Default::default()
+    /// };
+    /// let fit = cfg.fit_weighted_with_stats(
+    ///     &array![[0], [0], [1]], &array![2., 4., 15.], &array![0.5, 1.5, 1.]
+    /// )?;
+    /// let z = fit.transform_with_priors(
+    ///     &array![[0], [0], [9]], &array![[8.], [12.], [29.]]
+    /// )?;
+    /// assert_eq!(z.column(0), array![5.75, 7.75, 29.]);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn transform_with_priors(&self, x: &Array2<T>, priors: &Matrix) -> Result<Matrix> {
+        self.map.check_input(x)?;
+        if priors.dim() != x.dim() {
+            return Err("expected one prior per query row and feature");
+        }
+        let prior_unit = common_unit(priors.iter().copied()).ok_or("expected finite priors")?;
+        let unit = prior_unit.min(self.stats.target_unit);
+        let shift = (self.stats.target_unit - unit) as usize;
+        let mut values = priors.clone();
+        for ((i, j), key) in x.indexed_iter() {
+            let Some(k) = self.map.lookup(j, key) else {
+                continue;
+            };
+            let category = &self.stats.columns[j][k];
+            if category.empty() {
+                continue;
+            }
+            // Combine the exact products in one unit. Adjusting a rounded,
+            // already-smoothed estimate could cancel the entire signal.
+            let prior = integer(priors[[i, j]], unit);
+            let num = (&category.sum << shift) + &self.stats.smooth * prior;
+            let den = &category.mass + &self.stats.smooth;
+            values[[i, j]] = ratio(&num, &den, unit);
+        }
+        Ok(values)
     }
 }

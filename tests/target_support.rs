@@ -141,6 +141,83 @@ fn support_overflow_is_checked_only_for_requested_cells() -> Result<()> {
 }
 
 #[test]
+fn query_priors_ignore_other_categories_and_leave_the_ordinary_map_unchanged() -> Result<()> {
+    let x = array![[0], [0], [1], [1], [2]];
+    let w = array![0.5, 1.5, 1., 1., 0.];
+    let q = array![[0], [0], [2], [9]];
+    let priors = array![[8.], [12.], [44.], [29.]];
+    for bump in [0., 8., 1e18, f64::MAX] {
+        let y = array![2., 4., 15. + bump, 19. + bump, 900.];
+        let map = fixed(2.).fit_weighted_with_stats(&x, &y, &w)?;
+        let before = map.map().transform(&q)?;
+        let z = map.transform_with_priors(&q, &priors)?;
+        assert_eq!(z.column(0), array![5.75, 7.75, 44., 29.]);
+        assert_eq!(map.map().transform(&q)?, before);
+        if bump == 0. {
+            assert_eq!(before.column(0), array![6.875, 6.875, 10.25, 10.25]);
+        }
+        if bump == 1e18 {
+            assert_eq!(before[[0, 0]] + 0.5 * (8. - map.map().target_mean()[0]), 0.);
+        }
+        let order = [2, 1, 3, 0, 1];
+        assert_eq!(
+            map.transform_with_priors(&q.select(Axis(0), &order), &priors.select(Axis(0), &order))?,
+            z.select(Axis(0), &order),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn priors_need_no_representable_mass_and_keep_small_remainders() -> Result<()> {
+    let q = array![[0], [0]];
+    for weight in [1.25e308, 1.25e308 / 4., f64::from_bits(1)] {
+        let map =
+            fixed(weight).fit_weighted_with_stats(&q, &array![2., 4.], &array![weight, weight])?;
+        assert_eq!(
+            map.transform_with_priors(&q, &array![[8.], [12.]])?
+                .column(0),
+            array![14. / 3., 6.],
+        );
+    }
+    let map = fixed(1.).fit_weighted_with_stats(&q, &array![f64::MAX, 3.], &array![1., 1.])?;
+    assert_eq!(
+        map.transform_with_priors(&array![[0]], &array![[-f64::MAX]])?[[0, 0]],
+        1.
+    );
+    Ok(())
+}
+
+#[test]
+fn priors_are_per_cell_and_validated_even_when_smoothing_is_zero() -> Result<()> {
+    let mut cfg = fixed(0.);
+    cfg.categories = Some(vec![vec![0., 3.], vec![1., f64::NAN]]);
+    let x = array![[0., f64::NAN], [3., 1.], [9., 1.]];
+    let (map, _) = cfg.fit_transform_with_folds_and_support(
+        &x,
+        &array![2., 99., 6.],
+        &array![0, 1, 1],
+        &array![1., 0., 2.],
+    )?;
+    let q = array![[9., f64::NAN], [0., 1.], [3., 9.]];
+    let p = array![[-0., 12.], [0., 1.], [4., 5.]];
+    let z = map.transform_with_priors(&q, &p)?;
+    assert_eq!(z, array![[-0., 2.], [2., 6.], [4., 5.]]);
+    assert!(z[[0, 0]].is_sign_negative());
+    let wrong = array![[1.]];
+    assert!(map.transform_with_priors(&wrong, &wrong).is_err());
+    assert!(map.transform_with_priors(&q, &wrong).is_err());
+    assert!(map.transform_with_priors(&q, &p.reversed_axes()).is_err());
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(
+            map.transform_with_priors(&q, &Array2::from_elem(q.dim(), bad))
+                .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn many_levels_and_many_folds_need_only_observed_pairs() -> Result<()> {
     let n = 12_000;
     let x = Array2::from_shape_fn((n, 1), |(i, _)| i);
