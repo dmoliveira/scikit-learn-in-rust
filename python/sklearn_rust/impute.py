@@ -17,7 +17,8 @@ _Dense = TypeVar("_Dense", np.bool_, np.float64)
 _Fitted = TypeVar("_Fitted", bound="_ImputationNames[Any, Any, Any]")
 _Chain = TypeVar("_Chain", bound="IterativeImputer")
 _Scalar = TypeVar("_Scalar", bound=np.generic, covariant=True)
-_Marker = int | float | np.integer[Any] | np.floating[Any] | str | None
+_NumericMarker = int | float | np.integer[Any] | np.floating[Any]
+_Marker = _NumericMarker | str | None
 _Layout = Literal["auto"] | bool | np.bool_
 if TYPE_CHECKING:
     from typing_extensions import TypeVar as _TypeVar
@@ -122,7 +123,7 @@ def _numeric_marker(marker):
     return value
 
 
-def _integer_indicator(x, marker, value):
+def _integer_readings(x, marker, value, *, impute):
     """Accumulate noncanonical 64-bit coordinates before testing equality."""
     from scipy.sparse import coo_matrix  # type: ignore[import-untyped]
     entries = x.tocoo()
@@ -130,10 +131,12 @@ def _integer_indicator(x, marker, value):
     for row, col, item in zip(entries.row, entries.col, entries.data):
         key = row, col
         totals[key] = totals.get(key, 0) + int(item)
-    # All other coordinates are observed zeros. Pass only exact matches.
-    selected = [(i, j) for (i, j), total in totals.items() if total == marker]
-    rows, cols = zip(*selected) if selected else ([], [])
-    return _observations(coo_matrix((np.full(len(selected), value), (rows, cols)), shape=x.shape))
+    # Indicators need only the matching coordinates. An imputer also
+    # needs every observed value to compute its training statistics.
+    selected = [(i, j, value if total == marker else total)
+                for (i, j), total in totals.items() if impute or total == marker]
+    rows, cols, data = zip(*selected) if selected else ([], [], [])
+    return _observations(coo_matrix((np.asarray(data, dtype=np.float64), (rows, cols)), shape=x.shape))
 
 
 def _indicator_input(x, marker):
@@ -156,13 +159,21 @@ def _indicator_input(x, marker):
         return _observations(data.reshape(x.shape))
     if x.dtype.kind not in "iuf" or not isinstance(marker, Real):
         raise ValueError("Expected numeric observations and marker, or an object array")
+    return _numeric_readings(x, marker, value, impute=False)
+
+
+def _numeric_readings(x, marker, value, *, impute):
     # A float32 can equal a Python scalar before widening. Conversely,
     # adjacent 64-bit integers can become equal only after conversion.
     narrow = x.dtype.kind == "f" and x.dtype.itemsize != 8
-    wide = x.dtype.kind in "iu" and abs(value) >= 2**53
+    wide = abs(value) >= 2**53 and (impute or x.dtype.kind in "iu")
+    # For wide markers no finite f64 sentinel can distinguish all integers.
+    # Use NaN internally, after rejecting unrelated NaNs in the raw input.
+    encoded_marker = np.nan if impute and wide else value
+    key = int(marker) if wide and x.dtype.kind in "iu" else marker
     if (x.dtype.kind in "iu" and x.dtype.itemsize >= 8 and hasattr(x, "tocsr")
             and not getattr(x, "has_canonical_format", False) and not np.isnan(value) and value != 0):
-        return _integer_indicator(x, int(marker) if wide else marker, value)
+        return _integer_readings(x, key, encoded_marker, impute=impute)
     if not np.isnan(value) and (narrow or wide):
         sparse = hasattr(x, "tocsr")
         dtype = x.dtype
@@ -172,9 +183,9 @@ def _indicator_input(x, marker):
         values = x.data if sparse else x
         if not np.isfinite(values).all():
             raise ValueError("Expected finite input for a finite missing_values marker")
-        matches = (values.astype(dtype, copy=False) == marker if narrow
-                   else values == int(marker))
-        encoded = np.where(matches, value, 1. if value == 0 else 0.)
+        matches = values.astype(dtype, copy=False) == key if narrow else values == key
+        observed = values.astype(np.float64, copy=False) if impute else (1. if value == 0 else 0.)
+        encoded = np.where(matches, encoded_marker, observed)
         if sparse:
             x.data = encoded
         else:
@@ -304,33 +315,57 @@ class _Imputer(_ImputationNames[_Input, np.float64, np.float32 | np.float64]):
 
     def _store(self, model, x):
         flags = model.indicator()
-        self.indicator_ = None if flags is None else MissingIndicator(error_on_new=False)._finish(
-            flags, x, precomputed=True
-        )
+        self.indicator_ = None if flags is None else MissingIndicator(
+            missing_values=getattr(self, "missing_values", np.nan), error_on_new=False
+        )._finish(flags, x, precomputed=True)
         return super()._store(model, x)
 
 
 class SimpleImputer(_Imputer[_Rows]):
-    """Fill numeric NaNs with training means or medians.
+    """Fill numeric NaNs or a finite marker with training means or medians.
 
-    Sparse input gives CSC output. Implicit zeros are observations.
+    Sparse input gives CSC output and requires a nonzero marker or NaN.
+    Implicit zeros are observations. Finite markers require finite inputs.
     With ``add_indicator=True``, append a flag for each feature that was
     missing in at least one training row, even if the value column was dropped.
     """
     statistics_: NDArray[np.float64]
     _sparse_input = True
-    _params = ("strategy", "add_indicator", "keep_empty_features")
+    _params = ("missing_values", "strategy", "add_indicator", "keep_empty_features")
+    missing_values: _NumericMarker = np.nan
+    _fit_marker: _NumericMarker = np.nan
 
-    def __init__(self, *, strategy="mean", add_indicator=False, keep_empty_features=False):
+    def __init__(self, *, missing_values: _NumericMarker = np.nan,
+                 strategy: Literal["mean", "median"] = "mean", add_indicator: bool = False,
+                 keep_empty_features: bool = False) -> None:
+        self.missing_values = missing_values
         self.strategy = strategy
         self.add_indicator = add_indicator
         self.keep_empty_features = keep_empty_features
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        marker = self.missing_values
+        tags.input_tags.allow_nan = isinstance(marker, Real) and bool(marker != marker)
+        return tags
+
     def _input(self, X, width=None):
-        return _observations(self._checked_matrix(X, width))
+        x = self._checked_matrix(X, width)
+        marker = self.missing_values if width is None else self._fit_marker
+        if not isinstance(marker, Real):
+            raise ValueError("SimpleImputer requires a numeric missing_values marker")
+        value = _numeric_marker(marker)
+        if np.isnan(value):
+            return _observations(x)
+        if x.dtype.kind not in "iuf":
+            x = x.astype(np.float64)
+        return _numeric_readings(x, marker, value, impute=True)
 
     def _fit(self, x):
-        model = _native.Impute(x, self.strategy, self.keep_empty_features, self.add_indicator)
+        value = _numeric_marker(self.missing_values)
+        model = _native.Impute(x, self.strategy, self.keep_empty_features, self.add_indicator,
+                               np.nan if abs(value) >= 2**53 else value)
+        self._fit_marker = self.missing_values
         self.statistics_ = np.asarray(model.statistics())
         return self._store(model, x)
 

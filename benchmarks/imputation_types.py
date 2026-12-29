@@ -45,6 +45,10 @@ def check_imputation() -> None:
     assert_type(fill.fit_transform(sparse).nnz, int)
     assert columns.dtype == np.float32 and dense.dtype == np.float64
     np.testing.assert_array_equal(columns.toarray(), dense)
+    sentinels = SimpleImputer(missing_values=-99, strategy="median", add_indicator=True)
+    assert_type(sentinels.fit([[1., -99.], [0., 3.]]), SimpleImputer)
+    assert_type(sentinels.transform([[-99., 1.]]), NDArray[np.float64])
+    np.testing.assert_array_equal(sentinels.transform([[-99., 1.]]), [[.5, 1., 0.]])
 
     assert_type(fill.indicator_, MissingIndicator | None)
     assert fill.indicator_ is not None

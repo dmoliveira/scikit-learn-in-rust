@@ -1252,7 +1252,10 @@ supplied validation weights, then averages over targets. Python accepts
 
 ## 🧩 Fill missing values
 
-`SimpleImputer` learns means or medians from training rows. `KNNImputer`
+`SimpleImputer` learns means or medians from training rows. If the data
+uses `-99` for missing readings, use `SimpleImputer(missing_values=-99)`
+in Python or `rule.fit_with_marker(&rows, -99., false)` in Rust.
+`KNNImputer`
 uses a different donor set for each missing column. It compares the
 coordinates both rows observed, falling back to the training mean if none
 overlap. Each worker keeps at most twice `k` candidates per missing column.
@@ -1260,7 +1263,8 @@ Use `add_indicator=True` on any of the three imputers to append flags for
 columns that had missing values during training. A missing value in a new
 column at prediction time doesn't change the number of flags. In Python,
 inspect `indicator_.features_` for the corresponding input positions.
-To get just the flags, use `model.indicator_.transform(np.isnan(query))`.
+To get just the flags, use `model.indicator_.transform(np.isnan(query))`
+for NaNs or `model.indicator_.transform(query == -99)` for that sentinel.
 An independently fitted `MissingIndicator` takes the raw `query`.
 To flag a finite sentinel such as `-99`, use
 `MissingIndicator::fit_with_marker(&rows, -99., false, true)` in Rust or

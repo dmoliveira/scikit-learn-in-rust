@@ -160,6 +160,70 @@ def test_indicator_sparse_equality_and_duplicate_reduction_leave_input_intact():
         assert x.nnz == 4
 
 
+@pytest.mark.parametrize("strategy", ["mean", "median"])
+@pytest.mark.parametrize("keep", [True, False])
+def test_simple_marker_and_mask_follow_fit_across_layout_changes(strategy, keep, restore):
+    options = dict(strategy=strategy, missing_values=-9, add_indicator=True, keep_empty_features=keep)
+    train = np.array([[0, -9, -9, 1], [0, 2, -9, -9], [3, 0, -9, 4], [0, 7, -9, -9]])
+    query = np.array([[-9, -9, 33, -9], [0, 0, -9, 0]])
+    for make in (np.asarray, sparse.csr_array):
+        model = rust.SimpleImputer(**options)
+        ref = impute.SimpleImputer(**options)
+        assert not get_tags(model).input_tags.allow_nan
+        assert get_tags(clone(model).set_params(missing_values=np.nan)).input_tags.allow_nan
+        actual, expected = model.fit_transform(make(train)), ref.fit_transform(make(train))
+        if sparse.issparse(expected):
+            check_csc(actual, expected)
+        else:
+            assert_allclose(actual, expected)
+        assert_allclose(model.statistics_, ref.statistics_)
+        assert_array_equal(model.get_feature_names_out(), ref.get_feature_names_out())
+        assert_array_equal(model.indicator_.features_, [1, 2, 3])
+        assert model.indicator_.missing_values == -9
+        assert_array_equal(model.indicator_.transform(query == -9), (query == -9)[:, 1:])
+        saved = restore(model).set_params(missing_values=0)
+        with pytest.raises(ValueError, match="zero"):
+            saved.fit(sparse.csr_matrix(train))
+        assert_allclose(saved.transform(query), ref.transform(query))
+        check_csc(saved.transform(sparse.csc_array(query)), ref.transform(sparse.csc_array(query)))
+        assert_array_equal(clone(saved).fit(train).indicator_.features_, [0, 1])
+
+
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_matrix])
+def test_simple_marker_uses_the_input_dtype_for_equality_and_validates_finite_data(make):
+    x = np.array([[.1, .2], [.2, .3]], dtype=np.float32)
+    for marker in (.1, np.float64(.1)):
+        model = rust.SimpleImputer(missing_values=marker, add_indicator=True)
+        ref = impute.SimpleImputer(missing_values=marker, add_indicator=True)
+        model.fit(make(x))
+        ref.fit(make(x))
+        assert_array_equal(model.indicator_.features_, ref.indicator_.features_)
+        assert_allclose(model.statistics_, ref.statistics_, rtol=1e-6)
+        assert_allclose(model.transform(x), ref.transform(x), rtol=1e-6)
+        for op in (model.fit, model.transform):
+            with pytest.raises(ValueError):
+                op(make([[.5, np.nan]]))
+    # Only the exact marker is a gap, even if all three integers round
+    # to the same double when the observed values cross the binding.
+    key = 2**63 + 1
+    wide = np.array([[key - 1, key], [key + 1, 3]], dtype=np.uint64)
+    fit = rust.SimpleImputer(missing_values=key, add_indicator=True).fit(make(wide))
+    assert_array_equal(fit.indicator_.features_, [1])
+    assert_array_equal(fit.transform(wide), [[float(key), 3., 1.], [float(key), 3., 0.]])
+    with pytest.raises(ValueError):
+        fit.transform(make([[1., np.nan]]))
+
+
+def test_simple_marker_combines_duplicate_entries_before_selection():
+    data = np.array([2**63, 1, 2**63, 2], dtype=np.uint64)
+    x = sparse.coo_array((data, ([0, 0, 1, 1], [1, 1, 1, 1])), shape=(2, 2))
+    model = rust.SimpleImputer(missing_values=2**63 + 1, add_indicator=True)
+    out = model.fit_transform(x)
+    assert_array_equal(out.toarray(), [[0., float(2**63), 1.], [0., float(2**63), 0.]])
+    assert x.nnz == 4
+    assert_array_equal(x.data, data)
+
+
 def test_duplicate_coordinates_are_merged_before_missingness_is_decided():
     # One explicit zero, two entries summing to -2 and a NaN sharing its
     # coordinate with 8. Missing counts refer to rows, not stored entries.

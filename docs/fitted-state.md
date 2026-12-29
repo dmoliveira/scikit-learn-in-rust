@@ -1316,6 +1316,25 @@ take the input, the marker, `all_features` and `error_on_new`. Pass
 `f64::NAN` for the original behavior. A zero marker requires dense input,
 since implicit zeros in CSR represent observed readings.
 
+`SimpleImputer` uses the same convention for numeric data. In Rust, call
+`rule.fit_with_marker(&rows, -99., true)` or
+`rule.fit_sparse_with_marker(&csr, -99., true)` to learn the fill values
+and append flags. For a Python example:
+
+```python
+from sklearn_rust import SimpleImputer
+
+fill = SimpleImputer(missing_values=-99, add_indicator=True)
+fill.fit([[-99, 2], [4, 6]])
+assert fill.transform([[-99, -99]]).tolist() == [[4., 4., 1.]]
+```
+
+The means are 4 and 4. Only the first feature had gaps in training.
+With a finite marker, the model rejects NaNs. The Python binding checks
+wide integer markers before converting observations to double precision.
+Adjacent integers above `2**53` can share the same output value while
+retaining different missingness flags.
+
 Rust accepts `CsrMatrix::with_missing` via `fit_sparse` or
 `fit_sparse_with_options`. `transform_sparse` produces finite CSR.
 Use `sparse_parts` for interchange when no columns survive. The
