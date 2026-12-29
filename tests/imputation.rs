@@ -77,6 +77,44 @@ fn simple_flags_refer_to_input_columns_before_dropping_values() -> Result<()> {
 }
 
 #[test]
+fn empty_queries_replay_the_same_chain_in_any_batch() -> Result<()> {
+    // The two retained columns are orthogonal after centering. Their
+    // regressions predict the means [1, 0], while both medians are zero.
+    let train = array![[0., NA, -1.], [0., NA, 0.], [0., NA, 1.], [4., NA, 0.]];
+    for (max_iter, skip_complete, steps) in [(0, false, 0), (1, true, 0), (1, false, 2)] {
+        let fit = IterativeImputer {
+            initial_strategy: Strategy::Median,
+            add_indicator: true,
+            max_iter,
+            skip_complete,
+            ..Default::default()
+        }
+        .fit(&train)?;
+        assert_eq!(fit.sequence().len(), steps);
+        assert_eq!(fit.retained_features(), [0, 2]);
+        assert_eq!(fit.indicator_features(), [1]);
+        let empty = array![NA, NA, NA];
+        let observed = array![4., 8., 0.];
+        for ids in [&[0][..], &[0, 0], &[0, 1], &[1, 0]] {
+            let query = Matrix::from_shape_fn((ids.len(), 3), |(i, j)| {
+                if ids[i] == 0 { empty[j] } else { observed[j] }
+            });
+            let values = fit.transform(&query)?;
+            for (&id, row) in ids.iter().zip(values.rows()) {
+                if id == 0 {
+                    assert!((row[0] - f64::from(steps > 0)).abs() < 1e-12);
+                    assert!(row[1].abs() < 1e-12);
+                    assert_eq!(row[2], 1.);
+                } else {
+                    assert_eq!(row, array![4., 0., 0.]);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn chained_models_replay_updates_without_using_query_targets() -> Result<()> {
     let x = array![
         [0., 1., NA],

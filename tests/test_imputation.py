@@ -29,6 +29,22 @@ def test_median_fills_keep_the_middle_readings_at_both_float_limits(restore):
     assert_array_equal(initial.transform(query), [expected])
 
 
+@pytest.mark.parametrize("rounds", [0, 1])
+def test_empty_query_replays_the_fitted_chain_even_on_its_own(rounds, restore):
+    x = [[0., -1.], [0., 0.], [0., 1.], [4., 0.]]
+    model = restore(rust.IterativeImputer(initial_strategy="median", max_iter=rounds).fit(x))
+    empty = [np.nan, np.nan]
+    observed = [4., 0.]
+    filled = [float(rounds), 0.]
+    for query, expected in [
+        ([empty], [filled]),
+        ([empty, empty], [filled, filled]),
+        ([observed, empty], [observed, filled]),
+        ([empty, observed], [filled, observed]),
+    ]:
+        assert_allclose(model.transform(query), expected, rtol=0, atol=1e-12)
+
+
 def masked_rows():
     rng = np.random.RandomState(672)
     x = rng.normal(size=(84, 9))

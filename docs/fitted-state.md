@@ -1196,6 +1196,9 @@ The choice of imputer also affects what travels with the model:
   predictors in replay order. The predictors use the **retained** column
   numbers. The appended missing indicators use the **original** numbers.
   They can still flag the first sensor even when its values were dropped.
+  A fully missing row starts with the same fills and runs the same
+  predictors whether you submit it alone or with other rows. A model
+  trained with `max_iter=0` has no predictors, so it returns the fills.
 
 ### What does a blank sparse reading mean?
 
