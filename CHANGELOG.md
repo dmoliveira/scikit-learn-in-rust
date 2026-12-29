@@ -16,6 +16,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `SimpleImputer` can use a finite missing marker for means, medians and
   appended flags in Rust and Python. A zero marker requires dense input
   ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- `KNNImputer` and `IterativeImputer` accept a finite marker for dense
+  readings via `fit_with_marker` in Rust and `missing_values` in Python.
+  [Saved models](docs/fitted-state.md#which-values-count-as-missing-after-reload)
+  retain that choice ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - The k and radius neighbor classifiers and regressors can learn several
   targets with one index in Rust and Python. Each output keeps its own
   [class order and fallback label](tests/test_multi_neighbors.py) (#162).

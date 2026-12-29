@@ -1252,11 +1252,14 @@ supplied validation weights, then averages over targets. Python accepts
 
 ## 🧩 Fill missing values
 
-`SimpleImputer` learns means or medians from training rows. If the data
-uses `-99` for missing readings, use `SimpleImputer(missing_values=-99)`
-in Python or `rule.fit_with_marker(&rows, -99., false)` in Rust.
-`KNNImputer`
-uses a different donor set for each missing column. It compares the
+All three imputers accept `missing_values=-99` in Python if a sensor uses
+`-99` for missing readings. In Rust, call `rule.fit_with_marker(&rows, -99.)`
+for `KNNImputer` and `IterativeImputer`. `SimpleImputer` takes a third
+argument to request indicators: `rule.fit_with_marker(&rows, -99., true)`.
+The default marker is NaN. With a finite marker all readings must be finite.
+
+`SimpleImputer` learns means or medians from training rows.
+`KNNImputer` uses a different donor set for each missing column. It compares the
 coordinates both rows observed, falling back to the training mean if none
 overlap. Each worker keeps at most twice `k` candidates per missing column.
 Use `add_indicator=True` on any of the three imputers to append flags for

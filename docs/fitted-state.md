@@ -1270,6 +1270,29 @@ The choice of imputer also affects what travels with the model:
   predictors whether you submit it alone or with other rows. A model
   trained with `max_iter=0` has no predictors, so it returns the fills.
 
+### Which values count as missing after reload?
+
+The fitted marker applies to every query. Old snapshots use NaN. With a
+finite marker such as `-9`, the training and query matrices must be finite.
+In the following dense example, the first query matches a donor with
+reading 7. The second query has no observed coordinates, so it receives
+the column means 2 and 5. Only the second column had a training gap.
+
+```python
+from sklearn_rust import KNNImputer
+
+train = [[1, -9], [2, 3], [3, 7]]
+fit = KNNImputer(missing_values=-9, n_neighbors=1, add_indicator=True).fit(train)
+assert fit.transform([[3, -9], [-9, -9]]).tolist() == [[3., 7., 1.], [2., 5., 1.]]
+```
+
+Rust `KNNImputer` and `IterativeImputer` both provide
+`fit_with_marker(&rows, -9.)`. The fitted model exposes `missing_value()`.
+KNN skips missing coordinates on both sides of a distance calculation.
+Chained imputation excludes the marker from observed targets and from
+the scale used to check convergence. A predicted value equal to `-9` is
+still a prediction: the original inputs determine which entries get updated.
+
 ### What does a blank sparse reading mean?
 
 The first sensor reported **0, 2, 0** across three rows. CSR can store just

@@ -100,6 +100,8 @@ impl Chain {
     }
 
     #[staticmethod]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (x, initial, order, settings, bounds, flags, marker=f64::NAN))]
     fn fit<'py>(
         py: Python<'py>,
         x: X<'_>,
@@ -108,6 +110,7 @@ impl Chain {
         settings: (usize, f64, Option<usize>, u32),
         bounds: (f64, f64),
         flags: (bool, bool, bool),
+        marker: f64,
     ) -> PyResult<(Self, Bound<'py, PyArray2<f64>>)> {
         let (max_iter, tol, n_nearest_features, seed) = settings;
         let (min_value, max_value) = bounds;
@@ -134,7 +137,9 @@ impl Chain {
             order,
         };
         let x = x.as_array().to_owned();
-        let (model, filled) = py.detach(|| cfg.fit_transform(&x)).map_err(invalid)?;
+        let (model, filled) = py
+            .detach(|| cfg.fit_transform_with_marker(&x, marker))
+            .map_err(invalid)?;
         Ok((Self(model), filled.into_pyarray(py)))
     }
     fn diagnostics(&self) -> (usize, bool, usize, Vec<f64>) {
@@ -188,6 +193,7 @@ impl NeighborFill {
     }
 
     #[new]
+    #[pyo3(signature = (x, n_neighbors, weights, keep_empty_features, add_indicator, marker=f64::NAN))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -195,6 +201,7 @@ impl NeighborFill {
         weights: &str,
         keep_empty_features: bool,
         add_indicator: bool,
+        marker: f64,
     ) -> PyResult<Self> {
         let cfg = KNNImputer {
             n_neighbors,
@@ -203,7 +210,9 @@ impl NeighborFill {
             add_indicator,
         };
         let x = x.as_array().to_owned();
-        py.detach(|| cfg.fit_owned(x)).map(Self).map_err(invalid)
+        py.detach(|| cfg.fit_owned_with_marker(x, marker))
+            .map(Self)
+            .map_err(invalid)
     }
     fn indicator(&self) -> Option<Indicator> {
         self.0.indicator().cloned().map(Indicator)
