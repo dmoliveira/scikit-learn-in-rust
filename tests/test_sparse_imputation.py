@@ -1,4 +1,4 @@
-"""Only a stored NaN marks a missing observation. A zero may be absent."""
+"""Blank coordinates count as observed zeros for imputers and indicators."""
 import pickle
 import subprocess
 import sys
@@ -100,6 +100,64 @@ def test_standalone_flags_take_observations_and_remember_new_gap_policy(features
                 fitted.transform(query)
     else:
         check_csc(model.transform(query), ref.transform(query))
+
+
+@pytest.mark.parametrize("mode", [True, False, "auto"])
+@pytest.mark.parametrize("features", ["all", "missing-only"])
+@pytest.mark.parametrize("marker", [-1, -99])
+def test_indicator_forces_csc_or_dense_and_keeps_empty_columns(mode, features, marker, restore):
+    train = np.array([[0, -1, 2], [0, 0, 3]], dtype=np.int16)
+    query = np.array([[-1, 0, 2], [1, -1, -1]], dtype=np.int16)
+    options = dict(sparse=mode, features=features, missing_values=marker, error_on_new=False)
+    for rows in (train, sparse.csr_array(train)):
+        model = rust.MissingIndicator(**options)
+        ref = impute.MissingIndicator(**options)
+
+        def compare(actual, expected):
+            if sparse.issparse(expected):
+                check_csc(actual, expected)
+            else:
+                assert_array_equal(actual, expected, strict=True)
+
+        compare(model.fit_transform(rows), ref.fit_transform(rows))
+        saved = restore(model)
+        for make in (np.asarray, sparse.csr_matrix, sparse.csc_array):
+            compare(saved.transform(make(query)), ref.transform(make(query)))
+
+
+def test_indicator_sparse_zero_and_other_missing_values_are_rejected():
+    x = sparse.csr_matrix([[1., 0.], [0., -1.]])
+    model = rust.MissingIndicator(missing_values=0).fit(x.toarray())
+    for op in (model.fit, model.transform):
+        with pytest.raises(ValueError, match="zero"):
+            op(x)
+    model = rust.MissingIndicator(missing_values=-1.).fit(x)
+    for op in (model.fit, model.transform):
+        for make in (np.asarray, sparse.csr_matrix):
+            with pytest.raises(ValueError):
+                op(make([[1., np.nan]]))
+    check_csc(model.transform(x), sparse.csc_matrix([[False], [True]]))
+
+
+def test_indicator_sparse_equality_and_duplicate_reduction_leave_input_intact():
+    for dtype, marker, values in [(np.uint64, 2**63 + 1, [2**63, 2**63 + 1]),
+                                  (np.float32, .1, [1., .1])]:
+        x = sparse.csc_array(np.array([values], dtype=dtype))
+        flags = rust.MissingIndicator(missing_values=marker, features="all").fit_transform(x)
+        assert_array_equal(flags.toarray(), [[False, True]])
+    x = sparse.csr_matrix((np.array([100, 100, 2], dtype=np.int8), [1, 1, 0], [0, 2, 3]),
+                          shape=(2, 2))
+    flags = rust.MissingIndicator(missing_values=200).fit_transform(x)
+    check_csc(flags, sparse.csc_matrix([[True], [False]]))
+    assert x.nnz == 3
+    assert_array_equal(x.data, [100, 100, 2])
+    key = 2**63 + 1
+    data = np.array([2**63, 1, 2**63, 2], dtype=np.uint64)
+    for x in (sparse.coo_array((data, ([0, 0, 1, 1], [1, 1, 1, 1])), shape=(2, 2)),
+              sparse.csr_matrix((data, [1] * 4, [0, 2, 4]), shape=(2, 2))):
+        flags = rust.MissingIndicator(missing_values=key).fit_transform(x)
+        check_csc(flags, sparse.csc_matrix([[True], [False]]))
+        assert x.nnz == 4
 
 
 def test_duplicate_coordinates_are_merged_before_missingness_is_decided():

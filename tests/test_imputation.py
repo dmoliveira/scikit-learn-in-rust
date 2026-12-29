@@ -210,6 +210,58 @@ def test_indicator_schema(features, strict):
         assert_array_equal(ours.transform(q), ref.transform(q), strict=True)
 
 
+@pytest.mark.parametrize("marker,values", [
+    ("?", np.array([[1, "?", 0], [None, "x", "?"], ["a", "b", "c"]], dtype=object)),
+    (None, np.array([[1, None, 3], ["a", "b", None]], dtype=object)),
+    (np.nan, np.array([["a", np.nan], [None, np.float32("nan")]], dtype=object)),
+    (0, np.array([[1, 0], [0, 2]])),
+    (-1, np.array([["missing", -1], [None, 2]], dtype=object)),
+    (2**63 + 1, np.array([[2**63, 2**63 + 1], [2**63 + 2, 1]], dtype=np.uint64)),
+    (.1, np.array([[.1, 1.], [0., .1]], dtype=np.float32)),
+])
+def test_indicator_preserves_marker_equality_before_float_conversion(marker, values, restore):
+    model = rust.MissingIndicator(missing_values=marker)
+    ref = impute.MissingIndicator(missing_values=marker)
+    assert_array_equal(model.fit_transform(values), ref.fit_transform(values), strict=True)
+    assert_array_equal(model.features_, ref.features_, strict=True)
+    assert_array_equal(model.get_feature_names_out(), ref.get_feature_names_out())
+    assert_array_equal(restore(model).transform(values[::-1]), ref.transform(values[::-1]), strict=True)
+    assert_array_equal(clone(model).fit_transform(values), ref.transform(values), strict=True)
+    assert model.__sklearn_tags__().input_tags.string
+
+
+def test_indicator_rejected_refits_preserve_object_marker_and_layout(restore):
+    x = np.array([["?", 0], ["x", None]], dtype=object)
+    model = rust.MissingIndicator(missing_values="?", sparse=True).fit(x)
+    model.set_params(missing_values=None, sparse=False)
+    for bad in [np.array([[np.nan, 1]], object), np.array([["x", "y"]]), [[1., 2.]]]:
+        with pytest.raises(ValueError):
+            model.fit(bad)
+    for bad_option in [dict(sparse="yes"), dict(error_on_new="no"), dict(features="empty"),
+                       dict(missing_values=[]), dict(missing_values=np.inf)]:
+        with pytest.raises(ValueError):
+            rust.MissingIndicator(**bad_option).fit(x)
+    loaded = restore(model)
+    flags = loaded.transform(x)
+    assert flags.format == "csc"
+    assert_array_equal(flags.toarray(), [[True], [False]])
+    with pytest.raises(ValueError):
+        loaded.transform(np.array([["x", "?"]], dtype=object))
+    assert_array_equal(loaded.fit_transform(x), [[False], [True]])
+    assert_array_equal(loaded.features_, [1])
+
+
+def test_indicator_legacy_snapshot_defaults_to_nan_and_automatic_output(restore):
+    x = np.array([[1., np.nan], [2., 3.]])
+    model = rust.MissingIndicator().fit(x)
+    for key in ("missing_values", "sparse", "_fit_marker", "_fit_sparse"):
+        delattr(model, key)
+    loaded = restore(model)
+    assert np.isnan(loaded.get_params()["missing_values"])
+    assert loaded.get_params()["sparse"] == "auto"
+    assert_array_equal(loaded.transform(x), [[True], [False]])
+
+
 @pytest.mark.parametrize("order", ["ascending", "descending", "roman", "arabic", "random"])
 @pytest.mark.parametrize("subset", [None, 3])
 def test_iterative_training_predictor_sequence_and_held_out_rows(order, subset):

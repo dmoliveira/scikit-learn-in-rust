@@ -234,10 +234,17 @@ impl Indicator {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: &MissingInput, all: bool, strict: bool) -> PyResult<Self> {
+    #[pyo3(signature = (x, all, strict, marker=f64::NAN))]
+    fn new(
+        py: Python<'_>,
+        x: &MissingInput,
+        all: bool,
+        strict: bool,
+        marker: f64,
+    ) -> PyResult<Self> {
         py.detach(|| match &x.0 {
-            Storage::Dense(x) => MissingIndicator::fit_with_options(x, all, strict),
-            Storage::Sparse(x) => MissingIndicator::fit_sparse_with_options(x, all, strict),
+            Storage::Dense(x) => MissingIndicator::fit_with_marker(x, marker, all, strict),
+            Storage::Sparse(x) => MissingIndicator::fit_sparse_with_marker(x, marker, all, strict),
         })
         .map(Self)
         .map_err(invalid)

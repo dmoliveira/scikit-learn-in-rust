@@ -1,14 +1,15 @@
-"""Rust imputers for numeric inputs where NaN denotes a missing value."""
+"""Rust imputers and indicators for missing observations."""
+from numbers import Real
 from typing import TYPE_CHECKING, Any, Generic, Literal, NamedTuple, Protocol, TypeVar, overload
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _features, _integer, _seed, _Transformer, _unpack
+from ._base import _array, _csr_rows, _features, _integer, _seed, _Transformer, _unpack
 from ._row_types import _Rows, _SparseRows
 from .linear_model import LinearRegression
-from .preprocessing import _names
+from .preprocessing import _category_key, _names
 
 
 _Input = TypeVar("_Input", bound=_Rows)
@@ -16,6 +17,13 @@ _Dense = TypeVar("_Dense", np.bool_, np.float64)
 _Fitted = TypeVar("_Fitted", bound="_ImputationNames[Any, Any, Any]")
 _Chain = TypeVar("_Chain", bound="IterativeImputer")
 _Scalar = TypeVar("_Scalar", bound=np.generic, covariant=True)
+_Marker = int | float | np.integer[Any] | np.floating[Any] | str | None
+_Layout = Literal["auto"] | bool | np.bool_
+if TYPE_CHECKING:
+    from typing_extensions import TypeVar as _TypeVar
+    _Mode = _TypeVar("_Mode", bound=_Layout, default=Literal["auto"])
+else:
+    _Mode = TypeVar("_Mode")
 
 
 class _CSC(_SparseRows, Protocol[_Scalar]):
@@ -99,46 +107,167 @@ class _ImputationNames(_Transformer, Generic[_Input, _Dense, _Scalar]):
         return np.asarray(output, dtype=object)
 
 
-class MissingIndicator(_ImputationNames[_Rows, np.bool_, np.bool_]):
-    """Boolean flags for all columns or just those missing values at fit time."""
+def _numeric_marker(marker):
+    # Object keys are encoded as missing/observed before crossing into Rust.
+    if marker is None or isinstance(marker, str):
+        return np.nan
+    if not isinstance(marker, Real):
+        raise ValueError("missing_values must be a finite number, NaN, a string or None")
+    try:
+        value = float(marker)
+    except OverflowError as exc:
+        raise ValueError("missing_values is outside the supported numeric range") from exc
+    if np.isinf(value):
+        raise ValueError("missing_values must be finite or NaN")
+    return value
+
+
+def _integer_indicator(x, marker, value):
+    """Accumulate noncanonical 64-bit coordinates before testing equality."""
+    from scipy.sparse import coo_matrix  # type: ignore[import-untyped]
+    entries = x.tocoo()
+    totals = {}
+    for row, col, item in zip(entries.row, entries.col, entries.data):
+        key = row, col
+        totals[key] = totals.get(key, 0) + int(item)
+    # All other coordinates are observed zeros. Pass only exact matches.
+    selected = [(i, j) for (i, j), total in totals.items() if total == marker]
+    rows, cols = zip(*selected) if selected else ([], [])
+    return _observations(coo_matrix((np.full(len(selected), value), (rows, cols)), shape=x.shape))
+
+
+def _indicator_input(x, marker):
+    """Keep numeric observations native and preserve equality across dtype conversion."""
+    value = _numeric_marker(marker)
+    if x.dtype.kind == "O":
+        key = _category_key(marker)
+
+        def encode(item):
+            item = _category_key(item)
+            if item is np.nan and key is not np.nan:
+                raise ValueError("Input contains NaN with a different missing_values marker")
+            if isinstance(item, (float, np.floating)) and np.isinf(item):
+                raise ValueError("Input contains infinity")
+            if item is key or item == key:
+                return value
+            return 1. if value == 0 else 0.
+
+        data = np.fromiter((encode(v) for v in x.flat), dtype=np.float64, count=x.size)
+        return _observations(data.reshape(x.shape))
+    if x.dtype.kind not in "iuf" or not isinstance(marker, Real):
+        raise ValueError("Expected numeric observations and marker, or an object array")
+    # A float32 can equal a Python scalar before widening. Conversely,
+    # adjacent 64-bit integers can become equal only after conversion.
+    narrow = x.dtype.kind == "f" and x.dtype.itemsize != 8
+    wide = x.dtype.kind in "iu" and abs(value) >= 2**53
+    if (x.dtype.kind in "iu" and x.dtype.itemsize >= 8 and hasattr(x, "tocsr")
+            and not getattr(x, "has_canonical_format", False) and not np.isnan(value) and value != 0):
+        return _integer_indicator(x, int(marker) if wide else marker, value)
+    if not np.isnan(value) and (narrow or wide):
+        sparse = hasattr(x, "tocsr")
+        dtype = x.dtype
+        if sparse:
+            x = _csr_rows(x).copy()
+            x.sum_duplicates()
+        values = x.data if sparse else x
+        if not np.isfinite(values).all():
+            raise ValueError("Expected finite input for a finite missing_values marker")
+        matches = (values.astype(dtype, copy=False) == marker if narrow
+                   else values == int(marker))
+        encoded = np.where(matches, value, 1. if value == 0 else 0.)
+        if sparse:
+            x.data = encoded
+        else:
+            x = encoded
+    return _observations(x)
+
+
+class MissingIndicator(_ImputationNames[_Rows, np.bool_, np.bool_], Generic[_Mode]):
+    """Boolean flags for all columns or those with training gaps.
+
+    ``missing_values`` can be NaN or a finite number, including zero for
+    dense input. Object arrays also accept strings and None. ``sparse``
+    selects CSC (True), dense (False) or the query's layout ("auto").
+    """
     features_: NDArray[np.intp]
     _sparse_input = True
     _allow_nan = True
     _precomputed = False
-    _params = ("features", "error_on_new")
+    _params = ("missing_values", "features", "sparse", "error_on_new")
+    # Defaults for previously saved models.
+    missing_values: _Marker = np.nan
+    sparse: _Layout = "auto"
+    _fit_marker: _Marker = np.nan
+    _fit_sparse: _Layout = "auto"
 
-    def __init__(self, *, features="missing-only", error_on_new=True):
+    def __init__(self, *, missing_values: _Marker = np.nan,
+                 features: Literal["missing-only", "all"] = "missing-only",
+                 sparse: _Mode = "auto",  # type: ignore[assignment]
+                 error_on_new: bool | np.bool_ = True) -> None:
+        self.missing_values = missing_values
         self.features = features
+        self.sparse = sparse
         self.error_on_new = error_on_new
 
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
+        tags.input_tags.string = True
         # Both the native and the precomputed paths emit Boolean flags.
         tags.transformer_tags.preserves_dtype = []
         return tags
 
     def _input(self, X, width=None):
         x = self._checked_matrix(X, width)
-        if x.dtype.kind == "b":
-            raise ValueError("Expected numeric observations; Boolean masks are for indicator_")
-        return _observations(x)
+        return _indicator_input(x, self.missing_values if width is None else self._fit_marker)
 
     def _fit(self, x):
         if self.features not in ("all", "missing-only"):
             raise ValueError("features must be 'all' or 'missing-only'")
-        model = _native.Indicator(x, self.features == "all", self.error_on_new)
+        if not isinstance(self.sparse, (bool, np.bool_)) and not (
+                isinstance(self.sparse, str) and self.sparse == "auto"):
+            raise ValueError("sparse must be 'auto', True or False")
+        if not isinstance(self.error_on_new, (bool, np.bool_)):
+            raise ValueError("error_on_new must be a Boolean")
+        model = _native.Indicator(x, self.features == "all", bool(self.error_on_new),
+                                  _numeric_marker(self.missing_values))
         return self._finish(model, x)
 
     def _finish(self, model, x, *, precomputed=False):
         self.features_ = np.asarray(model.features(), dtype=np.intp)
         self._precomputed = precomputed
+        self._fit_marker, self._fit_sparse = self.missing_values, self.sparse
         return self._store(model, x)
 
+    def _output(self, X, result):
+        if self._fit_sparse == "auto":
+            return super()._output(X, result)
+        if self._fit_sparse:
+            from scipy.sparse import csc_matrix  # type: ignore[import-untyped]
+            return csc_matrix(_unpack(result))
+        return _unpack(result).toarray() if isinstance(result, tuple) else result
+
     @overload  # type: ignore[override]
-    def transform(self, X: _SparseRows) -> _CSC[np.bool_]: ...
+    def fit_transform(self: "MissingIndicator[Literal['auto']]", X: _SparseRows,
+                      y: object = None) -> _CSC[np.bool_]: ...
 
     @overload
-    def transform(self, X: ArrayLike) -> NDArray[np.bool_]: ...
+    def fit_transform(self: "MissingIndicator[Literal['auto']]", X: ArrayLike,
+                      y: object = None) -> NDArray[np.bool_]: ...
+
+    @overload
+    def fit_transform(self, X: _Rows, y: object = None) -> NDArray[np.bool_] | _CSC[np.bool_]: ...
+
+    def fit_transform(self, X: _Rows, y: object = None) -> NDArray[np.bool_] | _CSC[np.bool_]:
+        return super().fit_transform(X, y)
+
+    @overload  # type: ignore[override]
+    def transform(self: "MissingIndicator[Literal['auto']]", X: _SparseRows) -> _CSC[np.bool_]: ...
+
+    @overload
+    def transform(self: "MissingIndicator[Literal['auto']]", X: ArrayLike) -> NDArray[np.bool_]: ...
+
+    @overload
+    def transform(self, X: _Rows) -> NDArray[np.bool_] | _CSC[np.bool_]: ...
 
     def transform(self, X: Any) -> NDArray[np.bool_] | _CSC[np.bool_]:
         """Select flags from a Boolean mask when fitted as an imputer's indicator_."""
@@ -208,7 +337,7 @@ class SimpleImputer(_Imputer[_Rows]):
     def _output(self, X, result):
         if not isinstance(result, tuple):
             return result
-        from scipy.sparse import csc_array, sparray  # type: ignore[import-untyped]
+        from scipy.sparse import csc_array, sparray
 
         out = _unpack(result)
         if X.dtype == np.float32:

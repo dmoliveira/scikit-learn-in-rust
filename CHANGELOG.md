@@ -9,6 +9,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Standalone `MissingIndicator` supports finite missing markers in Rust
+  and Python. Python also accepts strings or `None` on object arrays and
+  can force dense or CSC Boolean output. [Examples](docs/fitted-state.md#what-does-a-blank-sparse-reading-mean)
+  (#162, #166, #167).
 - The k and radius neighbor classifiers and regressors can learn several
   targets with one index in Rust and Python. Each output keeps its own
   [class order and fallback label](tests/test_multi_neighbors.py) (#162).
