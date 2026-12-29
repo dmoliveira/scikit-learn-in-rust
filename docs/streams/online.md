@@ -8,6 +8,11 @@ sensor, a label or the rest of a batch.
 
 ## Reproduce the measurements
 
+Run these commands from the root of a repository checkout. `online_summary`,
+`online_gaussian` and `online_errors` use the
+[traffic readings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/cli/examples/traffic.csv) from the separate CLI
+package. The library archive omits these three profiling programs.
+
 ```sh
 RAYON_NUM_THREADS=1 cargo run --locked --release --example profile_online_classifier
 RAYON_NUM_THREADS=1 cargo run --locked --release --example online_scaler
