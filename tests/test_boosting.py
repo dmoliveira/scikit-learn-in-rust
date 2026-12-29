@@ -61,6 +61,20 @@ def test_subsampled_fit_preserves_stages_after_refit():
     assert_array_equal(list(seq)[-1], original)
 
 
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_array])
+@pytest.mark.parametrize("target, weight", [(4., 4e307), (1., np.nextafter(0., 1.)), (1e154, 8.)])
+def test_stage_losses_do_not_depend_on_common_weight_scale(rows, target, weight):
+    x = rows([[0.], [1.], [2.], [3.]])
+    fit = rust.GradientBoostingRegressor(
+        n_estimators=2, learning_rate=.5, init="zero", subsample=.5, random_state=42
+    ).fit(x, np.full(4, target), sample_weight=np.full(4, weight))
+    losses = target**2 / np.array([1., 4., 16.])
+    assert_allclose(fit.train_score_, losses[1:], rtol=1e-14)
+    assert_allclose(fit.oob_scores_, losses[1:], rtol=1e-14)
+    assert_allclose(fit.oob_improvement_, -np.diff(losses), rtol=1e-14)
+    assert fit.oob_score_ == fit.oob_scores_[-1]
+
+
 def test_zero_init_and_stable_binary_log_probabilities():
     x = [[0], [1], [2], [3]]
     y = [10, 10, 10, 30]
