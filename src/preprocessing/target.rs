@@ -7,6 +7,8 @@ use crate::{
 };
 use std::cmp::Ordering;
 
+mod count;
+pub use count::{CountEncoder, CountMap};
 mod weighted;
 pub use weighted::{TargetEncoding, WeightedTargetMap};
 
@@ -71,6 +73,35 @@ pub struct TargetMap<T = f64> {
 fn compare<T: PartialOrd>(a: &T, b: &T) -> Ordering {
     a.partial_cmp(b)
         .unwrap_or_else(|| a.partial_cmp(a).is_none().cmp(&b.partial_cmp(b).is_none()))
+}
+
+fn check_categories<T: PartialOrd>(categories: Option<&[Vec<T>]>, width: usize) -> Result<()> {
+    if let Some(c) = categories
+        && (c.len() != width
+            || c.iter().any(|v| {
+                v.is_empty()
+                    || !v
+                        .iter()
+                        .is_sorted_by(|a, b| compare(*a, *b) == Ordering::Less)
+            }))
+    {
+        return Err("expected a sorted, distinct vocabulary per feature");
+    }
+    Ok(())
+}
+
+fn check_assignments(ids: &Labels, n: usize) -> Result<()> {
+    if ids.len() != n || ids.iter().any(|&f| f >= n) {
+        return Err("invalid fold assignments");
+    }
+    let mut seen = vec![false; ids.iter().max().copied().unwrap_or(0) + 1];
+    for &f in ids {
+        seen[f] = true;
+    }
+    if seen.len() < 2 || seen.contains(&false) {
+        return Err("expected at least two nonempty contiguous folds");
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Default)]
@@ -247,16 +278,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         match split {
             Split::Full => return Ok(Labels::zeros(n)),
             Split::Assigned(ids) => {
-                if ids.len() != n || ids.iter().any(|&f| f >= n) {
-                    return Err("invalid fold assignments");
-                }
-                let mut seen = vec![false; ids.iter().max().unwrap() + 1];
-                for &f in ids {
-                    seen[f] = true;
-                }
-                if seen.len() < 2 || seen.contains(&false) {
-                    return Err("expected at least two nonempty contiguous folds");
-                }
+                check_assignments(ids, n)?;
                 return Ok(ids.clone());
             }
             Split::Auto => (),
@@ -285,17 +307,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         if x.is_empty() || n != y.len() || self.smooth.is_some_and(|s| !s.is_finite() || s < 0.) {
             return Err("expected one target per row and nonnegative finite smoothing");
         }
-        if let Some(c) = &self.categories
-            && (c.len() != p
-                || c.iter().any(|v| {
-                    v.is_empty()
-                        || !v
-                            .iter()
-                            .is_sorted_by(|a, b| compare(*a, *b) == Ordering::Less)
-                }))
-        {
-            return Err("expected a sorted, distinct vocabulary per feature");
-        }
+        check_categories(self.categories.as_deref(), p)?;
         Targets::new(y, self.target_type)
     }
 

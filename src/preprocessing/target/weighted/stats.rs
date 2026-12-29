@@ -1,7 +1,7 @@
 //! Optional training support for fixed-smoothing continuous targets.
 use super::{
-    Array2, Labels, Matrix, Moments, Result, Retained, Split, TargetEncoder, TargetMap, Vector,
-    common_unit, integer, ratio, scalbn,
+    Array2, Labels, Matrix, Result, Retained, Split, TargetEncoder, TargetMap, Vector, common_unit,
+    integer, ratio,
 };
 
 /// Continuous encodings and the matching category weight before smoothing.
@@ -17,23 +17,6 @@ pub struct TargetEncoding {
 pub struct WeightedTargetMap<T = f64> {
     map: TargetMap<T>,
     stats: Retained,
-}
-
-impl Moments {
-    pub(super) fn support(&self, unit: i32) -> Result<f64> {
-        // Also reject MAX + a tiny weight, which would round back to MAX.
-        if self.mass.bits() as i32 + unit >= 1024 && self.mass > integer(f64::MAX, unit) {
-            return Err("category support exceeds f64::MAX");
-        }
-        // Preserve the rounding bit and whether any lower bits were set.
-        // A single tiny weight can break a halfway tie in a much larger sum.
-        let shift = self.mass.bits().saturating_sub(55);
-        let mut high = u64::try_from(self.mass.magnitude() >> shift).unwrap();
-        if shift > 0 && self.mass.trailing_zeros().is_some_and(|z| z < shift) {
-            high |= 1;
-        }
-        Ok(scalbn(high as f64, unit + shift as i32))
-    }
 }
 
 impl<T: PartialOrd + Clone> TargetEncoder<T> {
@@ -106,7 +89,8 @@ impl<T: PartialOrd> WeightedTargetMap<T> {
         for ((i, j), key) in x.indexed_iter() {
             if let Some(k) = self.map.lookup(j, key) {
                 values[[i, j]] = self.map.encodings[j][[k, 0]];
-                support[[i, j]] = self.stats.columns[j][k].support(self.stats.weight_unit)?;
+                support[[i, j]] =
+                    super::rounded_support(&self.stats.columns[j][k].mass, self.stats.weight_unit)?;
             }
         }
         Ok(TargetEncoding { values, support })

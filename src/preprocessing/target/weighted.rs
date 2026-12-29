@@ -12,6 +12,23 @@ use num_bigint::{BigInt, Sign};
 mod stats;
 pub use stats::{TargetEncoding, WeightedTargetMap};
 
+// Round an exact nonnegative category weight once, for both count maps
+// and the optional support reported alongside target estimates.
+pub(super) fn rounded_support(mass: &BigInt, unit: i32) -> Result<f64> {
+    // Also reject MAX + a tiny weight, which would round back to MAX.
+    if mass.bits() as i32 + unit >= 1024 && *mass > integer(f64::MAX, unit) {
+        return Err("category support exceeds f64::MAX");
+    }
+    // Preserve the rounding bit and whether any lower bits were set.
+    // A single tiny weight can break a halfway tie in a much larger sum.
+    let shift = mass.bits().saturating_sub(55);
+    let mut high = u64::try_from(mass.magnitude() >> shift).unwrap();
+    if shift > 0 && mass.trailing_zeros().is_some_and(|z| z < shift) {
+        high |= 1;
+    }
+    Ok(scalbn(high as f64, unit + shift as i32))
+}
+
 // Only the opt-in methods retain per-key statistics. The regular fit drops
 // the moments immediately after each category's estimate is computed.
 #[derive(Default)]
@@ -254,7 +271,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
                         if code.is_some()
                             && let Some(m) = &mut support
                         {
-                            let included = train.support(weight_unit)?;
+                            let included = rounded_support(&train.mass, weight_unit)?;
                             for &i in held {
                                 m[[j, i]] = included;
                             }

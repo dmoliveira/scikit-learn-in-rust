@@ -347,6 +347,48 @@ for the [dense and CSR comparison](../benchmarks/tests/solver_reference.rs)
 with L-BFGS, tolerance `1e-9` and 12 iterations. It checks the warning,
 direction and negative loss rather than pinning a divergent iterate.
 
+## How often was a part used on other visits?
+
+Two logs on visit 0 record part A. Excluding just the current row would
+leave four units for the first log and five for the second. Both logs
+should see **three** units, all from visit 2.
+
+| Visit | Part | Units | Units on other visits | Full training count |
+|---:|:---:|---:|---:|---:|
+| 0 | A | 2 | 3 | 6 |
+| 0 | A | 1 | 3 | 6 |
+| 1 | B | 1 | 0 | 1 |
+| 2 | A | 3 | 3 | 6 |
+| 2 | C | 0 | 0 | 0 |
+
+In Rust, `CountEncoder::fit_transform_with_folds_weighted` returns a
+full map and the training column **Units on other visits**. Use
+`fit_transform_with_folds` to count rows instead of units. Each column
+gets its own vocabulary. The [worked example](../src/preprocessing/target/count.rs)
+needs no outcome column. It excludes the entire assigned fold, including
+rows that come later in the input. For time-ordered prediction, fit on
+earlier visits only.
+
+The map's `transform` looks up each query in the full training table.
+Two future A queries both get 6. A new part D gets 0. NaNs match each
+other as one category; an explicit vocabulary can exclude that category.
+Excluded, unseen and zero-weight levels all return zero. Use `categories()`
+to distinguish a retained level with zero weight from an absent one.
+
+Weights must be finite and nonnegative. Each fold must leave some positive
+weight overall. A retained category sum above `f64::MAX` fails at fit time.
+The [tests](../tests/count_encoding.rs) include a tiny weight left after a
+large visit is excluded. The encoder subtracts exact binary sums before
+rounding. It sorts row indices by category and fold one column at a time,
+so it stores only the groups that occur. The fitted map keeps just the
+levels and totals. Each query uses a binary search per column.
+
+To compare this route with `TargetEncoder` and an all-zero response, run
+the [synthetic profile](../examples/count_profile.rs). It checks every
+training and query count, then reports eight alternating pairs for 4,096
+and 16,384 visits. The second build measures peak live heap bytes above
+the prepared inputs and allocation calls separately from wall time.
+
 ## Is zero weight the same as deleting a row?
 
 Consider three readings: `(1, 7)`, `(1, 103)` and `(50, 29)`, where the

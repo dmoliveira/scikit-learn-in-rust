@@ -1307,6 +1307,12 @@ Keep IDs as integers: converting `2**63 + 1` and `2**63 + 2` to floats
 before fitting makes them indistinguishable.
 [Try the exact integer and sparse examples →](tests/test_label_sequences.py)
 
+For category counts without a target, Rust `CountEncoder` fits one table
+per feature. `fit_transform_with_folds` counts matching rows outside each
+row's fold. Use `fit_transform_with_folds_weighted` to sum units instead.
+The returned map uses every training fold for future queries.
+[Count parts used on other visits →](docs/sample-weights.md#how-often-was-a-part-used-on-other-visits)
+
 `TargetEncoder::fit_transform` returns a fitted map and cross-fitted
 training features. Each training row uses only targets from other folds.
 New categories use the training mean or class proportions. To keep related
