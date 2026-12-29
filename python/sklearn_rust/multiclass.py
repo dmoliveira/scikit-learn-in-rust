@@ -9,9 +9,12 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _Classifier, _fresh_estimator, _not_fitted, _pairwise_input_of, _seed, _tags_of
+from ._base import (
+    _array, _Classifier, _csr_rows, _fresh_estimator, _label_array, _not_fitted, _pairwise_input_of,
+    _seed, _tags_of,
+)
 from ._members import _ordered_map, _workers
-from ._row_types import _Rows
+from ._row_types import _DenseOrCSR, _Rows
 
 _Rest = TypeVar("_Rest", bound="OneVsRestClassifier")
 _Pairs = TypeVar("_Pairs", bound="OneVsOneClassifier")
@@ -47,6 +50,30 @@ class _Multiclass(_Classifier):
         return self._numeric_rows(X, self.n_features_in_)
 
 
+def _rest_targets(y: Any) -> Any:
+    """Return a label vector, dense indicators, or canonical CSC indicators."""
+    sparse = hasattr(y, "tocsr")
+    if sparse:
+        if y.ndim != 2 or y.shape[1] < 2:
+            raise ValueError("Expected at least two sparse indicator columns")
+        target = _csr_rows(y).tocsc(copy=True)
+        target.sum_duplicates()
+        target.eliminate_zeros()
+        values = target.data
+    else:
+        target = _label_array(y)
+        if target.ndim == 1:
+            return target
+        if target.ndim != 2 or target.shape[1] == 0:
+            raise ValueError("Expected a vector or a nonempty indicator matrix")
+        if target.shape[1] == 1:
+            return target[:, 0]
+        values = target
+    if values.dtype.kind not in "biuf" or not np.all((values == 0) | (values == 1)):
+        raise ValueError("Expected binary indicators")
+    return target
+
+
 class OneVsRestClassifier(_Multiclass):
     """Fit a binary model for the larger label, or one per class for multiclass.
 
@@ -54,8 +81,12 @@ class OneVsRestClassifier(_Multiclass):
     reports each fitted class on stderr, or stdout from level 50.
     Margins and probabilities are available when the fitted members provide
     them. A binary tie at margin zero or probability 0.5 favors the smaller label.
+    With two or more binary indicator columns, fit each label independently.
+    Sparse indicators give CSR predictions. Probabilities are marginal.
     """
     verbose: int | np.integer[Any] | np.bool_ = 0
+    _target_multi_output = True
+    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
 
     def __init__(self, estimator: Any, *, n_jobs: int | np.integer[Any] | None = None,
                  verbose: int | np.integer[Any] | np.bool_ = 0) -> None:
@@ -63,21 +94,53 @@ class OneVsRestClassifier(_Multiclass):
         self.n_jobs = n_jobs
         self.verbose = verbose
 
-    def fit(self: _Rest, X: _Rows, y: ArrayLike) -> _Rest:
+    @property
+    def multilabel_(self) -> bool:
+        if not hasattr(self, "estimators_"):
+            raise AttributeError("OneVsRestClassifier has not been fitted")
+        return getattr(self, "_multilabel", False)  # Older fits stored class labels only.
+
+    @property
+    def n_classes_(self) -> int:
+        return len(self.classes_)
+
+    def fit(self: _Rest, X: _Rows, y: _Rows) -> _Rest:
         x = self._numeric_rows(X)
-        classes, codes = self._labels(y)
-        if len(codes) != x.shape[0]:
+        target = _rest_targets(y)
+        multilabel = target.ndim == 2
+        sparse = hasattr(target, "tocsc")
+        if target.shape[0] != x.shape[0]:
             raise ValueError("Expected a nonempty feature matrix and one label per row")
         if not isinstance(self.verbose, (numbers.Integral, np.bool_)) or self.verbose < 0:
             raise ValueError("verbose must be a nonnegative integer or boolean")
 
-        # Match OneVsRestModel: the single binary response describes class 1.
-        start = int(len(classes) == 2)
+        if multilabel:
+            classes = np.arange(target.shape[1], dtype=np.intp)
+        else:
+            classes, codes = self._labels(target)
+        # Two indicators need two models. Two class IDs need only the larger ID.
+        start = int(not multilabel and len(classes) == 2)
         indices = range(start, len(classes))
 
+        def fit_column(k):
+            if sparse:
+                lo, hi = target.indptr[k:k+2]
+                if hi - lo in (0, x.shape[0]):
+                    return _ConstantBit(int(hi > lo))
+                column = np.zeros(x.shape[0], dtype=np.intp)
+                column[target.indices[lo:hi]] = 1
+            elif multilabel:
+                column = target[:, k].astype(np.intp)
+                if np.all(column == column[0]):
+                    return _ConstantBit(int(column[0]))
+            elif len(classes) == 1:
+                return _ConstantBit(1)
+            else:
+                column = (codes == k).astype(np.intp)
+            return _fresh_estimator(self.estimator).fit(x, column)
+
         def train(k):
-            model = (_ConstantBit(1) if len(classes) == 1 else
-                     _fresh_estimator(self.estimator).fit(x, (codes == k).astype(np.intp)))
+            model = fit_column(k)
             if self.verbose:
                 print(f"[OneVsRestClassifier] fitted class {k + 1 - start} of {len(indices)}",
                       file=sys.stderr if self.verbose < 50 else sys.stdout)
@@ -85,6 +148,7 @@ class OneVsRestClassifier(_Multiclass):
 
         estimators = _ordered_map(train, indices, _workers(self.n_jobs))
         self.classes_, self.estimators_ = classes, estimators
+        self._multilabel, self._sparse_output = multilabel, sparse
         self.n_features_in_ = x.shape[1]
         return self
 
@@ -105,7 +169,7 @@ class OneVsRestClassifier(_Multiclass):
         def margin(model):
             return _binary_scores(model.decision_function(x), x.shape[0])
 
-        if len(self.classes_) == 2:
+        if not self.multilabel_ and len(self.classes_) == 2:
             # Older fitted wrappers also have a member for the smaller label.
             return margin(self.estimators_[-1])
         return np.column_stack([margin(m) for m in self.estimators_])
@@ -119,15 +183,39 @@ class OneVsRestClassifier(_Multiclass):
     @_Classifier._response_name("predict_proba")
     def _predict_proba(self, X: _Rows) -> NDArray[Any]:
         x = self._query(X)
-        if len(self.classes_) == 2:
+        if not self.multilabel_ and len(self.classes_) == 2:
             p = self.estimators_[-1].predict_proba(x)[:, 1]
             return np.column_stack((1. - p, p))
         probs = np.column_stack([m.predict_proba(x)[:, 1] for m in self.estimators_])
+        if self.multilabel_:
+            return probs
         denom = probs.sum(axis=1, keepdims=True)
         denom[denom == 0] = 1.0
         return probs / denom
 
-    def predict(self, X: _Rows) -> NDArray[Any]:
+    def _memberships(self, x: Any) -> _DenseOrCSR:
+        def positive(model):
+            if callable(getattr(model, "decision_function", None)):
+                return _binary_scores(model.decision_function(x), x.shape[0]) > 0.
+            if callable(getattr(model, "predict_proba", None)):
+                return _array(model.predict_proba(x))[:, 1] > .5
+            return _binary_scores(model.predict(x), x.shape[0]) > .5
+
+        if not self._sparse_output:
+            return np.column_stack([positive(m) for m in self.estimators_]).astype(np.intp)
+        from scipy.sparse import csc_matrix  # type: ignore[import-untyped]
+        rows: list[np.intp] = []
+        offsets = [0]
+        for model in self.estimators_:
+            if not isinstance(model, _ConstantBit) or model.value:
+                rows.extend(np.flatnonzero(positive(model)))
+            offsets.append(len(rows))
+        return csc_matrix((np.ones(len(rows), dtype=np.intp), rows, offsets),
+                          shape=(x.shape[0], len(self.estimators_))).tocsr()
+
+    def predict(self, X: _Rows) -> _DenseOrCSR:  # type: ignore[override]
+        if getattr(self, "_multilabel", False):
+            return self._memberships(self._query(X))
         if self._supports("decision_function"):
             scores = self._decision_function(X)
             if scores.ndim == 1:
@@ -141,6 +229,23 @@ class OneVsRestClassifier(_Multiclass):
             if len(self.classes_) == 2:
                 return self.classes_[(scores[:, -1] > .5).astype(np.intp)]
         return self.classes_[scores.argmax(axis=1)]
+
+    def score(self, X: _Rows, y: _Rows, sample_weight: ArrayLike | None = None) -> float:
+        """Count a multilabel sample only when its entire label set matches."""
+        from .metrics import accuracy_score
+        actual = self.predict(X)
+        target = _rest_targets(y)
+        if target.shape != actual.shape:
+            raise ValueError("Expected matching target shapes")
+        if not self.multilabel_:
+            return accuracy_score(target, actual, sample_weight=sample_weight)
+        if hasattr(target, "tocsr") or self._sparse_output:
+            from scipy.sparse import csr_matrix
+            differences = csr_matrix(target) != csr_matrix(actual)
+            matches = np.diff(differences.indptr) == 0
+        else:
+            matches = np.all(target == actual, axis=1)
+        return accuracy_score(np.ones_like(matches), matches, sample_weight=sample_weight)
 
 
 class OneVsOneClassifier(_Multiclass):

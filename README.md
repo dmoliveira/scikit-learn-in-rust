@@ -1327,6 +1327,17 @@ row as a set. [Choose the column order](docs/fitted-state.md#can-a-new-column-re
 with `from_classes` in Rust or `classes=` in Python, even before the
 first row arrives.
 
+Pass the CSR output of `MultiLabelBinarizer::transform_sparse` directly
+to [`OneVsRestClassifier::fit_sparse_indicators`](src/multiclass/indicators.rs).
+Use `predict_sparse_indicators` to get the positive labels in the same
+column order and `score_sparse_indicators` to count exact row matches.
+For weighted evaluation, call `score_sparse_indicators_with_sample_weight`
+or `score_with_sample_weight` for dense targets.
+The Rust reduction takes dense features. Python `OneVsRestClassifier.fit`
+accepts dense or sparse indicators and uses the feature formats supported
+by its base estimator. Two indicators mean two independent memberships:
+both can be present or both absent.
+
 For input features, use `OrdinalEncoder` for integer codes or `OneHotEncoder`
 for one indicator block per column. Learn the order on training rows or
 declare it with `from_declared_categories` in Rust or `categories=` in
