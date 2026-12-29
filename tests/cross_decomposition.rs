@@ -23,6 +23,50 @@ fn paired(n: usize) -> (Matrix, Matrix) {
 }
 
 #[test]
+fn orthogonal_starting_columns_do_not_hide_the_next_response() -> Result<()> {
+    let x = array![[-1.], [0.], [1.]];
+    let q = array![[2.]];
+    let orthogonal = array![[1., 2.], [-2., -4.], [1., 2.]];
+    let mut canonical = PLSCanonical::new(1);
+    let mut regression = PLSRegression::new(1);
+    for scale in [false, true] {
+        canonical.options.scale = scale;
+        regression.options.scale = scale;
+        for fit in [
+            regression.fit(&x, &orthogonal)?,
+            canonical.fit(&x, &orthogonal)?,
+        ] {
+            assert!(fit.iterations.is_empty());
+            assert_eq!(fit.x.scores, Matrix::zeros((3, 1)));
+        }
+        for signal in 0..3 {
+            let y = Matrix::from_shape_fn((3, 3), |(i, j)| {
+                if j == signal {
+                    x[[i, 0]]
+                } else {
+                    orthogonal[[i, j % 2]]
+                }
+            });
+            let fit = regression.fit(&x, &y)?;
+            assert_eq!(fit.iterations.len(), 1);
+            let expected =
+                Matrix::from_shape_fn((1, 3), |(_, j)| if j == signal { 2. } else { 0. });
+            close(&fit.predict(&q)?, &expected, 1e-10);
+            assert!((fit.score(&x, &y)? - 1. / 3.).abs() < 1e-10);
+            let iterative = canonical.fit(&x, &y)?;
+            let direct = PLSCanonical {
+                algorithm: PlsAlgorithm::Svd,
+                ..canonical
+            }
+            .fit(&x, &y)?;
+            assert!((iterative.x.scores.mapv(|s| s * s).sum() - 2.).abs() < 1e-10);
+            close(&iterative.x.scores, &direct.x.scores, 1e-10);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn regression_recovers_two_responses_and_scores_held_out_rows() -> Result<()> {
     let (x, y) = paired(65);
     let q = array![[2., -3., -1.], [4., 5., 0.], [3., 0., -1.5]];

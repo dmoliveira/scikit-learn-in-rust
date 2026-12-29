@@ -228,6 +228,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `PLSRegression` and `PLSCanonical` try another response when the first
+  has zero projection onto the predictors
+  ([#938](https://github.com/dmoliveira/scikit-learn-in-rust/issues/938)).
 - Dense median fills in `SimpleImputer` and `IterativeImputer` preserve
   identical readings down to the smallest positive `f64`, matching CSR
   ([#935](https://github.com/dmoliveira/scikit-learn-in-rust/issues/935)).

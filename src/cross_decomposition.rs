@@ -349,14 +349,26 @@ fn nipals(
     opts: PlsOptions,
     inverses: Option<&(Matrix, Matrix)>,
 ) -> Result<Option<Pair>> {
-    let Some(col) = y
-        .columns()
-        .into_iter()
-        .find(|col| col.iter().any(|v| v.abs() > f64::EPSILON))
-    else {
-        return Ok(None);
-    };
-    let mut score = col.to_owned();
+    // A nonconstant response can still be orthogonal to every predictor.
+    // Try the next starting column before declaring the block exhausted.
+    for col in y.columns() {
+        if col.iter().any(|v| v.abs() > f64::EPSILON)
+            && let Some(pair) = iterate(x, y, col.to_owned(), mode, opts, inverses)?
+        {
+            return Ok(Some(pair));
+        }
+    }
+    Ok(None)
+}
+
+fn iterate(
+    x: &Matrix,
+    y: &Matrix,
+    mut score: Vector,
+    mode: Mode,
+    opts: PlsOptions,
+    inverses: Option<&(Matrix, Matrix)>,
+) -> Result<Option<Pair>> {
     let mut previous = None::<Vector>;
     for it in 1..=opts.max_iter {
         let mut left = if let Some((a, _)) = inverses {
