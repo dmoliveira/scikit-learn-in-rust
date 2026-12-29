@@ -357,6 +357,15 @@ of classes fixed. Coefficient rows follow sorted class positions, even
 when the labels change. Set `warm_start=False` to start over.
 [Compare cold and warm fits on Breast Cancer and Digits](docs/research/logistic-refit.md).
 
+For a binary CSR fit with many rare indicator columns, Rust callers can
+try `fit_with_preconditioner` with `LogisticPreconditioner::CenteredDiagonal`.
+This experimental option requires a free intercept and a positive L2-only
+penalty. It uses two extra scans of the stored entries. Inspect
+`fit.preconditioner` for a fallback to `Identity`, `fit.evaluations` for
+the number of objective calls and `fit.model.gradient_norm` for convergence
+in the original units. The ordinary `fit` and `fit_from` defaults are unchanged.
+[Compare the two methods on synthetic data](examples/sparse_logistic_profile.rs).
+
 `LogisticRegressionCV` tunes penalties and L1 ratios on stratified folds by default.
 Each path warm-starts the next fit and shares the dense or CSR matrix
 across workers. Choose accuracy or negative log loss. Set `parallel_folds`
