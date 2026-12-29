@@ -303,8 +303,8 @@ kernel column](docs/svm.md#which-column-casts-the-deciding-vote), [predict which
 wins a tie](docs/svm.md#which-class-wins-a-tie) or [move a zero-weight
 row](docs/svm.md#can-moving-an-unused-row-change-a-prediction).
 
-To enable the 4 optional FerroLearn-backed estimators (Gaussian
-mixtures, `AdaBoost*`), `SVC` and `NuSVC` probability calibration and L1 or Crammer–Singer `LinearSVC`
+To enable the two optional FerroLearn-backed Gaussian mixture estimators,
+`SVC` and `NuSVC` probability calibration, dense `SAMME.R` and L1 or Crammer–Singer `LinearSVC`
 training, install OpenBLAS (`brew install openblas` on macOS or
 `sudo apt install libopenblas-dev` on Debian/Ubuntu) and build with
 `maturin develop --release --features full`.
@@ -792,6 +792,17 @@ across stages and classes. Use `staged_predict` to evaluate each stage on
 validation rows after a single fit. The iterator keeps the query in its
 original dense or CSR form and shares the fitted trees. [Compare every stage to
 scikit-learn](tests/test_boosting.py) or [explore the same grid as the forest](https://dmoliveira.github.io/scikit-learn-in-rust/#models/boosting).
+
+`AdaBoostClassifier` uses discrete SAMME with weighted stumps.
+`AdaBoostRegressor` draws rows with replacement and returns a weighted
+median of the tree predictions. In Rust and both Python builds, fit
+either estimator on finite dense or CSR rows. The splitter shares one
+column index across rounds. Repeated row IDs count separately toward
+the minimum leaf size, even when they refer to the same reading.
+[Follow an R2 draw](tests/sparse_adaboost.rs) or [compare the fitted
+rounds with scikit-learn](tests/test_adaboost.py). Tree split ties can
+differ between libraries. The older `algorithm="SAMME.R"` still uses
+FerroLearn in the full Python build and requires unweighted dense input.
 
 ## 🗃️ Cluster a stream
 
@@ -1409,8 +1420,8 @@ the same Rust summaries.
 The default Rust build compiles imports for **all 207 paths** in scikit-learn
 1.10.0's [`all_estimators()` snapshot](docs/estimators.json). This includes
 transformers, selectors and meta-estimators. Python bindings export all
-**207 paths** (203 core and pure-Python estimators out of the box, plus
-4 optional FerroLearn-backed estimators when built with `--features full`
+**207 paths** (205 core and pure-Python estimators out of the box, plus
+2 optional FerroLearn-backed estimators when built with `--features full`
 and OpenBLAS).
 
 > [!IMPORTANT]

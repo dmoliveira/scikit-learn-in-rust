@@ -11,6 +11,7 @@ use sklearn_rust::{
 use standard::Scale;
 
 mod active;
+mod adaboost;
 mod bagging;
 mod baselines;
 mod bayesian;
@@ -573,6 +574,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<tree_embedding::TreeEmbedding>()?;
     m.add_class::<forest::Grove>()?;
     m.add_class::<bagging::Bagging>()?;
+    m.add_class::<adaboost::Ada>()?;
     m.add_class::<isolation::Isolation>()?;
     m.add_class::<boosting::Boost>()?;
     m.add_class::<histogram::HistBoost>()?;
@@ -598,7 +600,6 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<neural::FerroMlpRegressor>()?;
         m.add_class::<neural::FerroRbm>()?;
         m.add_class::<ferro_tree::FerroAdaBoostClassifier>()?;
-        m.add_class::<ferro_tree::FerroAdaBoostRegressor>()?;
     }
     m.add_class::<Density>()
 }

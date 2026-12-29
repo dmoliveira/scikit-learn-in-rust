@@ -1,14 +1,18 @@
 use crate::{
-    Axis, Labels, Matrix, Result, Vector, argmax, check, classes,
+    Axis, Labels, Matrix, Result, Vector, argmax,
+    csr::Features,
     logit::log_probabilities,
     mt19937::Mt19937,
-    sample_weight::{self, Rules},
-    supervised,
+    sample_weight::Rules,
     tree::{
-        DecisionTreeClassifier, DecisionTreeRegressor, FittedDecisionTreeClassifier,
-        FittedDecisionTreeRegressor,
+        DecisionTreeClassifier, DecisionTreeRegressor, Tree, TreeOptions, encode,
+        split::{self, Target, Training},
     },
 };
+use rayon::prelude::*;
+
+#[cfg(feature = "serde")]
+mod checkpoint;
 
 /// Shared sequential boosting settings. Trees are refit from scratch; no
 /// warm start. A perfect learner ends training immediately.
@@ -33,10 +37,19 @@ impl Default for AdaBoostOptions {
     }
 }
 
-/// Discrete SAMME with weighted CART stumps by default. Accepts dense
-/// finite rows × features (`f32` tree comparisons) and one `usize` label
+/// Discrete SAMME with weighted CART stumps by default. Accepts finite
+/// dense or CSR features (`f32` tree comparisons) and one `usize` label
 /// per row. A first round no better than random guessing is an error;
 /// later such rounds are discarded. Vote ties favor the smallest label.
+///
+/// ```
+/// use sklearn_rust::{array, csr::CsrMatrix, ensemble::AdaBoostClassifier};
+/// let x = CsrMatrix::new((4, 1), vec![0, 0, 0, 1, 2], vec![0, 0], vec![1., 1.])?;
+/// let fit = AdaBoostClassifier::new().fit(&x, &array![4, 4, 9, 9])?;
+/// assert_eq!(fit.estimator_errors(), [0.]);
+/// assert_eq!(fit.predict(&array![[1.], [0.]])?, array![9, 4]);
+/// # Ok::<(), sklearn_rust::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct AdaBoostClassifier {
     pub options: AdaBoostOptions,
@@ -66,7 +79,7 @@ pub enum AdaBoostLoss {
 }
 
 /// AdaBoost.R2 with weighted resampling and depth-three least-squares CART
-/// by default. Accepts dense finite rows × features (`f32` tree comparisons)
+/// by default. Accepts finite dense or CSR features (`f32` tree comparisons)
 /// and one finite `f64` target per row. Mean loss ≥ 0.5 stops training;
 /// retain the rejected tree only if it is the sole predictor.
 #[derive(Clone, Copy, Debug)]
@@ -87,14 +100,32 @@ impl Default for AdaBoostRegressor {
     }
 }
 
-struct Stages<T> {
-    trees: Vec<T>,
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+struct Stages {
+    trees: Vec<Tree>,
     weights: Vec<f64>,
     errors: Vec<f64>,
 }
 
-pub struct FittedAdaBoostClassifier(Stages<FittedDecisionTreeClassifier>);
-pub struct FittedAdaBoostRegressor(Stages<FittedDecisionTreeRegressor>);
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct FittedAdaBoostClassifier {
+    stages: Stages,
+    classes: Vec<usize>,
+}
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct FittedAdaBoostRegressor {
+    stages: Stages,
+}
+
+fn check_rows(x: Features<'_>, width: usize) -> Result<()> {
+    if x.shape().1 != width {
+        return Err("expected matching feature count");
+    }
+    x.validate(|v| (*v as f32).is_finite())
+}
 
 macro_rules! adaboost {
     ($name:ident, $target:ty, $fitted:ident) => {
@@ -114,18 +145,18 @@ macro_rules! adaboost {
                 self.options.random_state = seed;
                 self
             }
-            pub fn fit(&self, x: &Matrix, y: &$target) -> Result<$fitted> {
+            pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &$target) -> Result<$fitted> {
                 self.fit_with_sample_weight(x, y, &Vector::ones(y.len()))
             }
         }
         impl $fitted {
             /// One weight per retained learner, without padding after early stopping.
             pub fn estimator_weights(&self) -> &[f64] {
-                &self.0.weights
+                &self.stages.weights
             }
             /// Weighted training losses in fitting order.
             pub fn estimator_errors(&self) -> &[f64] {
-                &self.0.errors
+                &self.stages.errors
             }
         }
     };
@@ -139,17 +170,16 @@ enum Objective {
 }
 
 impl AdaBoostOptions {
-    fn train<T>(
+    fn train(
         self,
         objective: Objective,
-        n: usize,
+        mass: f64,
         initial: &Vector,
-        fit: impl Fn(&Vector, &mut Mt19937) -> Result<(T, Vector)>,
-    ) -> Result<Stages<T>> {
+        fit: impl Fn(&Vector, &mut Mt19937) -> Result<(Tree, Vector)>,
+    ) -> Result<Stages> {
         if self.n_estimators == 0 || self.learning_rate <= 0. || !self.learning_rate.is_finite() {
             return Err("expected positive n_estimators and finite positive learning_rate");
         }
-        let mass = sample_weight::check(Some(initial), n, Rules::FINITE_MASS)?;
         let mut rng = Mt19937::new(self.random_state);
         let mut weights = initial / mass;
         let mut stages = Stages {
@@ -218,53 +248,85 @@ impl AdaBoostOptions {
 
 impl AdaBoostClassifier {
     /// Nonnegative finite initial weights, one per row. Zero weights stay zero.
-    pub fn fit_with_sample_weight(
+    pub fn fit_with_sample_weight<'a>(
         &self,
-        x: &Matrix,
+        x: impl Into<Features<'a>>,
         y: &Labels,
         w: &Vector,
     ) -> Result<FittedAdaBoostClassifier> {
-        let k = classes(x, y)?.len();
-        self.options
-            .train(Objective::Samme(k), y.len(), w, |weights, rng| {
-                let tree = self
-                    .estimator
-                    .with_random_state(rng.interval(i32::MAX as usize - 1) as u64)
-                    .fit_with_sample_weight(x, y, weights)?;
-                let prediction = tree.predict(x)?;
-                let losses =
-                    Vector::from_iter(prediction.iter().zip(y).map(|(a, b)| f64::from(a != b)));
-                Ok((tree, losses))
-            })
-            .map(FittedAdaBoostClassifier)
+        let x = x.into();
+        let (classes, codes) = encode(y);
+        let target = Target::Classes(&codes, classes.len(), self.estimator.criterion);
+        let template = self.estimator.options;
+        check_rows(x, x.shape().1)?;
+        let mass = split::validate(x, target, w, template, Rules::FINITE_MASS)?;
+        let training = Training::new(x);
+        let stages =
+            self.options
+                .train(Objective::Samme(classes.len()), mass, w, |weights, rng| {
+                    let options = TreeOptions {
+                        random_state: rng.interval(i32::MAX as usize - 1) as u64,
+                        ..template
+                    };
+                    let tree = split::grow(&training, target, weights, options, false)?;
+                    let losses = Vector::from_shape_fn(y.len(), |i| {
+                        f64::from(argmax(tree.leaf_at(x, i).1.view()) != codes[i])
+                    });
+                    Ok((tree, losses))
+                })?;
+        Ok(FittedAdaBoostClassifier { stages, classes })
     }
 }
 
 impl FittedAdaBoostClassifier {
     pub fn classes(&self) -> &[usize] {
-        self.0.trees[0].classes()
+        &self.classes
     }
 
-    fn votes(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.0.trees[0].n_features())?;
-        let mut votes = Matrix::zeros((x.nrows(), self.classes().len()));
-        for (tree, &weight) in self.0.trees.iter().zip(&self.0.weights) {
-            for (i, label) in tree.predict(x)?.iter().enumerate() {
-                votes[[i, self.classes().binary_search(label).unwrap()]] += weight;
+    fn votes(&self, x: Features<'_>) -> Result<Matrix> {
+        check_rows(x, self.stages.trees[0].n_features())?;
+        let mut votes = Matrix::zeros((x.shape().0, self.classes.len()));
+        votes
+            .axis_iter_mut(Axis(0))
+            .into_par_iter()
+            .with_min_len(256)
+            .enumerate()
+            .for_each(|(i, mut row)| {
+                for (tree, &weight) in self.stages.trees.iter().zip(&self.stages.weights) {
+                    row[argmax(tree.leaf_at(x, i).1.view())] += weight;
+                }
+            });
+        Ok(votes)
+    }
+
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
+        Ok(self
+            .votes(x.into())?
+            .map_axis(Axis(1), |row| self.classes()[argmax(row)]))
+    }
+
+    /// Centered SAMME votes. A binary classifier returns one column,
+    /// the second class's score minus the first class's score.
+    pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        let mut votes = self.votes(x.into())?;
+        let k = votes.ncols();
+        if k == 1 {
+            votes.fill(0.);
+        } else {
+            votes /= self.stages.weights.iter().sum::<f64>();
+            if k == 2 {
+                return Ok(Matrix::from_shape_fn((votes.nrows(), 1), |(i, _)| {
+                    2. * (votes[[i, 1]] - votes[[i, 0]])
+                }));
             }
+            votes.mapv_inplace(|v| (k as f64 * v - 1.) / (k - 1) as f64);
         }
         Ok(votes)
     }
 
-    pub fn predict(&self, x: &Matrix) -> Result<Labels> {
-        Ok(self
-            .votes(x)?
-            .map_axis(Axis(1), |row| self.classes()[argmax(row)]))
-    }
-
     /// SAMME softmax probabilities in sorted class order, not vote fractions.
-    pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
-        let mut votes = self.votes(x)?;
+    pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        let mut votes = self.votes(x.into())?;
         let k = votes.ncols() as f64;
         if k == 1. {
             votes.fill(1.);
@@ -272,7 +334,7 @@ impl FittedAdaBoostClassifier {
         }
         // Centered class scores are (k * vote_fraction - 1) / (k - 1).
         // The common offset cancels in softmax.
-        votes /= self.0.weights.iter().sum::<f64>();
+        votes /= self.stages.weights.iter().sum::<f64>();
         votes *= k / (k - 1.).powi(2);
         Ok(log_probabilities(votes).mapv_into(f64::exp))
     }
@@ -286,56 +348,61 @@ impl AdaBoostRegressor {
 
     /// Nonnegative finite initial sampling weights, one per row. Zero-weight
     /// rows are excluded from both draws and residual normalization.
-    pub fn fit_with_sample_weight(
+    pub fn fit_with_sample_weight<'a>(
         &self,
-        x: &Matrix,
+        x: impl Into<Features<'a>>,
         y: &Vector,
         w: &Vector,
     ) -> Result<FittedAdaBoostRegressor> {
-        supervised(x, y)?;
-        self.options
-            .train(Objective::R2, y.len(), w, |weights, rng| {
-                let seed = rng.interval(i32::MAX as usize - 1) as u64;
-                let mut mass = 0.;
-                let mut cdf: Vec<_> = weights
-                    .iter()
-                    .map(|w| {
-                        mass += w;
-                        mass
-                    })
-                    .collect();
-                for c in &mut cdf {
-                    *c /= mass;
-                }
-                let ids: Vec<_> = (0..y.len())
-                    .map(|_| {
-                        let u = rng.uniform();
-                        cdf.partition_point(|&c| c <= u)
-                    })
-                    .collect();
-                let tree = self
-                    .estimator
-                    .with_random_state(seed)
-                    .fit(&x.select(Axis(0), &ids), &y.select(Axis(0), &ids))?;
-                let mut losses = tree.predict(x)?;
-                let mut max = 0_f64;
-                for ((v, &target), &weight) in losses.iter_mut().zip(y).zip(weights) {
-                    *v = if weight > 0. { (*v - target).abs() } else { 0. };
-                    max = max.max(*v);
-                }
-                if max > 0. {
-                    losses.mapv_inplace(|v| {
-                        let r = v / max;
-                        match self.loss {
-                            AdaBoostLoss::Linear => r,
-                            AdaBoostLoss::Square => r * r,
-                            AdaBoostLoss::Exponential => -(-r).exp_m1(),
-                        }
-                    });
-                }
-                Ok((tree, losses))
-            })
-            .map(FittedAdaBoostRegressor)
+        let x = x.into();
+        let template = self.estimator.options;
+        check_rows(x, x.shape().1)?;
+        let mass = split::validate(x, Target::Numbers(y), w, template, Rules::FINITE_MASS)?;
+        let training = Training::new(x);
+        let unit = Vector::ones(y.len());
+        let stages = self.options.train(Objective::R2, mass, w, |weights, rng| {
+            let seed = rng.interval(i32::MAX as usize - 1) as u64;
+            let mut mass = 0.;
+            let mut cdf: Vec<_> = weights
+                .iter()
+                .map(|w| {
+                    mass += w;
+                    mass
+                })
+                .collect();
+            for c in &mut cdf {
+                *c /= mass;
+            }
+            let ids: Vec<_> = (0..y.len())
+                .map(|_| {
+                    let u = rng.uniform();
+                    cdf.partition_point(|&c| c <= u)
+                })
+                .collect();
+            let options = TreeOptions {
+                random_state: seed,
+                ..template
+            };
+            let tree = split::grow_resampled(&training, y, &unit, options, ids)?;
+            let mut losses = Vector::from_shape_fn(y.len(), |i| tree.leaf_at(x, i).1[0]);
+            let mut max = 0_f64;
+            for ((v, &target), &weight) in losses.iter_mut().zip(y).zip(weights) {
+                *v = if weight > 0. { (*v - target).abs() } else { 0. };
+                max = max.max(*v);
+            }
+            if max > 0. {
+                losses.mapv_inplace(|v| {
+                    let r = v / max;
+                    match self.loss {
+                        AdaBoostLoss::Linear => r,
+                        AdaBoostLoss::Square => r * r,
+                        AdaBoostLoss::Exponential => -(-r).exp_m1(),
+                    }
+                });
+            }
+            Ok((tree, losses))
+        })?;
+        Ok(FittedAdaBoostRegressor { stages })
     }
 }
 
@@ -354,33 +421,29 @@ fn weighted_median(values: &mut [(f64, f64)]) -> f64 {
 
 impl FittedAdaBoostRegressor {
     /// Weighted median, taking the smaller prediction at exactly half the mass.
-    pub fn predict(&self, x: &Matrix) -> Result<Vector> {
-        check(x, self.0.trees[0].n_features())?;
-        let mut out = Vector::zeros(x.nrows());
-        let mut values = Vec::with_capacity(self.0.trees.len());
-        // Bound scratch independently of query length.
-        for (batch, mut result) in x
-            .axis_chunks_iter(Axis(0), 256)
-            .zip(out.axis_chunks_iter_mut(Axis(0), 256))
-        {
-            let batch = batch.to_owned();
-            let predictions = self
-                .0
-                .trees
-                .iter()
-                .map(|t| t.predict(&batch))
-                .collect::<Result<Vec<_>>>()?;
-            for (i, v) in result.iter_mut().enumerate() {
-                values.clear();
-                values.extend(
-                    predictions
-                        .iter()
-                        .zip(&self.0.weights)
-                        .map(|(p, &w)| (p[i], w)),
-                );
-                *v = weighted_median(&mut values);
-            }
-        }
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        let x = x.into();
+        check_rows(x, self.stages.trees[0].n_features())?;
+        let mut out = Vector::zeros(x.shape().0);
+        out.as_slice_mut()
+            .unwrap()
+            .par_iter_mut()
+            .with_min_len(256)
+            .enumerate()
+            .for_each_init(
+                || Vec::with_capacity(self.stages.trees.len()),
+                |values, (i, v)| {
+                    values.clear();
+                    values.extend(
+                        self.stages
+                            .trees
+                            .iter()
+                            .zip(&self.stages.weights)
+                            .map(|(tree, &w)| (tree.leaf_at(x, i).1[0], w)),
+                    );
+                    *v = weighted_median(values);
+                },
+            );
         Ok(out)
     }
 }

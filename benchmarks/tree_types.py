@@ -6,6 +6,7 @@ from numpy.typing import NDArray
 from typing_extensions import assert_type
 
 from sklearn_rust import (
+    AdaBoostClassifier, AdaBoostRegressor,
     BaggingClassifier, BaggingRegressor,
     DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor,
     ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor,
@@ -35,6 +36,10 @@ class Bag(BaggingClassifier):
     pass
 
 
+class Ada(AdaBoostClassifier):
+    pass
+
+
 def sparse_check(x: _SparseRows, labels: NDArray[np.int64], weights: NDArray[np.float64]) -> None:
     tree = assert_type(ClassTree().fit(x, labels, weights), ClassTree)
     assert_type(tree.apply(x), NDArray[np.intp])
@@ -60,6 +65,13 @@ def sparse_check(x: _SparseRows, labels: NDArray[np.int64], weights: NDArray[np.
     fitted = assert_type(BaggingRegressor().fit(x, weights, sample_weight=weights), BaggingRegressor)
     assert_type(fitted.predict(x), NDArray[np.float64])
     assert_type(fitted.score(x, weights), float)
+    ada = assert_type(Ada().fit(x, labels, weights), Ada)
+    assert_type(ada.predict(x), NDArray[Any])
+    assert_type(ada.score(x, labels, weights), float)
+    assert_type(ada.decision_function(x), NDArray[np.float64])
+    assert_type(ada.predict_log_proba(x), NDArray[np.float64])
+    r2 = assert_type(AdaBoostRegressor().fit(x, weights), AdaBoostRegressor)
+    assert_type(r2.score(x, weights), float)
 
 
 def check() -> None:
@@ -128,6 +140,13 @@ def check() -> None:
     assert_type(bag.predict_proba(query), NDArray[np.float64])
     assert bag.predict(query).shape == (7,)
     assert_type(BaggingRegressor(n_estimators=2).fit(x, target).predict(query), NDArray[np.float64])
+    ada = assert_type(Ada(n_estimators=3, random_state=0).fit(x, labels), Ada)
+    assert_type(ada.estimator_weights_, NDArray[np.float64])
+    assert_type(ada.predict_proba(query), NDArray[np.float64])
+    assert ada.decision_function(query).shape == (7, 3)
+    r2 = AdaBoostRegressor(n_estimators=4, random_state=0).fit(x, target, weights)
+    assert_type(r2.estimator_errors_, NDArray[np.float64])
+    assert_type(r2.predict(query), NDArray[np.float64])
 
     if TYPE_CHECKING:
         ClassTree(max_depth="deep")  # type: ignore[arg-type]

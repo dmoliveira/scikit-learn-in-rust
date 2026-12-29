@@ -1,9 +1,7 @@
-use super::{Classes, X, Y, invalid};
+//! The older real-valued SAMME.R algorithm remains a dense, optional fit.
+use super::{Classes, X};
 use ferrolearn_core::{Fit, Predict};
-use ferrolearn_tree::{
-    AdaBoostAlgorithm, AdaBoostClassifier, AdaBoostLoss, AdaBoostRegressor,
-    FittedAdaBoostClassifier, FittedAdaBoostRegressor,
-};
+use ferrolearn_tree::{AdaBoostAlgorithm, AdaBoostClassifier, FittedAdaBoostClassifier};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::{exceptions::PyValueError, prelude::*};
 
@@ -17,28 +15,21 @@ pub struct FerroAdaBoostClassifier(FittedAdaBoostClassifier<f64>);
 #[pymethods]
 impl FerroAdaBoostClassifier {
     #[new]
-    #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
         x: X<'_>,
         y: Classes<'_>,
         n_estimators: usize,
         learning_rate: f64,
-        algorithm: &str,
         seed: u64,
     ) -> PyResult<Self> {
-        let algo = match algorithm {
-            "samme" | "SAMME" => AdaBoostAlgorithm::Samme,
-            "samme.r" | "SAMME.R" => AdaBoostAlgorithm::SammeR,
-            _ => return Err(invalid("expected 'SAMME' or 'SAMME.R'")),
-        };
         let x = x.as_array().to_owned();
         let y = y.as_array().to_owned();
         py.detach(|| {
             AdaBoostClassifier::new()
                 .with_n_estimators(n_estimators)
                 .with_learning_rate(learning_rate)
-                .with_algorithm(algo)
+                .with_algorithm(AdaBoostAlgorithm::SammeR)
                 .with_random_state(seed)
                 .fit(&x, &y)
         })
@@ -58,51 +49,6 @@ impl FerroAdaBoostClassifier {
         let x = x.as_array().to_owned();
         Ok(py
             .detach(|| self.0.predict_proba(&x))
-            .map_err(ferro)?
-            .into_pyarray(py))
-    }
-}
-
-#[pyclass(frozen)]
-pub struct FerroAdaBoostRegressor(FittedAdaBoostRegressor<f64>);
-
-#[pymethods]
-impl FerroAdaBoostRegressor {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        py: Python<'_>,
-        x: X<'_>,
-        y: Y<'_>,
-        n_estimators: usize,
-        learning_rate: f64,
-        loss: &str,
-        seed: u64,
-    ) -> PyResult<Self> {
-        let loss = match loss {
-            "linear" => AdaBoostLoss::Linear,
-            "square" => AdaBoostLoss::Square,
-            "exponential" => AdaBoostLoss::Exponential,
-            _ => return Err(invalid("expected 'linear', 'square', or 'exponential'")),
-        };
-        let x = x.as_array().to_owned();
-        let y = y.as_array().to_owned();
-        py.detach(|| {
-            AdaBoostRegressor::new()
-                .with_n_estimators(n_estimators)
-                .with_learning_rate(learning_rate)
-                .with_loss(loss)
-                .with_random_state(seed)
-                .fit(&x, &y)
-        })
-        .map(Self)
-        .map_err(ferro)
-    }
-
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.as_array().to_owned();
-        Ok(py
-            .detach(|| self.0.predict(&x))
             .map_err(ferro)?
             .into_pyarray(py))
     }
