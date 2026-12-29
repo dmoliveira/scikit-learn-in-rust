@@ -14,6 +14,48 @@ fn lasso_centers_even_when_the_mean_is_between_floats() -> Result<()> {
 }
 
 #[test]
+fn implicit_zeros_keep_tiny_positive_weight_in_the_coordinate_norm() -> Result<()> {
+    let b = 2f64.powi(27);
+    for order in [[0, 1], [1, 0]] {
+        let x = array![[b], [0.]].select(Axis(0), &order);
+        let y = array![0., b].select(Axis(0), &order);
+        let full = csr::CsrMatrix::new((2, 1), vec![0, 1, 2], vec![0; 2], x.column(0).to_vec())?;
+        let sparse = csr::Features::from(&x).to_csr()?;
+        for scale in [1., 16., 1e-100] {
+            for small in [0., 1. / (b * b)] {
+                let w = array![scale, scale * small].select(Axis(0), &order);
+                // Weighted variance and negative covariance both equal v.
+                let v = small * b * b / (1. + small).powi(2);
+                for data in [csr::Features::from(&x), (&full).into(), (&sparse).into()] {
+                    let lasso = Lasso::new().with_alpha(0.25).with_tol(1e-10);
+                    let elastic = ElasticNet::new()
+                        .with_alpha(0.25)
+                        .with_l1_ratio(0.5)
+                        .with_tol(1e-10);
+                    for (fit, l1) in [
+                        (lasso.fit_with_sample_weight(data, &y, &w)?, 0.25),
+                        (elastic.fit_with_sample_weight(data, &y, &w)?, 0.125),
+                    ] {
+                        let slope = if v <= l1 {
+                            0.
+                        } else {
+                            -(v - l1) / (v + 0.25 - l1)
+                        };
+                        assert!((fit.coef[0] - slope).abs() < 1e-12, "{fit:?}");
+                        assert!(fit.converged && fit.n_iter <= 3 && fit.dual_gap.abs() < 1e-12);
+                        for (&i, &pred) in order.iter().zip(&fit.predict(data)?) {
+                            let expected = if i == 0 { 0. } else { -slope };
+                            assert!((pred / b - expected).abs() < 1e-12);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn fully_stored_csr_offsets_do_not_pollute_other_coordinates() -> Result<()> {
     // One dense sensor and one sparse indicator share the residual.
     let local = array![[0., 0.], [1., 1.], [2., 0.], [3., 0.], [4., 1.]];
