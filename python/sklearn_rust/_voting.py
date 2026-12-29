@@ -2,7 +2,7 @@
 import numpy as np
 
 from . import _native
-from ._base import _array, _Classifier, _estimator_type_of, _fresh_estimator, _Regressor
+from ._base import _array, _Classifier, _estimator_type_of, _fresh_estimator, _label_array, _Regressor
 from ._members import _EnsembleMembers
 from .preprocessing import LabelEncoder
 
@@ -86,7 +86,7 @@ class VotingClassifier(_Classifier, _Voting):
             raise ValueError("voting must be 'hard' or 'soft'")
         if not isinstance(self.flatten_transform, (bool, np.bool_)):
             raise ValueError("flatten_transform must be boolean")
-        y = np.asarray(y)
+        y = _label_array(y)
         if y.ndim == 2 and y.shape[1] == 1:
             y = y[:, 0]
         if y.ndim > 1:

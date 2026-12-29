@@ -6,7 +6,7 @@ import numpy as np
 
 from . import _native
 from ._base import (_array, _Classifier, _csr_rows, _Estimator, _estimator_type_of, _features, _fresh_estimator,
-                    _input_names, _integer, _not_fitted, _Regressor, _require_full, _seed,
+                    _input_names, _integer, _label_array, _not_fitted, _Regressor, _require_full, _seed,
                     _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import _EnsembleMembers
@@ -455,7 +455,7 @@ class StackingClassifier(_Stacking, _Classifier):
         self.stack_method = stack_method
 
     def fit(self, X, y, *, groups=None, sample_weight=None):
-        return self._fit_stack(X, np.asarray(y), groups, sample_weight)
+        return self._fit_stack(X, _label_array(y), groups, sample_weight)
 
     def predict(self, X):
         features = self.transform(X)

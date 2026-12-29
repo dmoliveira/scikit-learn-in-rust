@@ -209,6 +209,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python stacking preserves duplicate sparse readings when slicing training
   and held-out rows, even when their sum exceeds the input dtype
   ([#846](https://github.com/dmoliveira/scikit-learn-in-rust/issues/846)).
+- Python voting, stacking, calibration, threshold tuning, dummy and multi-output
+  classifiers keep adjacent wide integer labels distinct when fitting from lists
+  ([#848](https://github.com/dmoliveira/scikit-learn-in-rust/issues/848)).
 - Rust `TargetEncoder` uses exact fold totals for continuous targets with
   fixed smoothing. Reordering cancelling targets now preserves the prior and
   held-out means ([#839](https://github.com/dmoliveira/scikit-learn-in-rust/issues/839)).

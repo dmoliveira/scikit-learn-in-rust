@@ -1137,7 +1137,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
         raise ValueError(f"Unsupported scoring: {self.scoring}")
 
     def fit(self, X, y, *, groups=None):
-        y_arr = np.asarray(y)
+        y_arr = _label_array(y)
         classes, _ = self._labels(y_arr)
         if not isinstance(self.store_cv_results, (bool, np.bool_)):
             raise ValueError("store_cv_results must be a boolean")
