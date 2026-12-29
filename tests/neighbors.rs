@@ -350,6 +350,52 @@ fn centroid_workspace_is_independent_of_the_dense_training_rectangle() -> Result
 }
 
 #[test]
+fn inverse_distance_votes_keep_ties_and_strict_majorities_after_replication() -> Result<()> {
+    let q = array![[0.]];
+    let sq = csr::Features::from(&q).to_csr()?;
+    // 1/2 + 1/3 + 1/6 = 1. Even a single step to either side of 6
+    // changes the winner, although both probabilities can round to 0.5.
+    for (last, winner) in [
+        (6., 7),
+        (5., 7),
+        (7., 90),
+        (6f64.next_down(), 7),
+        (6f64.next_up(), 90),
+    ] {
+        for copies in [1, 2, 11] {
+            let n = 4 * copies;
+            let x = Matrix::from_shape_fn((n, 1), |(i, _)| [1., 2., 3., last][i % 4]);
+            let sx = csr::Features::from(&x).to_csr()?;
+            let y = Labels::from_shape_fn(n, |i| [90, 7, 7, 7][i % 4]);
+            let k = KNeighborsClassifier::new()
+                .with_n_neighbors(n)
+                .with_weights(Weights::Distance);
+            let r = RadiusNeighborsClassifier::new()
+                .with_radius(7.)
+                .with_weights(Weights::Distance);
+            let check = |labels: Labels, p: Matrix| {
+                assert_eq!(labels, array![winner], "copies={copies}, last={last}");
+                if last == 6. {
+                    assert_eq!(p, array![[0.5, 0.5]]);
+                }
+                let expected = (5. * last + 6.) / (11. * last + 6.);
+                assert!((p[[0, 0]] - expected).abs() < 2e-15);
+                assert!((p[[0, 1]] - (1. - expected)).abs() < 2e-15);
+            };
+            for input in [csr::Features::from(&q), csr::Features::from(&sq)] {
+                for model in [k.fit(&x, &y)?, r.fit(&x, &y)?] {
+                    check(model.predict_rows(input)?, model.predict_proba_rows(input)?);
+                }
+                for model in [k.fit_sparse(&sx, &y)?, r.fit_sparse(&sx, &y)?] {
+                    check(model.predict_rows(input)?, model.predict_proba_rows(input)?);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn exact_matches_override_distant_rows_and_ties_use_original_ids() -> Result<()> {
     let x = array![[1.], [1.], [2.], [3.]];
     let q = array![[1.]];
