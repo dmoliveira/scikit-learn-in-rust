@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _Classifier, _fresh_estimator, _not_fitted, _seed, _tags_of
+from ._base import _array, _Classifier, _fresh_estimator, _not_fitted, _pairwise_input_of, _seed, _tags_of
 from ._members import _ordered_map, _workers
 from ._row_types import _Rows
 
@@ -149,8 +149,11 @@ class OneVsOneClassifier(_Multiclass):
     Each margin (or positive probability) adds confidence to the larger
     class and subtracts it from the smaller. A bounded correction breaks
     vote ties without overturning a strict lead. ``n_jobs`` bounds concurrent
-    pair fits (default serial, -1 for all CPUs).
+    pair fits (default serial, -1 for all CPUs). For a precomputed kernel,
+    ``pairwise_indices_`` records the training columns used by each pair.
     """
+    _pairwise_input = property(lambda self: _pairwise_input_of(self.estimator))
+    pairwise_indices_: list[NDArray[np.intp]] | None
 
     def __init__(self, estimator: Any, *, n_jobs: int | np.integer[Any] | None = None) -> None:
         self.estimator = estimator
@@ -163,16 +166,28 @@ class OneVsOneClassifier(_Multiclass):
             raise ValueError("Expected a feature matrix and one label per row")
         if len(classes) < 2:
             raise ValueError("OneVsOneClassifier requires at least two classes")
+        pairwise = self._pairwise_input
+        if pairwise and x.shape[1] != x.shape[0]:
+            raise ValueError("Expected a square pairwise matrix")
 
         def train(pair):
             i, j = pair
             mask = (codes == i) | (codes == j)
             yb = (codes[mask] == j).astype(np.intp)
-            return _fresh_estimator(self.estimator).fit(x[mask], yb)
+            model = _fresh_estimator(self.estimator)
+            if pairwise:
+                ids = np.flatnonzero(mask)
+                return model.fit(x[np.ix_(ids, ids)], yb), ids
+            return model.fit(x[mask], yb)
 
         n = len(classes)
         pairs = itertools.combinations(range(n), 2)
         estimators = _ordered_map(train, pairs, _workers(self.n_jobs), count=n * (n - 1) // 2)
+        indices = None
+        if pairwise:
+            indices = [ids for _, ids in estimators]
+            estimators = [m for m, _ in estimators]
+        self.pairwise_indices_ = indices
         self.classes_, self.estimators_ = classes, estimators
         self.n_features_in_ = x.shape[1]
         return self
@@ -182,12 +197,14 @@ class OneVsOneClassifier(_Multiclass):
         x = self._query(X)
 
         def responses():
-            for model in self.estimators_:
-                labels = np.asarray(model.predict(x))
+            indices = getattr(self, "pairwise_indices_", None)
+            for k, model in enumerate(self.estimators_):
+                query = x if indices is None else x[:, indices[k]]
+                labels = np.asarray(model.predict(query))
                 if labels.shape != (x.shape[0],) or (labels.dtype.kind not in "biu"
                                                 and not np.all((labels == 0) | (labels == 1))):
                     raise ValueError("Expected one binary prediction per sample")
-                yield labels.astype(np.uintp, copy=False), _binary_response(model, x)
+                yield labels.astype(np.uintp, copy=False), _binary_response(model, query)
 
         scores = _native.pairwise_decisions(x.shape[0], len(self.classes_), responses())
         return scores[:, 0] if scores.shape[1] == 1 else scores

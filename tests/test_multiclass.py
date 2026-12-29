@@ -130,6 +130,37 @@ def test_equal_cycle_and_strict_vote_lead():
     assert_array_equal(model.predict(q), [10, 10])
 
 
+@pytest.mark.parametrize("jobs", [None, 2])
+@pytest.mark.parametrize("kernel", ["linear", "precomputed"])
+def test_pairwise_columns_follow_training_order_only_for_gram_matrices(jobs, kernel):
+    # Both inputs are square. Only the estimator tag identifies a Gram matrix.
+    x = np.eye(3)[[2, 0, 1]]
+    y = [30, 10, 20]
+    q = np.eye(3)[[2, 0]]
+    pairwise = kernel == "precomputed"
+    train, query = (x @ x.T, q @ x.T) if pairwise else (x, q)
+    model = sr.OneVsOneClassifier(sr.SVC(kernel=kernel), n_jobs=jobs).fit(train, y)
+    ref = OneVsOneClassifier(sr.SVC(kernel=kernel)).fit(train, y)
+    assert model.__sklearn_tags__().input_tags.pairwise == pairwise
+    if pairwise:
+        assert [a.tolist() for a in model.pairwise_indices_] == [[1, 2], [0, 1], [0, 2]]
+        with pytest.raises(ValueError, match="square"):
+            model.fit(train[:, :2], y)
+    else:
+        assert model.pairwise_indices_ is None
+    assert_allclose(model.decision_function(query), ref.decision_function(query))
+    assert_array_equal(model.predict(query), [30, 10])
+    assert_array_equal(model.predict(query), ref.predict(query))
+
+
+def test_pairwise_search_slices_both_fold_and_pair_columns():
+    x = np.eye(3)[[0, 2, 1, 2, 1, 0]]
+    model = sr.OneVsOneClassifier(sr.SVC(kernel="precomputed"), n_jobs=2)
+    search = sr.GridSearchCV(model, {}, cv=2, error_score="raise").fit(x @ x.T, [10, 30, 20, 30, 20, 10])
+    assert search.best_score_ == 1.
+    assert_array_equal(search.predict(x.T), [10, 20, 30])
+
+
 def test_rejected_single_class_keeps_previous_pairs():
     model = sr.OneVsOneClassifier(sr.RidgeClassifier()).fit(X, Y)
     before = model.predict(X)
