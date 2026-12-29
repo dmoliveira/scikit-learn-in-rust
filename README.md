@@ -638,6 +638,13 @@ and both neighbor transformers return SciPy CSR matrices, including explicit
 zero distances for duplicates. [Reference checks](tests/test_neighbors.py)
 cover search, radius classification and regression, and local density ratios.
 
+For several targets, the k and radius classifiers and regressors reuse
+one fitted index and one search per query row. Use `fit_multiple` or
+`fit_multiple_sparse` in Rust, or pass a target matrix to Python `fit`.
+Each classification output has its own sorted classes. For example,
+[two targets with two and three classes](tests/multi_neighbors.rs) give
+two probability matrices with different widths.
+
 ```python
 from sklearn_rust import LocalOutlierFactor
 

@@ -7,7 +7,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import _array, _Classifier, _Estimator, _features, _integer, _Regressor, _seed, _Transformer
+from ._base import (_array, _Classifier, _Estimator, _features, _integer, _label_array, _label_pair,
+                    _real_array, _Regressor, _seed, _Transformer, _valid_label_numbers)
 
 from ._row_types import _Rows, _SparseRows
 
@@ -82,6 +83,7 @@ def _search_rows(X, allow_sparse):
 
 
 class _Neighbors(_Estimator):
+    _target_multi_output = True
     n_samples_fit_: int
     effective_metric_: str
 
@@ -328,56 +330,132 @@ class _RadiusNeighbors(_RadiusQuery):
         return None, self.radius
 
 
+def _outliers(label: Any, n_outputs: int) -> list[Any]:
+    if label is None or np.isscalar(label):
+        return [label] * n_outputs
+    if (not isinstance(label, (list, tuple, np.ndarray)) or np.ndim(label) != 1
+            or len(label) != n_outputs or not all(np.isscalar(v) for v in label)):
+        raise ValueError("Expected one scalar outlier_label per output")
+    return list(label)
+
+
+def _vocabulary(column: NDArray[Any], outlier: Any, most_frequent: bool):
+    classes, encoded = _Classifier._labels(column)
+    labels = classes
+    fallback = None
+    if most_frequent and len(classes):
+        fallback = int(np.bincount(encoded.view(np.intp)).argmax())
+        outlier = classes[fallback]
+    elif outlier is not None:
+        lookup = {v: i for i, v in enumerate(classes)}
+        fallback = lookup.get(outlier, len(classes))
+        if fallback == len(classes):
+            # A negative fallback and uint64 IDs have no common integer dtype.
+            labels = np.concatenate(_label_pair(classes, _label_array([outlier])))
+    return classes, labels, encoded, fallback, outlier
+
+
 class _Votes(_Classifier):
     outlier_label: Any = None
-    classes_: NDArray[Any]
-    _labels_with_outlier: NDArray[Any]
+    classes_: NDArray[Any] | list[NDArray[Any]]
+    _labels_with_outlier: NDArray[Any] | list[NDArray[Any]]
+    outputs_2d_: bool
+
+    def __sklearn_tags__(self) -> Any:
+        tags = super().__sklearn_tags__()
+        tags.classifier_tags.multi_label = True
+        return tags
 
     def fit(self: _VoteModel, X: _Rows, y: ArrayLike) -> _VoteModel:
         x = _search_rows(X, self._sparse_input)
-        classes, encoded = self._labels(y)
-        labels = classes
-        outlier = self.outlier_label
-        fallback = None
-        if outlier == "most_frequent" and len(classes):
-            fallback = int(np.bincount(encoded.view(np.intp)).argmax())
-            outlier = classes[fallback]
-        elif outlier is not None:
-            if not np.isscalar(outlier):
-                raise ValueError("Expected a scalar outlier label")
-            lookup = {label: i for i, label in enumerate(classes)}
-            fallback = lookup.get(outlier, len(classes))
-            if fallback == len(classes):
-                labels = np.append(classes, outlier)
-        model = _native.NeighborIndex.classifier(x, encoded, self._settings(), self.weights, fallback)
+        targets = _label_array(y)
+        if targets.ndim == 1:
+            targets = targets[:, None]
+        elif targets.ndim == 2 and targets.shape[1] == 1:
+            try:
+                from sklearn.exceptions import DataConversionWarning  # type: ignore[import-untyped]
+            except ImportError:
+                DataConversionWarning = UserWarning
+            warnings.warn("A column-vector y was passed when a 1d array was expected; "
+                          "use y.ravel() for a single target.", DataConversionWarning, stacklevel=2)
+        if targets.ndim != 2 or not targets.shape[1] or targets.shape[0] != x.shape[0]:
+            raise ValueError("Expected one nonempty label row per sample")
+        requested = _outliers(self.outlier_label, targets.shape[1])
+        frequent = isinstance(self.outlier_label, str) and self.outlier_label == "most_frequent"
+        columns = [_vocabulary(column, label, frequent) for column, label in zip(targets.T, requested)]
+        if len(columns) == 1:
+            classes, labels, encoded, fallback, _ = columns[0]
+            model = _native.NeighborIndex.classifier(x, encoded, self._settings(), self.weights, fallback)
+        else:
+            classes = [c[0] for c in columns]
+            labels = [c[1] for c in columns]
+            codes = np.column_stack([c[2] for c in columns])
+            fallbacks = None if self.outlier_label is None else [c[3] for c in columns]
+            model = _native.NeighborIndex.multi_classifier(x, codes, self._settings(), self.weights, fallbacks)
         self.classes_, self._labels_with_outlier = classes, labels
+        self.outputs_2d_ = len(columns) > 1
         if isinstance(self, _RadiusQuery):
-            self.outlier_label_ = None if outlier is None else [outlier]
+            self.outlier_label_ = None if self.outlier_label is None else [c[4] for c in columns]
         return self._store(model, x)
 
     def predict(self, X: _Rows) -> NDArray[Any]:
         model = self._fitted()
         codes = model.predict(_search_rows(X, self._sparse_input))
-        return self._labels_with_outlier[codes]
+        labels = self._labels_with_outlier
+        if isinstance(labels, list):
+            return np.column_stack([v[codes[:, j]] for j, v in enumerate(labels)])
+        return labels[codes]
 
-    def predict_proba(self, X: _Rows) -> NDArray[np.float64]:
+    def predict_proba(self, X: _Rows) -> NDArray[np.float64] | list[NDArray[np.float64]]:
+        """A single matrix or one matrix per output, in each column's own class order."""
         model = self._fitted()
-        p = model.probabilities(_search_rows(X, self._sparse_input))
-        if len(self._labels_with_outlier) > len(self.classes_) and np.any(p.sum(axis=1) == 0):
+        x = _search_rows(X, self._sparse_input)
+        if isinstance(self.classes_, list):
+            p = model.multi_probabilities(x)
+            missing = any(len(labels) > len(classes) and np.any(proba.sum(axis=1) == 0)
+                          for labels, classes, proba in zip(self._labels_with_outlier, self.classes_, p))
+        else:
+            p = model.probabilities(x)
+            missing = len(self._labels_with_outlier) > len(self.classes_) and bool(np.any(p.sum(axis=1) == 0))
+        if missing:
             warnings.warn("Outlier label is not in training classes; assigning zero probabilities",
                           stacklevel=2)
         return p
 
+    def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+        """Accuracy for one target or exact row matches for multilabel indicators."""
+        from .metrics import accuracy_score
+        target = _label_array(y)
+        actual = self.predict(X)
+        if actual.ndim == 1:
+            if target.ndim == 2 and target.shape[1] == 1:
+                target = target[:, 0]
+            return accuracy_score(target, actual, sample_weight=sample_weight)
+        if target.shape != actual.shape:
+            raise ValueError("Expected one label per sample and output")
+        for values in (target, actual):
+            if (values.dtype.kind not in "biuf" or not _valid_label_numbers(values, discrete=True)
+                    or np.unique(values).size > 2):
+                raise ValueError("multiclass-multioutput is not supported")
+        target, actual = _label_pair(target, actual)
+        matches = np.all(target == actual, axis=1)
+        return accuracy_score(np.ones_like(matches), matches, sample_weight=sample_weight)
+
     if TYPE_CHECKING:
         weights: str
         def _settings(self) -> tuple[int | None, float]: ...
-        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
 
 class _Mean(_Regressor):
     def fit(self: _MeanModel, X: _Rows, y: ArrayLike) -> _MeanModel:
         x = _search_rows(X, self._sparse_input)
-        model = _native.NeighborIndex.regressor(x, _array(y), self._settings(), self.weights)
+        targets = _real_array(y)
+        if targets.ndim == 1:
+            model = _native.NeighborIndex.regressor(x, targets, self._settings(), self.weights)
+        elif targets.ndim == 2 and targets.shape[1]:
+            model = _native.NeighborIndex.multi_regressor(x, targets, self._settings(), self.weights)
+        else:
+            raise ValueError("Expected a target vector or nonempty matrix")
         return self._store(model, x)
 
     def predict(self, X: _Rows) -> NDArray[np.float64]:
@@ -399,7 +477,7 @@ class KNeighborsRegressor(_Mean, _KNeighbors):
 
 
 class RadiusNeighborsClassifier(_Votes, _RadiusNeighbors):
-    """For empty balls, raise or use an explicit label or 'most_frequent'."""
+    """For empty balls, raise or use a label, one label per output or 'most_frequent'."""
     _params = _RadiusNeighbors._params + ("outlier_label",)
 
     def __init__(self, radius: _Radius = 1., *, weights: str = "uniform",

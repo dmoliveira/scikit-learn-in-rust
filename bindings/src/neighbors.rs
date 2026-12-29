@@ -1,5 +1,5 @@
 use super::{Classes, X, Y, features::Input, hierarchy::metric, invalid, state};
-use numpy::{IntoPyArray, PyArray1, PyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{
     Matrix,
@@ -161,6 +161,10 @@ enum Model {
     SparseVotes(FittedKNeighborsClassifier<SparseIndex>),
     SparseMean(FittedKNeighborsRegressor<SparseIndex>),
     SparseOutlier(FittedLocalOutlierFactor<SparseIndex>),
+    MultiVotes(MultiNeighborClassifier),
+    MultiMean(MultiNeighborRegressor),
+    SparseMultiVotes(MultiNeighborClassifier<SparseIndex>),
+    SparseMultiMean(MultiNeighborRegressor<SparseIndex>),
 }
 
 fn sparse_graph(
@@ -192,10 +196,14 @@ impl NeighborIndex {
             Model::SparseVotes(m) => return sparse_graph(m.index(), x, k, radius),
             Model::SparseMean(m) => return sparse_graph(m.index(), x, k, radius),
             Model::SparseOutlier(m) => return sparse_graph(m.index(), x, k, radius),
+            Model::SparseMultiVotes(m) => return sparse_graph(m.index(), x, k, radius),
+            Model::SparseMultiMean(m) => return sparse_graph(m.index(), x, k, radius),
             Model::Search(index) => index,
             Model::Votes(m) => m.index(),
             Model::Mean(m) => m.index(),
             Model::Outlier(m) => m.index(),
+            Model::MultiVotes(m) => m.index(),
+            Model::MultiMean(m) => m.index(),
         };
         let dense = match x {
             Some(Features::Sparse(q)) => {
@@ -311,6 +319,58 @@ impl NeighborIndex {
         .map_err(invalid)
     }
     #[staticmethod]
+    fn multi_classifier(
+        py: Python<'_>,
+        x: Rows<'_>,
+        y: PyReadonlyArray2<'_, usize>,
+        settings: (Option<usize>, f64),
+        weights: &str,
+        outliers: Option<Vec<usize>>,
+    ) -> PyResult<Self> {
+        let weights = weighting(weights)?;
+        let (k, radius) = settings;
+        let y = y.as_array().to_owned();
+        let x = x.snapshot()?;
+        py.detach(move || {
+            let model = match k {
+                Some(n_neighbors) => {
+                    let rule = KNeighborsClassifier {
+                        n_neighbors,
+                        weights,
+                    };
+                    match x {
+                        Snapshot::Dense(x) => Model::MultiVotes(rule.fit_multiple_owned(x, y)?),
+                        Snapshot::Sparse(x) => {
+                            Model::SparseMultiVotes(rule.fit_multiple_sparse(x, &y)?)
+                        }
+                    }
+                }
+                None => {
+                    let rule = RadiusNeighborsClassifier::new()
+                        .with_radius(radius)
+                        .with_weights(weights);
+                    match x {
+                        Snapshot::Dense(x) => Model::MultiVotes(rule.fit_multiple_owned(x, y)?),
+                        Snapshot::Sparse(x) => {
+                            Model::SparseMultiVotes(rule.fit_multiple_sparse(x, &y)?)
+                        }
+                    }
+                }
+            };
+            Ok(match (model, outliers) {
+                (model, None) => Self(model),
+                (Model::MultiVotes(m), Some(labels)) => {
+                    Self(Model::MultiVotes(m.with_outlier_labels(labels)?))
+                }
+                (Model::SparseMultiVotes(m), Some(labels)) => {
+                    Self(Model::SparseMultiVotes(m.with_outlier_labels(labels)?))
+                }
+                _ => return Err("expected a multi-output classifier"),
+            })
+        })
+        .map_err(invalid)
+    }
+    #[staticmethod]
     fn regressor(
         py: Python<'_>,
         x: Rows<'_>,
@@ -338,6 +398,44 @@ impl NeighborIndex {
                 match x {
                     Snapshot::Dense(x) => rule.fit_owned(x, y).map(Model::Mean),
                     Snapshot::Sparse(x) => rule.fit_sparse(x, &y).map(Model::SparseMean),
+                }
+            }
+        })
+        .map(Self)
+        .map_err(invalid)
+    }
+    #[staticmethod]
+    fn multi_regressor(
+        py: Python<'_>,
+        x: Rows<'_>,
+        y: X<'_>,
+        settings: (Option<usize>, f64),
+        weights: &str,
+    ) -> PyResult<Self> {
+        let weights = weighting(weights)?;
+        let (k, radius) = settings;
+        let y = y.as_array().to_owned();
+        let x = x.snapshot()?;
+        py.detach(move || match k {
+            Some(n_neighbors) => {
+                let rule = KNeighborsRegressor {
+                    n_neighbors,
+                    weights,
+                };
+                match x {
+                    Snapshot::Dense(x) => rule.fit_multiple_owned(x, y).map(Model::MultiMean),
+                    Snapshot::Sparse(x) => {
+                        rule.fit_multiple_sparse(x, &y).map(Model::SparseMultiMean)
+                    }
+                }
+            }
+            None => {
+                let rule = RadiusNeighborsRegressor { radius, weights };
+                match x {
+                    Snapshot::Dense(x) => rule.fit_multiple_owned(x, y).map(Model::MultiMean),
+                    Snapshot::Sparse(x) => {
+                        rule.fit_multiple_sparse(x, &y).map(Model::SparseMultiMean)
+                    }
                 }
             }
         })
@@ -391,29 +489,41 @@ impl NeighborIndex {
     }
     fn predict<'py>(&self, py: Python<'py>, x: Rows<'_>) -> PyResult<Bound<'py, PyAny>> {
         let x = x.snapshot()?;
+        // Each variant returns a NumPy array with the fitted response dtype and rank.
+        macro_rules! predict {
+            ($m:ident, $method:ident) => {
+                py.detach(|| $m.$method(x.view()))
+                    .map_err(invalid)?
+                    .into_pyarray(py)
+                    .into_any()
+            };
+        }
         Ok(match &self.0 {
-            Model::Votes(m) => py
-                .detach(|| m.predict_rows(x.view()))
-                .map_err(invalid)?
-                .into_pyarray(py)
-                .into_any(),
-            Model::Mean(m) => py
-                .detach(|| m.predict_rows(x.view()))
-                .map_err(invalid)?
-                .into_pyarray(py)
-                .into_any(),
-            Model::SparseVotes(m) => py
-                .detach(|| m.predict_rows(x.view()))
-                .map_err(invalid)?
-                .into_pyarray(py)
-                .into_any(),
-            Model::SparseMean(m) => py
-                .detach(|| m.predict_rows(x.view()))
-                .map_err(invalid)?
-                .into_pyarray(py)
-                .into_any(),
+            Model::Votes(m) => predict!(m, predict_rows),
+            Model::Mean(m) => predict!(m, predict_rows),
+            Model::SparseVotes(m) => predict!(m, predict_rows),
+            Model::SparseMean(m) => predict!(m, predict_rows),
+            Model::MultiVotes(m) => predict!(m, predict),
+            Model::MultiMean(m) => predict!(m, predict),
+            Model::SparseMultiVotes(m) => predict!(m, predict),
+            Model::SparseMultiMean(m) => predict!(m, predict),
             _ => return Err(invalid("expected a supervised neighbor model")),
         })
+    }
+    fn multi_probabilities<'py>(
+        &self,
+        py: Python<'py>,
+        x: Rows<'_>,
+    ) -> PyResult<Vec<Bound<'py, PyArray2<f64>>>> {
+        let x = x.snapshot()?;
+        let values = py
+            .detach(|| match &self.0 {
+                Model::MultiVotes(m) => m.predict_proba(x.view()),
+                Model::SparseMultiVotes(m) => m.predict_proba(x.view()),
+                _ => Err("expected a multi-output classifier"),
+            })
+            .map_err(invalid)?;
+        Ok(values.into_iter().map(|p| p.into_pyarray(py)).collect())
     }
     fn probabilities<'py>(
         &self,
