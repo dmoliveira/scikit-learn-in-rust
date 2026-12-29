@@ -372,6 +372,11 @@ impl<'a> Batch<'a> {
         let k = centers.nrows();
         let mut mass = Vector::zeros(k);
         let mut sums = Matrix::zeros(centers.dim());
+        // For weighted singletons, multiplying and dividing by the same
+        // weight can move a center by an ulp. Track positive rows only.
+        // XOR lets empty-cluster repair remove a row and recover the sole
+        // remaining position without keeping a list for every cluster.
+        let mut support = self.weights.map(|_| vec![(0_usize, 0_usize); k]);
         let dense = match self.x {
             Features::Dense(x) if x.ncols() >= 16 => x.as_slice(),
             _ => None,
@@ -392,7 +397,14 @@ impl<'a> Batch<'a> {
             }
         } else {
             for (i, &(j, _)) in assignments.rows.iter().enumerate() {
-                mass[j] += self.weight(i);
+                let w = self.weight(i);
+                mass[j] += w;
+                if let Some(rows) = &mut support
+                    && w > 0.
+                {
+                    rows[j].0 += 1;
+                    rows[j].1 ^= i;
+                }
             }
             if let Some(counts) = previous {
                 for (j, &old) in counts.iter().enumerate() {
@@ -448,11 +460,25 @@ impl<'a> Batch<'a> {
                 });
                 mass[from] -= w;
                 mass[j] = w;
+                if let Some(rows) = &mut support {
+                    rows[from].0 -= 1;
+                    rows[from].1 ^= i;
+                    rows[j] = (1, i);
+                }
             }
         }
-        for (j, mut sum) in sums.rows_mut().into_iter().enumerate() {
+        for j in 0..k {
+            let old = previous.map_or(0., |v| v[j]);
+            if old == 0.
+                && let Some(&(1, i)) = support.as_ref().map(|rows| &rows[j])
+            {
+                self.copy_row(i, &mut sums, j);
+                mass[j] = self.weight(i);
+                continue;
+            }
+            let mut sum = sums.row_mut(j);
             let added = mass[j];
-            mass[j] += previous.map_or(0., |v| v[j]);
+            mass[j] += old;
             if added > 0. {
                 sum *= mass[j].recip();
             } else if previous.is_some() {
@@ -663,11 +689,13 @@ impl<'a> Distances<'a> {
                 if matched == count {
                     return sum;
                 }
-                let d = sum + (total - included);
-                if d > total * 1e-10 {
-                    d
+                let omitted = total - included;
+                // Check cancellation before adding the residuals on stored
+                // coordinates. They can hide a lost contribution from an
+                // implicit zero and turn a strict nearest center into a tie.
+                if omitted > total * 1e-10 {
+                    sum + omitted
                 } else {
-                    // Resolve near-cancellation, e.g. [1e12,0] vs [1e12,1].
                     squared_distance(self.x, i, self.centers.into(), j)
                 }
             }
