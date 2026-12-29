@@ -415,6 +415,11 @@ class _LinearClassifier(_Classifier):
 
 
 class _RidgeLabels(_LinearClassifier):
+    def __sklearn_tags__(self) -> Any:
+        tags = super().__sklearn_tags__()
+        tags.classifier_tags.multi_label = True
+        return tags
+
     def _query_rows(self, x):
         n, p = x.shape
         k = len(self.classes_)
@@ -432,7 +437,17 @@ class _RidgeLabels(_LinearClassifier):
         if y is None:
             raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
         design = self._checked_matrix(X)
-        classes, codes = _linear_labels(y)
+        target = _label_array(y)
+        if target.ndim == 2 and target.shape[1] > 1:
+            if (len(target) != design.shape[0] or target.dtype.kind not in "biuf"
+                    or not np.all((target == 0) | (target == 1))):
+                raise ValueError("Expected one binary indicator row per sample")
+            if self.class_weight not in (None, "balanced"):
+                raise ValueError("For multilabel classification use None or 'balanced' for class_weight")
+            w = _linear_sample_weight(sample_weight, len(target))
+            codes = target.astype(np.uintp, copy=False)
+            return design, np.arange(target.shape[1]), codes, w
+        classes, codes = _linear_labels(target)
         if len(codes) != design.shape[0]:
             raise ValueError("Expected one label per row")
         if len(classes) < 2:
@@ -449,18 +464,40 @@ class _RidgeLabels(_LinearClassifier):
         scores = self._query(X, self._fitted().decision)
         return scores[:, 0] if scores.shape[1] == 1 else scores
 
+    def predict(self, X: _Rows) -> NDArray[Any]:
+        model = self._fitted()
+        codes = self._query(X, model.predict)
+        if isinstance(model, _native.MultilabelMargins):
+            return codes.view(np.intp)
+        return self.classes_[codes]
+
+    def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+        """Weighted accuracy for class labels or whole rows of indicators."""
+        from .metrics import accuracy_score
+        prediction = self.predict(X)
+        if prediction.ndim == 1:
+            return accuracy_score(y, prediction, sample_weight=sample_weight)
+        target = _label_array(y)
+        if (target.shape != prediction.shape or target.dtype.kind not in "biuf"
+                or not np.all((target == 0) | (target == 1))):
+            raise ValueError("Expected matching binary indicator matrices")
+        matches = np.all(target == prediction, axis=1)
+        return accuracy_score(np.ones_like(matches), matches, sample_weight=sample_weight)
+
 
 class RidgeClassifier(_RidgeLabels):
-    """Ridge on signed binary or one-vs-rest targets."""
+    """Ridge on signed binary, one-vs-rest or multilabel indicator targets."""
     _params = ("alpha", "fit_intercept", "class_weight")
 
-    def __init__(self, alpha=1., *, fit_intercept=True, class_weight=None):
+    def __init__(self, alpha: float = 1., *, fit_intercept: bool = True,
+                 class_weight: dict[Any, float] | Literal["balanced"] | None = None) -> None:
         self.alpha, self.fit_intercept, self.class_weight = alpha, fit_intercept, class_weight
 
     def fit(self: _Margin, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _Margin:
         design, classes, codes, w = self._training(X, y, sample_weight)
         x = _features(design)
-        model = _native.Margins(x, codes, self.alpha, self.fit_intercept, self.class_weight == "balanced", w)
+        margins = _native.MultilabelMargins if codes.ndim == 2 else _native.Margins
+        model = margins(x, codes, self.alpha, self.fit_intercept, self.class_weight == "balanced", w)
         return self._store_margins(model, x, classes)
 
 
@@ -472,8 +509,9 @@ class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
     cv_results_: NDArray[np.float64]  # Only when storing leave-one-out errors.
     _params = ("alphas", "fit_intercept", "cv", "class_weight", "store_cv_results")
 
-    def __init__(self, alphas=(.1, 1., 10.), *, fit_intercept=True, cv=None,
-                 class_weight=None, store_cv_results=False):
+    def __init__(self, alphas: ArrayLike = (.1, 1., 10.), *, fit_intercept: bool = True,
+                 cv: Any = None, class_weight: dict[Any, float] | Literal["balanced"] | None = None,
+                 store_cv_results: bool = False) -> None:
         self.alphas, self.fit_intercept, self.cv = alphas, fit_intercept, cv
         self.class_weight, self.store_cv_results = class_weight, store_cv_results
 
@@ -483,7 +521,8 @@ class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
         outputs = 1 if codes.ndim == 1 and len(classes) == 2 else len(classes)
         x = _cv_features(design, self.cv, w, ridge_outputs=outputs)
         grid = self._grid(X, y, groups)
-        model, results = _native.Margins.select(x, codes, grid, self.class_weight == "balanced", w)
+        margins = _native.MultilabelMargins if codes.ndim == 2 else _native.Margins
+        model, results = margins.select(x, codes, grid, self.class_weight == "balanced", w)
         self._results(results)
         return self._store_margins(model, x, classes)
 

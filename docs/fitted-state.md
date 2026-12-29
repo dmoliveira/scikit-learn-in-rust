@@ -157,6 +157,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   serialize `MultiCoordinateFit::model` as a `MultiLinearModel`.
   Python [also saves the iteration counts and gaps](../tests/test_multi_coordinates.py).
   A single target column still produces vector predictions in Python.
+  For multilabel ridge, each indicator column keeps its own signed margin.
+  A [two-column membership table](../tests/test_multilabel_ridge.py) still
+  has two margins after reload. A zero margin leaves that label out.
   Python `LogisticRegression` pickles from before `l1_ratio` reload with
   `l1_ratio=0` and `solver="auto"`; previously fitted models report
   `solver_="lbfgs"`. Pickles without a `warm_start` setting default to

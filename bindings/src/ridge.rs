@@ -1,8 +1,9 @@
 use super::{Classes, X, Y, features::Input, folds::Cv, invalid, robust::response, state};
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, ToPyArray};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyArray3, PyReadonlyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::linear_model::{
-    Ridge, RidgeCV, RidgeClassifier, RidgeClassifierCV, RidgeDecision, RidgeSelection,
+    MultilabelRidgeDecision, Ridge, RidgeCV, RidgeClassifier, RidgeClassifierCV, RidgeDecision,
+    RidgeSelection,
 };
 
 type Grid<'py> = (Vec<f64>, bool, Option<Cv<'py>>, bool);
@@ -78,6 +79,94 @@ pub fn ridge_cv<'py>(
 #[pyclass(frozen, module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Margins(RidgeDecision);
+
+// Keep the scalar class vocabulary and saved Margins representation unchanged.
+// Two indicator columns need two margins, even though two classes need just one.
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct MultilabelMargins(MultilabelRidgeDecision);
+
+#[pymethods]
+impl MultilabelMargins {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
+    #[new]
+    fn new(
+        py: Python<'_>,
+        x: &Input,
+        y: PyReadonlyArray2<'_, usize>,
+        alpha: f64,
+        fit_intercept: bool,
+        balanced: bool,
+        w: Option<Y<'_>>,
+    ) -> PyResult<Self> {
+        let cfg = RidgeClassifier {
+            alpha,
+            fit_intercept,
+            balanced,
+        };
+        let y = y.as_array().to_owned();
+        let w = w.map(|a| a.as_array().to_owned());
+        py.detach(|| cfg.fit_multilabel(x.view(), &y, w.as_ref()))
+            .map(Self)
+            .map_err(invalid)
+    }
+
+    #[staticmethod]
+    fn select<'py>(
+        py: Python<'py>,
+        x: &Input,
+        y: PyReadonlyArray2<'_, usize>,
+        grid: Grid<'_>,
+        balanced: bool,
+        w: Option<Y<'_>>,
+    ) -> PyResult<(Self, Scores<'py>)> {
+        let (alphas, fit_intercept, cv, store_cv_results) = grid;
+        let (count, splits) = cv.as_ref().map(Cv::parts).unzip();
+        let cfg = RidgeClassifierCV {
+            alphas,
+            fit_intercept,
+            cv: count,
+            store_cv_results,
+            balanced,
+        };
+        let y = y.as_array().to_owned();
+        let w = w.map(|a| a.as_array().to_owned());
+        let fit = py
+            .detach(|| match splits.flatten() {
+                Some(rows) => cfg.fit_multilabel_with_splits(x.view(), &y, rows, w.as_ref()),
+                None => cfg.fit_multilabel(x.view(), &y, w.as_ref()),
+            })
+            .map_err(invalid)?;
+        let (model, scores) = split(py, fit);
+        Ok((Self(model), scores))
+    }
+
+    fn weights<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
+        self.0.model.coef.to_pyarray(py)
+    }
+    fn intercept<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.0.model.intercept.to_pyarray(py)
+    }
+    fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<usize>>> {
+        Ok(py
+            .detach(|| self.0.predict(x.view()))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+    fn decision<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        Ok(py
+            .detach(|| self.0.decision_function(x.view()))
+            .map_err(invalid)?
+            .into_pyarray(py))
+    }
+}
 
 #[pymethods]
 impl Margins {

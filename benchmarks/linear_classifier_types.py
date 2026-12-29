@@ -60,6 +60,13 @@ def check_classifiers() -> None:
     deleted = RidgeClassifierCV(store_cv_results=True).fit(train, labels)
     assert_type(deleted.cv_results_, NDArray[np.float64])
     assert_type(deleted.predict(rows), NDArray[Any])
+    indicators = np.array([[1, 1], [1, 0], [0, 1], [0, 0]])
+    multiple = assert_type(Margins().fit(train, indicators, weights), Margins)
+    assert_type(multiple.predict(rows), NDArray[Any])
+    assert_type(multiple.score(train, indicators), float)
+    subset = assert_type(Penalties(cv=2).fit(train, indicators, weights), Penalties)
+    assert_type(subset.decision_function(query), NDArray[np.float64])
+    assert_type(subset.score(rows, indicators, weights), float)
 
     logit = Odds(l1_ratio=.25, solver="auto").set_params(fit_intercept=False).fit(rows, labels)
     assert_type(logit, Odds)

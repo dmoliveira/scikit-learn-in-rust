@@ -25,6 +25,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   category weight outside each held fold. The optional `WeightedTargetMap`
   also returns full training support for future rows
   ([#836](https://github.com/dmoliveira/scikit-learn-in-rust/issues/836)).
+- `RidgeClassifier` and `RidgeClassifierCV` accept dense binary membership
+  matrices with dense or CSR features. Each label has its own signed
+  margin. See [weighted validation examples](tests/multilabel_ridge.rs)
+  (#162, #166).
 - Rust `WeightedTargetMap::transform_with_priors` can shrink each query
   toward a different estimate using the original weighted category sums
   ([#859](https://github.com/dmoliveira/scikit-learn-in-rust/issues/859)).
