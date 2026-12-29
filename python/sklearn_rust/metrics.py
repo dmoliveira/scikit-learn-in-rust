@@ -424,7 +424,8 @@ def _probability_loss(y_true, y_proba, sample_weight, labels, metric, option, po
         p = p[:, None]
     if p.ndim != 2 or not p.size or y.shape != (len(p),):
         raise ValueError("Expected one nonempty probability row per label")
-    dtype = raw.dtype if raw.dtype in (np.float16, np.float32) else np.float64
+    # The scalar type preserves precision independently of the storage byte order.
+    dtype = raw.dtype.type if raw.dtype.type in (np.float16, np.float32) else np.float64
     eps = np.finfo(dtype).eps
     if metric == "brier" and p.shape[1] == 1:
         codes = _binary_brier_labels(y, pos_label)
