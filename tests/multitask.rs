@@ -1,6 +1,6 @@
 use sklearn_rust::{
     Axis, Matrix, Result, Vector, array,
-    csr::Features,
+    csr::{CsrMatrix, Features},
     linear_model::{
         AlphaGrid, ElasticNet, ElasticNetCV, Lasso, LassoCV, MultiTaskElasticNet,
         MultiTaskElasticNetCV, MultiTaskLasso, MultiTaskLassoCV, PathOptions,
@@ -375,5 +375,59 @@ fn penalty_path_ties_invalid_grids_and_empty_folds() -> Result<()> {
         ..Default::default()
     };
     assert!(pure_l2.fit(&x, &y).is_err());
+    Ok(())
+}
+
+#[test]
+fn empty_csr_rows_can_be_too_wide_for_a_coordinate_workspace() -> Result<()> {
+    let y = array![0., 1., 0., 1., 0.];
+    let targets = Matrix::eye(5);
+    let weights = Vector::ones(5);
+    for width in [usize::MAX, isize::MAX as usize / size_of::<f64>() + 1] {
+        let x = CsrMatrix::new((5, width), vec![0; 6], vec![], vec![])?;
+        assert!(Lasso::new().fit(&x, &y).is_err());
+        assert!(
+            MultiTaskElasticNet::new()
+                .fit_with_sample_weight(&x, &targets, &weights)
+                .is_err()
+        );
+        let mut cfg = LassoCV::new();
+        cfg.options.alphas = AlphaGrid::Fixed(vec![0.1]);
+        assert!(cfg.fit(&x, &y).is_err());
+        assert!(MultiTaskLassoCV::new().fit(&x, &targets).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn reject_unrepresentable_penalty_paths_before_creating_the_grid() -> Result<()> {
+    let x = Matrix::eye(5);
+    let y = array![0., 1., 0., 1., 0.];
+    let holdout = [Split {
+        train: vec![1, 3, 4],
+        test: vec![0, 2],
+    }];
+    let mut cfg = ElasticNetCV {
+        l1_ratios: vec![0.5, 1.],
+        ..Default::default()
+    };
+    for count in [usize::MAX, isize::MAX as usize / size_of::<f64>() + 1] {
+        cfg.options.alphas = AlphaGrid::Geometric { count, eps: 0.01 };
+        assert_eq!(cfg.fit(&x, &y).unwrap_err(), "penalty path is too large");
+        assert!(cfg.fit_with_splits(&x, &y, &holdout, None).is_err());
+        let joint = MultiTaskLassoCV {
+            options: cfg.options.clone(),
+        };
+        assert!(joint.fit(&x, &x).is_err());
+    }
+    // A supplied holdout overrides the configured number of folds.
+    cfg.options.cv = usize::MAX;
+    cfg.options.alphas = AlphaGrid::Geometric {
+        count: 3,
+        eps: 0.01,
+    };
+    let fit = cfg.fit_with_splits(&x, &y, &holdout, None)?;
+    assert_eq!(fit.paths.len(), 2);
+    assert!(fit.paths.iter().all(|p| p.mse.dim() == (3, 1)));
     Ok(())
 }
