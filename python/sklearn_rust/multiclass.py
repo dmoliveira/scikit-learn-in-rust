@@ -198,7 +198,7 @@ class OneVsRestClassifier(_Multiclass):
             if callable(getattr(model, "decision_function", None)):
                 return _binary_scores(model.decision_function(x), x.shape[0]) > 0.
             if callable(getattr(model, "predict_proba", None)):
-                return _array(model.predict_proba(x))[:, 1] > .5
+                return _binary_scores(_array(model.predict_proba(x))[:, 1], x.shape[0]) > .5
             return _binary_scores(model.predict(x), x.shape[0]) > .5
 
         if not self._sparse_output:

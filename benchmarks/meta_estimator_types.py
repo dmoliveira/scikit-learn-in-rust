@@ -60,8 +60,8 @@ class Sparse(Protocol):
     def tocsr(self) -> object: ...
 
 
-def check_sparse(x: Sparse, y: NDArray[np.intp]) -> None:
-    indicator = OneVsRestClassifier(LogisticRegression()).fit(x, x).predict(x)
+def check_sparse(x: Sparse, y: NDArray[np.intp], memberships: Sparse) -> None:
+    indicator = OneVsRestClassifier(LogisticRegression()).fit(x, memberships).predict(x)
     if isinstance(indicator, np.ndarray):
         assert_type(indicator, NDArray[np.generic])
     else:

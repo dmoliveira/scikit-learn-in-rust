@@ -172,8 +172,12 @@ def _capabilities(estimator):
     return {
         "estimator_type": tags.estimator_type,
         "target_required": tags.target_tags.required,
+        "single_output": tags.target_tags.single_output,
+        "multi_output": tags.target_tags.multi_output,
         "transformer": tags.transformer_tags is not None,
         "classifier": tags.classifier_tags is not None,
+        "multi_label": tags.classifier_tags.multi_label if tags.classifier_tags else None,
+        "multi_class": tags.classifier_tags.multi_class if tags.classifier_tags else None,
         "regressor": tags.regressor_tags is not None,
         "sparse": tags.input_tags.sparse,
         "pairwise": tags.input_tags.pairwise,
