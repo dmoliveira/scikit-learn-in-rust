@@ -22,6 +22,65 @@ fn known_paths_and_degenerate_samples() -> Result<()> {
 }
 
 #[test]
+fn replacement_embeddings_split_finite_endpoints_across_an_overflowing_span() -> Result<()> {
+    let config = RandomTreesEmbedding::new()
+        .with_n_estimators(1)
+        .with_max_depth(1);
+    for v in [1., 2_f64.powi(1022), 2_f64.powi(1023), f64::MAX] {
+        let x = array![[-v], [v]];
+        let csr = Features::from(&x).to_csr()?;
+        for fit in [
+            config.fit_with_replacement(&x, 2)?,
+            config.fit_with_replacement(&csr, 2)?,
+        ] {
+            assert_eq!(fit.n_features_out(), 2);
+            assert_eq!(fit.apply_nodes(&csr)?, array![[1], [2]]);
+            assert_eq!(fit.transform(&x)?.to_dense(), array![[1., 0.], [0., 1.]]);
+        }
+        // An invalid cut used to put both observed values on the left
+        // when a missing row could fill the right child by itself.
+        let missing = array![[-v], [v], [f64::NAN]];
+        let fit = config.fit_with_replacement(&missing, 2)?;
+        assert_eq!(fit.apply(&missing)?, array![[0], [1], [1]]);
+    }
+    Ok(())
+}
+
+#[test]
+fn overflow_recovery_keeps_the_sampled_cut_location_and_next_draws() -> Result<()> {
+    let config = RandomTreesEmbedding::new().with_n_estimators(17);
+    let x = array![[-1.], [0.75]];
+    let q = Matrix::from_shape_fn((65, 1), |(i, _)| i as f64 / 32. - 1.);
+    let ordinary = config.fit_with_replacement(&x, 2)?;
+    let extreme = config.fit_with_replacement(&(&x * f64::MAX), 2)?;
+    assert_eq!(ordinary.apply(&q)?, extreme.apply(&(&q * f64::MAX))?);
+    Ok(())
+}
+
+#[test]
+fn replacement_isolation_keeps_the_rare_endpoint_in_its_own_leaf() -> Result<()> {
+    // Seed zero draws the rare value once and the common value three times.
+    let config = IsolationForest::new().with_n_estimators(1);
+    let c3 = 2. * (2_f64.ln() + statrs::consts::EULER_MASCHERONI) - 4. / 3.;
+    let c4 = 2. * (3_f64.ln() + statrs::consts::EULER_MASCHERONI) - 1.5;
+    for v in [1., 2_f64.powi(1023), f64::MAX] {
+        let x = array![[v], [-v], [-v], [-v]];
+        let csr = Features::from(&x).to_csr()?;
+        for fit in [
+            config.fit_with_replacement(&x)?,
+            config.fit_sparse_with_replacement(&csr)?,
+        ] {
+            assert_eq!(fit.predict_sparse(&csr)?, array![-1, 1, 1, 1]);
+            let scores = fit.score_samples(&x)?;
+            for (score, path) in scores.iter().zip([1., 1. + c3, 1. + c3, 1. + c3]) {
+                assert!((score + 2_f64.powf(-path / c4)).abs() < 1e-14);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn uneven_isolation_depths_visit_every_query_once_per_tree() -> Result<()> {
     // Each tree has one leaf at depth one and two at depth two. Reusing
     // either partial row permutation for the second tree loses queries.

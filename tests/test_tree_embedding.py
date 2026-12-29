@@ -17,6 +17,18 @@ TRAIN = [[0.], [1.], [2.], [3.]]
 HELD = [[-.5], [1.25], [4.]]
 
 
+@pytest.mark.parametrize("rows", [np.asarray, sp.csr_matrix])
+def test_replacement_draws_keep_the_same_interior_cuts_after_scaling(rows, restore):
+    v = np.finfo(float).max
+    x = np.array([[-1.], [1.]])
+    q = np.linspace(-1., 1., 33)[:, None]
+    opts = dict(n_estimators=17, random_state=4, max_depth=1)
+    ordinary = RandomTreesEmbedding(**opts).fit(x)
+    extreme = RandomTreesEmbedding(**opts).fit(rows(v * x))
+    assert ordinary.n_features_out_ == extreme.n_features_out_ == 34
+    assert_array_equal(restore(extreme).apply(rows(v * q)), ordinary.apply(q))
+
+
 def test_unsupervised_sparse_fit_ignores_multiple_targets():
     x = sp.csr_matrix(TRAIN)
     y = np.array([[0, 1], [1, 1], [2, 0], [1, 0]])
