@@ -650,6 +650,38 @@ fn extreme_but_representable_distances_are_not_exact_matches() -> Result<()> {
 }
 
 #[test]
+fn gaussian_log_density_uses_the_distance_in_bandwidths() -> Result<()> {
+    let m = f64::MAX;
+    for h in [1., 1e200, 1e-200, 2f64.powi(-537), f64::from_bits(1), m] {
+        // The first coordinate cancels, even when m / h would overflow.
+        let fit = KernelDensity::fit(&array![[m, -h]], h)?;
+        let scores = fit.score_samples(&array![[m, -h], [m, 0.], [m, h]])?;
+        let center = -2. * h.ln() - std::f64::consts::TAU.ln();
+        for (score, drop) in scores.iter().zip([0., 0.5, 2.]) {
+            assert!((score - (center - drop)).abs() < 1e-12, "h={h:e}: {score}");
+        }
+    }
+    // Squaring the standardized gap would overflow before halving.
+    let fit = KernelDensity::fit(&array![[0.]], 1.)?;
+    let log = fit.score_samples(&array![[1.6e154], [m]])?;
+    assert!((log[0] / -1.28e308 - 1.).abs() < 1e-14);
+    assert_eq!(log[1], f64::NEG_INFINITY);
+    Ok(())
+}
+
+#[test]
+fn gaussian_mixture_keeps_finite_terms_when_raw_squares_overflow() -> Result<()> {
+    for h in [1e-200, 1., 1e200] {
+        // The three kernel contributions at zero are exp(-2), 1, exp(-2).
+        let fit = KernelDensity::fit(&array![[-2. * h], [0.], [2. * h]], h)?;
+        let expected =
+            ((1. + 2. * (-2_f64).exp()) / 3.).ln() - h.ln() - 0.5 * std::f64::consts::TAU.ln();
+        assert!((fit.score_samples(&array![[0.]])?[0] - expected).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
 fn ties_radius_boundary_and_distant_log_density() -> Result<()> {
     let x = array![[1.], [-1.], [3.]];
     let q = array![[0.]];

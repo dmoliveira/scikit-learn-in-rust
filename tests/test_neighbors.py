@@ -9,6 +9,18 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+def test_kernel_density_preserves_standardized_distances_after_reload(restore):
+    largest = np.finfo(float).max
+    for h in (1., 1e200, 1e-200, np.nextafter(0., 1.), largest):
+        fit = rust.KernelDensity(bandwidth=h).fit([[-h], [h]])
+        query = [[-h], [0.], [h]]
+        # At either endpoint the other kernel is two bandwidths away.
+        edge = np.log((1 + np.exp(-2.)) / 2)
+        expected = np.array([edge, -.5, edge]) - np.log(h) - .5 * np.log(2 * np.pi)
+        for model in (fit, restore(fit)):
+            assert_allclose(model.score_samples(query), expected, atol=1e-12, rtol=0.)
+
+
 @pytest.mark.parametrize("rows", [np.asarray, sparse.csr_matrix])
 def test_outlier_reachability_and_ratio_overflow(rows, restore):
     model = rust.LocalOutlierFactor(n_neighbors=3, novelty=True)
