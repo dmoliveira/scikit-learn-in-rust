@@ -93,6 +93,17 @@ and `omitted_observations()` before fitting. Discarding partial exposure
 can bias these fractions. Kaplan–Meier uses event times and risk sets
 defined at those times.
 
+For cumulative failure scores, first predict for every held-out device.
+Then use `endpoint_rows(index)` on the held-out risk set to pair each
+source row with its known status at that cut (indices start at zero).
+An earlier failure still counts as a failure. At time 3, for instance,
+two failures at times 1 and 3 and one device still working give a Brier
+score of `11/48` for a constant 0.75 forecast. Filtering `rows()` to the
+last interval would discard the first failure. The iterator yields
+`endpoint_support` pairs. With zero support, leave the score undefined.
+These scores describe devices with known status and can be biased by
+censoring.
+
 The grouped prediction example in the test splits device IDs first, fits
 the feature mean and logistic model on training rows only, and predicts
 all three intervals of each query in order. Only the centered reading
@@ -196,6 +207,17 @@ ties and nine undefined draws. Single-class draws count toward attempts
 and are never redrawn. Quantiles interpolate sorted valid differences
 at `(valid - 1) * p`; `None` signals no valid draws. `is_degenerate()`
 distinguishes that case from a constant distribution.
+
+To compare the two metrics on each attempt, check that both plans return
+the same `groups()` and pass those sorted keys to `metrics::group_bootstrap_draws`.
+The callback receives a borrowed count slice. Call each plan's `difference`
+inside the callback and retain the two `Option` results together. The
+sampler reuses a single count vector. An all-positive draw can give a
+defined AP and an undefined AUC, so discarding missing results separately
+can misalign the draws. In the [six-row example](../../tests/group_draws.rs),
+seed 42 gives 21 AUC wins in 46 valid draws and 25 AP wins in 48. Both
+improve together in 16 of the 50 attempts. These comparisons use the
+returned `f64` differences; the separate AP report counts signs exactly.
 
 Treat groups as independent sampling units. The win fraction describes
 sensitivity to group composition with **fixed predictions**. It excludes
