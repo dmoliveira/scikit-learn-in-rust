@@ -8,6 +8,61 @@ use sklearn_rust::{
 const NA: f64 = f64::NAN;
 
 #[test]
+fn standalone_marker_keeps_implicit_and_stored_zeros_observed() -> Result<()> {
+    let train = CsrMatrix::new(
+        (3, 4),
+        vec![0, 3, 4, 6],
+        vec![0, 1, 3, 1, 0, 1],
+        vec![0., -9., -9., 1., -2., -9.],
+    )?;
+    let dense = train.to_dense();
+    let expected = array![[1., 1.], [0., 0.], [1., 0.]];
+    let fresh = CsrMatrix::new((1, 4), vec![0, 1], vec![2], vec![-9.])?;
+    for model in [
+        MissingIndicator::fit_with_marker(&dense, -9., false, true)?,
+        MissingIndicator::fit_sparse_with_marker(&train, -9., false, true)?,
+    ] {
+        assert_eq!(model.missing_value(), -9.);
+        assert_eq!(model.features(), &[1, 3]);
+        assert_eq!(model.transform(&dense)?, expected);
+        assert_eq!(model.transform_sparse(&train)?.to_dense(), expected);
+        assert!(model.transform(&fresh.to_dense()).is_err());
+        assert!(model.transform_sparse(&fresh).is_err());
+    }
+    let all = MissingIndicator::fit_sparse_with_marker(&train, -9., true, true)?;
+    assert_eq!(
+        all.transform_sparse(&fresh)?.to_dense(),
+        array![[0., 0., 1., 0.]]
+    );
+    let loose = MissingIndicator::fit_with_marker(&dense, -9., false, false)?;
+    assert_eq!(loose.transform_sparse(&fresh)?.nnz(), 0);
+    let zero = MissingIndicator::fit_with_marker(&dense, -0., false, true)?;
+    assert_eq!(zero.features(), &[0, 2, 3]);
+    assert_eq!(
+        zero.transform(&dense)?,
+        dense
+            .select(sklearn_rust::Axis(1), &[0, 2, 3])
+            .mapv(|v| f64::from(v == 0.))
+    );
+    assert!(zero.transform_sparse(&train).is_err());
+    for marker in [0., -0., f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(MissingIndicator::fit_sparse_with_marker(&train, marker, false, true).is_err());
+    }
+    let nan = CsrMatrix::with_missing((1, 4), vec![0, 1], vec![0], vec![NA])?;
+    for marker in [-9., f64::INFINITY] {
+        assert!(MissingIndicator::fit_with_marker(&nan.to_dense(), marker, true, false).is_err());
+        assert!(MissingIndicator::fit_sparse_with_marker(&nan, marker, true, false).is_err());
+    }
+    assert!(loose.transform(&nan.to_dense()).is_err());
+    assert!(loose.sparse_parts(&nan).is_err());
+    let wide = CsrMatrix::new((1, usize::MAX), vec![0, 1], vec![usize::MAX - 1], vec![3.])?;
+    let flags = MissingIndicator::fit_sparse_with_marker(&wide, 3., false, true)?;
+    assert_eq!(flags.features(), &[usize::MAX - 1]);
+    assert_eq!(flags.transform_sparse(&wide)?.to_dense(), array![[1.]]);
+    Ok(())
+}
+
+#[test]
 fn every_six_row_column_places_the_zero_block_between_the_two_signs() -> Result<()> {
     // Include both even and odd counts after skipping NaNs, all-missing
     // columns, and medians with just one middle rank inside the zero block.

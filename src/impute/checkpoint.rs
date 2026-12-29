@@ -22,6 +22,7 @@ impl<'de> Deserialize<'de> for Imputation {
         if let Some(flags) = &indicator
             && (flags.width != statistics.len()
                 || flags.error_on_new
+                || flags.marker.is_some()
                 || statistics
                     .iter()
                     .enumerate()
@@ -52,13 +53,17 @@ impl<'de> Deserialize<'de> for MissingIndicator {
             width: usize,
             columns: Vec<usize>,
             error_on_new: bool,
+            #[serde(default)]
+            marker: Option<f64>,
         }
         let Snapshot {
             width,
             columns,
             error_on_new,
+            marker,
         } = Snapshot::deserialize(d)?;
         if width == 0
+            || marker.is_some_and(|v| !v.is_finite())
             || columns.last().is_some_and(|&j| j >= width)
             || columns.windows(2).any(|w| w[0] >= w[1])
         {
@@ -68,6 +73,7 @@ impl<'de> Deserialize<'de> for MissingIndicator {
             width,
             columns,
             error_on_new,
+            marker,
         })
     }
 }
