@@ -194,7 +194,9 @@ impl FittedBaggingClassifier {
         check(x, self.width)?;
         let mut out = Matrix::zeros((x.nrows(), self.classes().len()));
         for m in &self.members {
-            out += &m.tree.predict_proba(&columns(x, m.features.as_deref()))?;
+            out += &m
+                .tree
+                .predict_proba(columns(x, m.features.as_deref()).as_ref())?;
         }
         out /= self.members.len() as f64;
         Ok(out)
@@ -212,7 +214,7 @@ impl FittedBaggingRegressor {
         check(x, self.width)?;
         let mut out = Vector::zeros(x.nrows());
         for m in &self.members {
-            let predictions = m.tree.predict(&columns(x, m.features.as_deref()))?;
+            let predictions = m.tree.predict(columns(x, m.features.as_deref()).as_ref())?;
             out.scaled_add(1. / self.members.len() as f64, &predictions);
         }
         Ok(out)

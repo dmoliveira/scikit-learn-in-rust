@@ -117,7 +117,7 @@ def test_voting_uses_only_active_input_capabilities_and_preserves_csr():
     x = csr_array([[2., 0.], [2., 1.], [0., 3.], [0., 4.]])
     y = ["leaf", "leaf", "bud", "bud"]
     model = rust.VotingClassifier([("a", rust.MultinomialNB()), ("b", rust.BernoulliNB()),
-                                   ("off", rust.DecisionTreeClassifier())], voting="soft")
+                                   ("off", rust.HistGradientBoostingClassifier())], voting="soft")
     assert not get_tags(model).input_tags.sparse
     model.set_params(off="drop")
     ref = ensemble.VotingClassifier([("a", naive_bayes.MultinomialNB()),

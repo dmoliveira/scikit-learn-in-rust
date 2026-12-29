@@ -117,4 +117,6 @@ def test_sparse_regressor_does_not_require_a_dense_shape_probe(kind, regressor):
     control = rust.LinearRegression() if regressor is None else rust.Ridge()
     np.testing.assert_allclose(model.predict(data), control.fit(x, y).predict(x))
     model.set_params(regressor=rust.DecisionTreeRegressor())
+    assert model.__sklearn_tags__().input_tags.sparse
+    model.set_params(regressor=rust.HistGradientBoostingRegressor())
     assert not model.__sklearn_tags__().input_tags.sparse

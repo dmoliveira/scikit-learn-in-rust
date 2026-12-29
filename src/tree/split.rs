@@ -5,6 +5,7 @@ use super::{
 use crate::profile::trees;
 use crate::{
     Labels, Matrix, Result, Vector,
+    csr::{CsrMatrix, Features},
     sample_weight::{self, Rules},
 };
 use rand::{Rng, SeedableRng, rngs::StdRng};
@@ -88,8 +89,70 @@ struct Split {
     gain: f64,
 }
 
+// Forest workers share the same column index. Only the active tree's
+// candidate column needs scratch space, independent of the input width.
+pub(super) enum Training<'a> {
+    Dense(&'a Matrix),
+    Sparse {
+        rows: &'a CsrMatrix,
+        columns: CsrMatrix,
+    },
+}
+
+impl<'a> Training<'a> {
+    pub(super) fn new(x: Features<'a>) -> Self {
+        match x {
+            Features::Dense(a) => Self::Dense(a),
+            Features::Sparse(rows) => Self::Sparse {
+                rows,
+                columns: rows.transpose(),
+            },
+        }
+    }
+
+    fn shape(&self) -> (usize, usize) {
+        match self {
+            Self::Dense(a) => a.dim(),
+            Self::Sparse { rows, .. } => rows.shape(),
+        }
+    }
+
+    fn column<'b>(
+        &'b self,
+        feature: usize,
+        active: &[usize],
+        scratch: &'b mut [f64],
+    ) -> Option<ndarray::ArrayView1<'b, f64>> {
+        match self {
+            Self::Dense(a) => Some(a.column(feature)),
+            Self::Sparse { rows, columns } => {
+                let stored = columns.row_indices(feature).len();
+                if stored == 0 {
+                    return None;
+                }
+                // A small child should not scan the whole training column.
+                // Only active rows will be read, in the same order as dense.
+                if stored > active.len() {
+                    for &i in active {
+                        scratch[i] = rows.value(i, feature);
+                    }
+                } else {
+                    for &i in active {
+                        scratch[i] = 0.;
+                    }
+                    for (i, v) in columns.row(feature) {
+                        scratch[i] = v;
+                    }
+                }
+                Some(ndarray::ArrayView1::from(&*scratch))
+            }
+        }
+    }
+}
+
 struct Search<'a> {
-    x: &'a Matrix,
+    x: &'a Training<'a>,
+    scratch: Vec<f64>,
     y: Target<'a>,
     weights: &'a Vector,
     options: TreeOptions,
@@ -167,7 +230,7 @@ impl Search<'_> {
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         let (started, mut scans) = (std::time::Instant::now(), 0);
         let mut best: Option<Split> = None;
-        let budget = self.options.max_features.resolve(self.x.ncols());
+        let budget = self.options.max_features.resolve(self.features.len());
         let mut examined = 0;
         for j in 0..self.features.len() {
             if examined >= budget && best.is_some() {
@@ -177,13 +240,15 @@ impl Search<'_> {
             self.features.swap(j, next);
             let feature = self.features[j];
             let (mut min, mut max, mut missing) = (f64::INFINITY, f64::NEG_INFINITY, 0);
-            let column = self.x.column(feature);
+            // Known constants and structurally empty columns must still
+            // consume a feature swap, but no budget or threshold draw.
+            if self.random && self.constant[feature] {
+                continue;
+            }
+            let Some(column) = self.x.column(feature, rows, &mut self.scratch) else {
+                continue;
+            };
             if self.random {
-                // Still draw and swap the feature. A known constant would
-                // have consumed neither the feature budget nor a threshold.
-                if self.constant[feature] {
-                    continue;
-                }
                 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
                 {
                     scans += 1;
@@ -319,13 +384,16 @@ impl Search<'_> {
 }
 
 pub(super) fn validate(
-    x: &Matrix,
+    x: Features<'_>,
     y: Target<'_>,
     weights: &Vector,
     options: TreeOptions,
     rules: Rules,
 ) -> Result<f64> {
-    let (n, p) = x.dim();
+    let (n, p) = x.shape();
+    if p >= (isize::MAX as usize) / size_of::<f64>() {
+        return Err("too many features for tree column storage");
+    }
     check_features(x, p)?;
     let count = match y {
         Target::Classes(codes, _, _) => codes.len(),
@@ -353,25 +421,25 @@ pub(super) fn validate(
 }
 
 pub(super) fn build(
-    x: &Matrix,
+    x: Features<'_>,
     y: Target<'_>,
     weights: &Vector,
     options: TreeOptions,
     random: bool,
 ) -> Result<Tree> {
     validate(x, y, weights, options, Rules::FINITE_MASS)?;
-    grow(x, y, weights, options, random)
+    grow(&Training::new(x), y, weights, options, random)
 }
 
 // Ensembles validate the shared matrix once before spawning workers.
 pub(super) fn grow(
-    x: &Matrix,
+    x: &Training<'_>,
     y: Target<'_>,
     weights: &Vector,
     options: TreeOptions,
     random: bool,
 ) -> Result<Tree> {
-    let (n, p) = x.dim();
+    let (n, p) = x.shape();
     let mass = weights.sum();
     // Up to 2^26 rows every squared count and their sum is exact in f64,
     // so integer counts reproduce Stats::add, including split ties.
@@ -385,6 +453,14 @@ pub(super) fn grow(
     };
     let mut search = Search {
         x,
+        scratch: vec![
+            0.;
+            if matches!(x, Training::Sparse { .. }) {
+                n
+            } else {
+                0
+            }
+        ],
         y,
         weights,
         options,
@@ -467,9 +543,12 @@ pub(super) fn grow(
         });
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         storage.record(tree.nodes.capacity());
+        let column = x
+            .column(feature, rows, &mut search.scratch)
+            .ok_or("cannot split on an empty feature")?;
         let mut cut = 0;
         for j in 0..rows.len() {
-            let v = x[[rows[j], feature]] as f32 as f64;
+            let v = column[rows[j]] as f32 as f64;
             if goes_left(v, threshold, missing_left) {
                 rows.swap(cut, j);
                 cut += 1;

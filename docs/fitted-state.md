@@ -124,7 +124,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   checks Python 3.10 and 3.12 types.
 - The classifier and regressor versions of `DecisionTree`, `ExtraTree`,
   `RandomForest` and `ExtraTrees` keep their leaf IDs, feature importances
-  and [out-of-bag votes](#when-does-zero-mean-no-votes).
+  and [out-of-bag votes](#when-does-zero-mean-no-votes). A model trained
+  on finite CSR rows can score dense rows after reload, and vice versa.
+  The training column index is discarded before the model is returned.
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.

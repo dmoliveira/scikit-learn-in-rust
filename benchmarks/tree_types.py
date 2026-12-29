@@ -9,6 +9,7 @@ from sklearn_rust import (
     DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor,
     ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor,
 )
+from sklearn_rust._row_types import _SparseRows
 
 
 class ClassTree(DecisionTreeClassifier):
@@ -17,6 +18,18 @@ class ClassTree(DecisionTreeClassifier):
 
 class Regressor(ExtraTreesRegressor):
     pass
+
+
+def sparse_check(x: _SparseRows, labels: NDArray[np.int64], weights: NDArray[np.float64]) -> None:
+    tree = assert_type(ClassTree().fit(x, labels, weights), ClassTree)
+    assert_type(tree.apply(x), NDArray[np.intp])
+    assert_type(tree.predict(x), NDArray[Any])
+    assert_type(tree.predict_log_proba(x), NDArray[np.float64])
+    assert_type(tree.score(x, labels), float)
+    forest = assert_type(Regressor().fit(x, weights), Regressor)
+    assert_type(forest.predict(x), NDArray[np.float64])
+    assert_type(forest.apply(x), NDArray[np.intp])
+    assert_type(forest.score(x, weights), float)
 
 
 def check() -> None:

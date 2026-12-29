@@ -1,5 +1,16 @@
 //! Single-output CART and randomized trees with weighted leaves and NaN routing.
 //! Features are compared at `f32` precision, targets and statistics use `f64`.
+//! Dense rows may contain NaNs. In finite CSR rows an absent entry is zero.
+//!
+//! ```
+//! use sklearn_rust::{array, csr::CsrMatrix, tree::DecisionTreeClassifier};
+//! let rows = CsrMatrix::new((4, 2), vec![0, 1, 1, 1, 2], vec![1, 1], vec![-3., 2.])?;
+//! let model = DecisionTreeClassifier::new().fit(&rows, &array![4, 4, 4, 9])?;
+//! assert_eq!(model.predict(&rows)?, array![4, 4, 4, 9]);
+//! assert_eq!(model.predict(&array![[0., 0.], [0., 2.]])?, array![4, 9]);
+//! # Ok::<(), sklearn_rust::Error>(())
+//! ```
+use crate::csr::Features;
 use crate::{Axis, Labels, Matrix, Result, Vector, argmax};
 use ndarray::ArrayView1;
 use rayon::prelude::*;
@@ -91,8 +102,12 @@ pub struct Tree {
     depth: usize,
 }
 
-fn check_features(x: &Matrix, p: usize) -> Result<()> {
-    if x.is_empty() || x.ncols() != p || x.iter().any(|&v| (v as f32).is_infinite()) {
+fn check_features(x: Features<'_>, p: usize) -> Result<()> {
+    let valid = match x {
+        Features::Dense(a) => !a.is_empty() && a.iter().all(|&v| !(v as f32).is_infinite()),
+        Features::Sparse(a) => a.entries().all(|(_, v)| (v as f32).is_finite()),
+    };
+    if x.shape().1 != p || !valid {
         return Err(
             "expected a nonempty matrix of matching width with float32-range values or NaNs",
         );
@@ -141,7 +156,18 @@ impl Tree {
         self.leaf_from(row, 0)
     }
 
-    fn leaf_from(&self, row: ArrayView1<f64>, mut id: usize) -> (usize, &Vector) {
+    fn leaf_from(&self, row: ArrayView1<f64>, id: usize) -> (usize, &Vector) {
+        self.descend(id, |j| row[j])
+    }
+
+    fn leaf_at(&self, x: Features<'_>, i: usize) -> (usize, &Vector) {
+        match x {
+            Features::Dense(a) => self.leaf(a.row(i)),
+            Features::Sparse(a) => self.descend(0, |j| a.value(i, j)),
+        }
+    }
+
+    fn descend(&self, mut id: usize, value: impl Fn(usize) -> f64) -> (usize, &Vector) {
         loop {
             match &self.nodes[id] {
                 Node::Leaf(values) => return (id, values),
@@ -151,40 +177,44 @@ impl Tree {
                     missing_left,
                     right,
                 } => {
-                    let left = raw_left(row[feature], threshold, missing_left);
+                    let left = raw_left(value(feature), threshold, missing_left);
                     id = if left { id + 1 } else { right };
                 }
             }
         }
     }
 
-    fn map<T: Send>(&self, x: &Matrix, f: impl Fn(usize, &Vector) -> T + Sync) -> Result<Vec<T>> {
+    fn map<T: Send>(
+        &self,
+        x: Features<'_>,
+        f: impl Fn(usize, &Vector) -> T + Sync,
+    ) -> Result<Vec<T>> {
         check_features(x, self.n_features())?;
-        Ok(x.axis_iter(Axis(0))
+        Ok((0..x.shape().0)
             .into_par_iter()
             .with_min_len(256)
-            .map(|row| {
-                let (id, values) = self.leaf(row);
+            .map(|i| {
+                let (id, values) = self.leaf_at(x, i);
                 f(id, values)
             })
             .collect())
     }
     /// Node index of the leaf containing each query row.
-    pub fn apply(&self, x: &Matrix) -> Result<Labels> {
-        self.map(x, |id, _| id).map(Labels::from_vec)
+    pub fn apply<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
+        self.map(x.into(), |id, _| id).map(Labels::from_vec)
     }
 }
 
-fn apply_trees(trees: &[Tree], x: &Matrix) -> Result<crate::Array2<usize>> {
+fn apply_trees(trees: &[Tree], x: Features<'_>) -> Result<crate::Array2<usize>> {
     check_features(x, trees[0].n_features())?;
-    let mut result = crate::Array2::zeros((x.nrows(), trees.len()));
+    let mut result = crate::Array2::zeros((x.shape().0, trees.len()));
     result
         .axis_iter_mut(Axis(0))
         .into_par_iter()
         .enumerate()
         .for_each(|(i, mut row)| {
             for (v, t) in row.iter_mut().zip(trees) {
-                *v = t.leaf(x.row(i)).0;
+                *v = t.leaf_at(x, i).0;
             }
         });
     Ok(result)
@@ -251,27 +281,28 @@ impl FittedDecisionTreeClassifier {
     pub fn classes(&self) -> &[usize] {
         &self.classes
     }
-    pub fn predict(&self, x: &Matrix) -> Result<Labels> {
-        self.map(x, |_, p| self.classes[argmax(p.view())])
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
+        self.map(x.into(), |_, p| self.classes[argmax(p.view())])
             .map(Labels::from_vec)
     }
-    pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
+    pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        let x = x.into();
         check_features(x, self.n_features())?;
-        let mut out = Matrix::zeros((x.nrows(), self.classes.len()));
+        let mut out = Matrix::zeros((x.shape().0, self.classes.len()));
         out.axis_iter_mut(Axis(0))
             .into_par_iter()
             .with_min_len(256)
             .enumerate()
-            .for_each(|(i, mut row)| row.assign(self.leaf(x.row(i)).1));
+            .for_each(|(i, mut row)| row.assign(self.leaf_at(x, i).1));
         Ok(out)
     }
-    pub fn predict_log_proba(&self, x: &Matrix) -> Result<Matrix> {
+    pub fn predict_log_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         Ok(self.predict_proba(x)?.mapv_into(f64::ln))
     }
 }
 impl FittedDecisionTreeRegressor {
-    pub fn predict(&self, x: &Matrix) -> Result<Vector> {
-        self.map(x, |_, mean| mean[0]).map(Vector::from_vec)
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        self.map(x.into(), |_, mean| mean[0]).map(Vector::from_vec)
     }
 }
 
@@ -313,7 +344,7 @@ macro_rules! options {
                 self.options.max_features = v;
                 self
             }
-            pub fn fit(&self, x: &Matrix, y: &$target) -> Result<$model> {
+            pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &$target) -> Result<$model> {
                 self.fit_with_sample_weight(x, y, &Vector::ones(y.len()))
             }
         }
@@ -328,15 +359,15 @@ macro_rules! classifier {
                 self.criterion = v;
                 self
             }
-            pub fn fit_with_sample_weight(
+            pub fn fit_with_sample_weight<'a>(
                 &self,
-                x: &Matrix,
+                x: impl Into<Features<'a>>,
                 y: &Labels,
                 w: &Vector,
             ) -> Result<FittedDecisionTreeClassifier> {
                 let (classes, codes) = encode(y);
                 let target = Target::Classes(&codes, classes.len(), self.criterion);
-                let tree = split::build(x, target, w, self.options, $random)?;
+                let tree = split::build(x.into(), target, w, self.options, $random)?;
                 Ok(FittedDecisionTreeClassifier { tree, classes })
             }
         }
@@ -347,13 +378,13 @@ macro_rules! regressor {
     ($name:ident,$random:expr) => {
         options!($name, Vector, FittedDecisionTreeRegressor);
         impl $name {
-            pub fn fit_with_sample_weight(
+            pub fn fit_with_sample_weight<'a>(
                 &self,
-                x: &Matrix,
+                x: impl Into<Features<'a>>,
                 y: &Vector,
                 w: &Vector,
             ) -> Result<FittedDecisionTreeRegressor> {
-                split::build(x, Target::Numbers(y), w, self.options, $random)
+                split::build(x.into(), Target::Numbers(y), w, self.options, $random)
                     .map(FittedDecisionTreeRegressor)
             }
         }

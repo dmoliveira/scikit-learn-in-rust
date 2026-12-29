@@ -1,4 +1,4 @@
-use super::{Classes, X, Y, invalid, state};
+use super::{Classes, Y, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{Vector, tree::*};
@@ -68,7 +68,7 @@ impl Branches {
     #[staticmethod]
     fn classifier(
         py: Python<'_>,
-        x: X<'_>,
+        x: &Input,
         y: Classes<'_>,
         settings: Settings,
         random: bool,
@@ -77,14 +77,14 @@ impl Branches {
     ) -> PyResult<Self> {
         let criterion = criterion(name)?;
         let options = options(settings);
-        let x = x.as_array().to_owned();
+        let x = x.view();
         let y = y.as_array().to_owned();
         let w = weights(w, y.len());
         py.detach(|| {
             if random {
-                ExtraTreeClassifier { options, criterion }.fit_with_sample_weight(&x, &y, &w)
+                ExtraTreeClassifier { options, criterion }.fit_with_sample_weight(x, &y, &w)
             } else {
-                DecisionTreeClassifier { options, criterion }.fit_with_sample_weight(&x, &y, &w)
+                DecisionTreeClassifier { options, criterion }.fit_with_sample_weight(x, &y, &w)
             }
         })
         .map(|model| Self(Model::Class(model)))
@@ -94,21 +94,21 @@ impl Branches {
     #[staticmethod]
     fn regressor(
         py: Python<'_>,
-        x: X<'_>,
+        x: &Input,
         y: Y<'_>,
         settings: Settings,
         random: bool,
         w: Option<Y<'_>>,
     ) -> PyResult<Self> {
         let options = options(settings);
-        let x = x.as_array().to_owned();
+        let x = x.view();
         let y = y.as_array().to_owned();
         let w = weights(w, y.len());
         py.detach(|| {
             if random {
-                ExtraTreeRegressor { options }.fit_with_sample_weight(&x, &y, &w)
+                ExtraTreeRegressor { options }.fit_with_sample_weight(x, &y, &w)
             } else {
-                DecisionTreeRegressor { options }.fit_with_sample_weight(&x, &y, &w)
+                DecisionTreeRegressor { options }.fit_with_sample_weight(x, &y, &w)
             }
         })
         .map(|model| Self(Model::Number(model)))
@@ -122,23 +122,21 @@ impl Branches {
             tree.feature_importances().to_vec(),
         )
     }
-    fn apply<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<usize>>> {
-        let x = x.as_array().to_owned();
+    fn apply<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray1<usize>>> {
         Ok(py
-            .detach(|| self.tree().apply(&x))
+            .detach(|| self.tree().apply(x.view()))
             .map_err(invalid)?
             .into_pyarray(py))
     }
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyAny>> {
-        let x = x.as_array().to_owned();
+    fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyAny>> {
         Ok(match &self.0 {
             Model::Class(m) => py
-                .detach(|| m.predict(&x))
+                .detach(|| m.predict(x.view()))
                 .map_err(invalid)?
                 .into_pyarray(py)
                 .into_any(),
             Model::Number(m) => py
-                .detach(|| m.predict(&x))
+                .detach(|| m.predict(x.view()))
                 .map_err(invalid)?
                 .into_pyarray(py)
                 .into_any(),
@@ -147,19 +145,19 @@ impl Branches {
     fn probabilities<'py>(
         &self,
         py: Python<'py>,
-        x: X<'_>,
+        x: &Input,
         log: bool,
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let Model::Class(m) = &self.0 else {
             return Err(invalid("expected a classification tree"));
         };
-        let x = x.as_array().to_owned();
+        let x = x.view();
         Ok(py
             .detach(|| {
                 if log {
-                    m.predict_log_proba(&x)
+                    m.predict_log_proba(x)
                 } else {
-                    m.predict_proba(&x)
+                    m.predict_proba(x)
                 }
             })
             .map_err(invalid)?

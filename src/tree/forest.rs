@@ -4,6 +4,7 @@ use super::{
 };
 use crate::{
     Array2, Axis, Labels, Matrix, Result, Vector, argmax,
+    csr::Features,
     metrics::native::{accuracy_score, r2_score},
     reduction::column_sums,
     sample_weight::{self, Rules},
@@ -176,23 +177,25 @@ impl Forest {
         &self.importance
     }
 
-    pub fn apply(&self, x: &Matrix) -> Result<Array2<usize>> {
-        super::apply_trees(&self.trees, x)
+    pub fn apply<'a>(&self, x: impl Into<Features<'a>>) -> Result<Array2<usize>> {
+        super::apply_trees(&self.trees, x.into())
     }
     // Walk one tree over a block of queries while its upper nodes are hot.
     // Blocks are independent; each prediction still sums in estimator order.
-    fn average(&self, x: &Matrix, outputs: usize) -> Result<Matrix> {
+    fn average(&self, x: Features<'_>, outputs: usize) -> Result<Matrix> {
         const BLOCK: usize = 512;
         check_features(x, self.n_features())?;
-        let mut result = Matrix::zeros((x.nrows(), outputs));
+        let (n, p) = x.shape();
+        let mut result = Matrix::zeros((n, outputs));
         result
             .as_slice_mut()
             .unwrap()
             .par_chunks_mut(BLOCK * outputs)
             .enumerate()
             .for_each(|(block, scores)| {
-                if let Some(data) = x.as_slice() {
-                    let p = x.ncols();
+                if let Features::Dense(a) = x
+                    && let Some(data) = a.as_slice()
+                {
                     let first = block * BLOCK * p;
                     let queries = &data[first..first + scores.len() / outputs * p];
                     for t in &self.trees {
@@ -201,7 +204,7 @@ impl Forest {
                 } else {
                     for t in &self.trees {
                         for (i, row) in scores.chunks_exact_mut(outputs).enumerate() {
-                            let (_, values) = t.leaf(x.row(block * BLOCK + i));
+                            let (_, values) = t.leaf_at(x, block * BLOCK + i);
                             for (dst, &v) in row.iter_mut().zip(values) {
                                 *dst += v;
                             }
@@ -220,13 +223,13 @@ impl FittedForestClassifier {
     pub fn classes(&self) -> &[usize] {
         &self.classes
     }
-    pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
-        self.average(x, self.classes.len())
+    pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        self.average(x.into(), self.classes.len())
     }
-    pub fn predict_log_proba(&self, x: &Matrix) -> Result<Matrix> {
+    pub fn predict_log_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         Ok(self.predict_proba(x)?.mapv_into(f64::ln))
     }
-    pub fn predict(&self, x: &Matrix) -> Result<Labels> {
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
         Ok(self
             .predict_proba(x)?
             .map_axis(Axis(1), |p| self.classes[argmax(p)]))
@@ -234,8 +237,8 @@ impl FittedForestClassifier {
 }
 
 impl FittedForestRegressor {
-    pub fn predict(&self, x: &Matrix) -> Result<Vector> {
-        Ok(self.average(x, 1)?.remove_axis(Axis(1)))
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        Ok(self.average(x.into(), 1)?.remove_axis(Axis(1)))
     }
 }
 
@@ -282,7 +285,7 @@ impl Bootstrap {
     // Replay seeds instead of retaining an n_samples × n_estimators mask.
     fn out_of_bag(
         &self,
-        x: &Matrix,
+        x: Features<'_>,
         y: Target<'_>,
         trees: &[Tree],
         seeds: &[(u64, u64)],
@@ -298,7 +301,7 @@ impl Bootstrap {
             for (i, &n) in drawn.iter().enumerate() {
                 if n == 0. {
                     let mut row = predictions.row_mut(i);
-                    row += tree.leaf(x.row(i)).1;
+                    row += tree.leaf_at(x, i).1;
                     counts[i] += 1;
                 }
             }
@@ -362,7 +365,7 @@ fn balance(weights: &mut Vector, codes: &Labels, classes: usize, sampled: bool) 
 }
 
 fn train(
-    x: &Matrix,
+    x: Features<'_>,
     y: Target<'_>,
     weights: &Vector,
     options: ForestOptions,
@@ -370,7 +373,7 @@ fn train(
     class_weight: ForestClassWeight,
     fraction: Option<f64>,
 ) -> Result<(Forest, usize)> {
-    let n = x.nrows();
+    let (n, p) = x.shape();
     let rules = if options.bootstrap {
         Rules::COMMON_SIGN
     } else {
@@ -432,6 +435,7 @@ fn train(
     };
     let mut rng = StdRng::seed_from_u64(options.tree.random_state);
     let seeds: Vec<(u64, u64)> = (0..options.n_estimators).map(|_| rng.random()).collect();
+    let training = split::Training::new(x);
     let trees: Vec<_> = seeds
         .par_iter()
         .map(|&(seed, random_state)| {
@@ -451,10 +455,11 @@ fn train(
             } else {
                 weights
             };
-            split::grow(x, y, w, tree, extra)
+            split::grow(&training, y, w, tree, extra)
         })
         .collect::<Result<_>>()?;
-    let mut importance = Vector::zeros(x.ncols());
+    drop(training);
+    let mut importance = Vector::zeros(p);
     for t in &trees {
         importance += t.feature_importances();
     }
@@ -516,7 +521,7 @@ macro_rules! builders {
                 self.options.tree.min_samples_leaf = n;
                 self
             }
-            pub fn fit(&self, x: &Matrix, y: &$target) -> Result<$fitted> {
+            pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &$target) -> Result<$fitted> {
                 self.fit_with_sample_weight(x, y, &Vector::ones(y.len()))
             }
         }
@@ -545,9 +550,9 @@ macro_rules! classifier {
                 self.criterion = c;
                 self
             }
-            pub fn fit_with_sample_weight(
+            pub fn fit_with_sample_weight<'a>(
                 &self,
-                x: &Matrix,
+                x: impl Into<Features<'a>>,
                 y: &Labels,
                 w: &Vector,
             ) -> Result<FittedForestClassifier> {
@@ -555,9 +560,9 @@ macro_rules! classifier {
             }
 
             /// Combine row weights with a population or per-bootstrap class balance.
-            pub fn fit_with_class_weight(
+            pub fn fit_with_class_weight<'a>(
                 &self,
-                x: &Matrix,
+                x: impl Into<Features<'a>>,
                 y: &Labels,
                 w: &Vector,
                 class_weight: ForestClassWeight,
@@ -570,9 +575,9 @@ macro_rules! classifier {
             /// bootstrap). A fraction in (0, 1] replaces an unset `max_samples`
             /// and multiplies the signed mass after global class balancing.
             /// Truncate to an integer with a minimum of one draw.
-            pub fn fit_with_sampling(
+            pub fn fit_with_sampling<'a>(
                 &self,
-                x: &Matrix,
+                x: impl Into<Features<'a>>,
                 y: &Labels,
                 w: &Vector,
                 class_weight: ForestClassWeight,
@@ -580,8 +585,15 @@ macro_rules! classifier {
             ) -> Result<(FittedForestClassifier, usize)> {
                 let (classes, codes) = encode(y);
                 let target = Target::Classes(&codes, classes.len(), self.criterion);
-                let (forest, draws) =
-                    train(x, target, w, self.options, $extra, class_weight, fraction)?;
+                let (forest, draws) = train(
+                    x.into(),
+                    target,
+                    w,
+                    self.options,
+                    $extra,
+                    class_weight,
+                    fraction,
+                )?;
                 Ok((FittedForestClassifier { forest, classes }, draws))
             }
         }
@@ -601,9 +613,9 @@ macro_rules! regressor {
             }
         }
         impl $name {
-            pub fn fit_with_sample_weight(
+            pub fn fit_with_sample_weight<'a>(
                 &self,
-                x: &Matrix,
+                x: impl Into<Features<'a>>,
                 y: &Vector,
                 w: &Vector,
             ) -> Result<FittedForestRegressor> {
@@ -613,15 +625,15 @@ macro_rules! regressor {
             /// Fit and return the number of rows drawn per tree (all rows without
             /// bootstrap). A fraction in (0, 1] replaces an unset `max_samples`
             /// and multiplies the signed weight sum, with a minimum of one draw.
-            pub fn fit_with_sampling(
+            pub fn fit_with_sampling<'a>(
                 &self,
-                x: &Matrix,
+                x: impl Into<Features<'a>>,
                 y: &Vector,
                 w: &Vector,
                 fraction: Option<f64>,
             ) -> Result<(FittedForestRegressor, usize)> {
                 train(
-                    x,
+                    x.into(),
                     Target::Numbers(y),
                     w,
                     self.options,

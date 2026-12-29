@@ -1,4 +1,8 @@
-use super::{Classes, X, Y, invalid, state, tree};
+use super::{
+    Classes, X, Y,
+    features::{Input, Storage},
+    invalid, state, tree,
+};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::ensemble::*;
@@ -38,16 +42,6 @@ enum Model {
 pub struct Grove(Model);
 
 impl Grove {
-    // Training repeatedly scans a single feature at a time. Make the
-    // detached copy column-major so those scans touch fewer cache lines.
-    fn training_matrix(x: X<'_>) -> sklearn_rust::Matrix {
-        x.as_array()
-            .t()
-            .as_standard_layout()
-            .into_owned()
-            .reversed_axes()
-    }
-
     fn forest(&self) -> &Forest {
         match &self.0 {
             Model::Classes(m) => m,
@@ -58,6 +52,19 @@ impl Grove {
 
 #[pymethods]
 impl Grove {
+    // Keep the dense training copy column-major. A sparse training
+    // matrix uses the ordinary CSR constructor and a shared index.
+    #[staticmethod]
+    fn columns(x: X<'_>) -> Input {
+        Input(Storage::Dense(
+            x.as_array()
+                .t()
+                .as_standard_layout()
+                .into_owned()
+                .reversed_axes(),
+        ))
+    }
+
     fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
         py.detach(|| Self(self.0.clone()))
     }
@@ -69,7 +76,7 @@ impl Grove {
     #[staticmethod]
     fn classifier(
         py: Python<'_>,
-        x: X<'_>,
+        x: &Input,
         y: Classes<'_>,
         settings: (Settings, Option<String>),
         random: bool,
@@ -89,16 +96,16 @@ impl Grove {
             }
         };
         let (options, fraction) = options(settings);
-        let x = Self::training_matrix(x);
+        let x = x.view();
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
         py.detach(|| {
             if random {
                 ExtraTreesClassifier { options, criterion }
-                    .fit_with_sampling(&x, &y, &w, balance, fraction)
+                    .fit_with_sampling(x, &y, &w, balance, fraction)
             } else {
                 RandomForestClassifier { options, criterion }
-                    .fit_with_sampling(&x, &y, &w, balance, fraction)
+                    .fit_with_sampling(x, &y, &w, balance, fraction)
             }
         })
         .map(|(m, draws)| (Self(Model::Classes(m)), draws))
@@ -107,21 +114,21 @@ impl Grove {
     #[staticmethod]
     fn regressor(
         py: Python<'_>,
-        x: X<'_>,
+        x: &Input,
         y: Y<'_>,
         settings: Settings,
         random: bool,
         w: Option<Y<'_>>,
     ) -> PyResult<(Self, usize)> {
         let (options, fraction) = options(settings);
-        let x = Self::training_matrix(x);
+        let x = x.view();
         let y = y.as_array().to_owned();
         let w = tree::weights(w, y.len());
         py.detach(|| {
             if random {
-                ExtraTreesRegressor { options }.fit_with_sampling(&x, &y, &w, fraction)
+                ExtraTreesRegressor { options }.fit_with_sampling(x, &y, &w, fraction)
             } else {
-                RandomForestRegressor { options }.fit_with_sampling(&x, &y, &w, fraction)
+                RandomForestRegressor { options }.fit_with_sampling(x, &y, &w, fraction)
             }
         })
         .map(|(m, draws)| (Self(Model::Numbers(m)), draws))
@@ -161,23 +168,21 @@ impl Grove {
             )
         })
     }
-    fn apply<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<usize>>> {
-        let x = x.as_array().to_owned();
+    fn apply<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<usize>>> {
         Ok(py
-            .detach(|| self.forest().apply(&x))
+            .detach(|| self.forest().apply(x.view()))
             .map_err(invalid)?
             .into_pyarray(py))
     }
-    fn predict<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyAny>> {
-        let x = x.as_array().to_owned();
+    fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyAny>> {
         Ok(match &self.0 {
             Model::Classes(m) => py
-                .detach(|| m.predict(&x))
+                .detach(|| m.predict(x.view()))
                 .map_err(invalid)?
                 .into_pyarray(py)
                 .into_any(),
             Model::Numbers(m) => py
-                .detach(|| m.predict(&x))
+                .detach(|| m.predict(x.view()))
                 .map_err(invalid)?
                 .into_pyarray(py)
                 .into_any(),
@@ -186,19 +191,19 @@ impl Grove {
     fn probabilities<'py>(
         &self,
         py: Python<'py>,
-        x: X<'_>,
+        x: &Input,
         log: bool,
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let Model::Classes(m) = &self.0 else {
             return Err(invalid("expected classification forest"));
         };
-        let x = x.as_array().to_owned();
+        let x = x.view();
         Ok(py
             .detach(|| {
                 if log {
-                    m.predict_log_proba(&x)
+                    m.predict_log_proba(x)
                 } else {
-                    m.predict_proba(&x)
+                    m.predict_proba(x)
                 }
             })
             .map_err(invalid)?

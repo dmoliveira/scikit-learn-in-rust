@@ -45,6 +45,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Rust `endpoint_groups` builds stable connected-component IDs for rows
   whose entities can appear in either endpoint column, for use with grouped
   cross-validation (#818).
+- Rust and Python `DecisionTree`, `ExtraTree`, `RandomForest` and `ExtraTrees`
+  classifiers and regressors now fit and query finite sparse inputs. Absent
+  entries count as zeros, including during weighted and out-of-bag scoring
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162),
+  [examples](tests/sparse_tree.rs)).
 - Rust `CrossedPairedRegressionBootstrap` compares fixed forecasts while
   independently resampling two group axes over observed intersections. See
   the [method and limits](https://dmoliveira.github.io/scikit-learn-in-rust/research/crossed-regression-bootstrap.md)
