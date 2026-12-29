@@ -15,7 +15,12 @@
 //! assert_eq!(hidden.query, shown.query);
 //! ```
 use super::{Split, validate_partitions};
-use crate::{Result, mt19937::Mt19937};
+use crate::{
+    Result,
+    binary_units::{common_unit, integer, mean},
+    mt19937::Mt19937,
+};
+use num_bigint::BigInt;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy)]
@@ -216,31 +221,35 @@ pub struct PairedSites {
 /// Give each paired site equal weight. Use `None` for an undefined metric,
 /// for example AUC on a single-class query. Masks on the same site are
 /// correlated; report a separate comparison for each pair of masks.
+/// Accumulate the two scores in exact binary units before dividing by
+/// the number of eligible sites. Site order cannot change the result.
 pub fn paired_sites(scores: &[(usize, Option<f64>, Option<f64>)]) -> Result<PairedSites> {
+    let invalid = "expected distinct sites and finite scores or None";
+    let unit =
+        common_unit(scores.iter().flat_map(|&(_, a, b)| a.into_iter().chain(b))).ok_or(invalid)?;
     let mut seen = BTreeSet::new();
     let mut undefined = Vec::new();
     let mut eligible = 0;
-    let mut mean = 0.;
+    let mut total = BigInt::default();
     for &(site, a, b) in scores {
-        if !seen.insert(site)
-            || a.is_some_and(|s| !s.is_finite())
-            || b.is_some_and(|s| !s.is_finite())
-        {
-            return Err("expected distinct sites and finite scores or None");
+        if !seen.insert(site) {
+            return Err(invalid);
         }
         if let (Some(x), Some(y)) = (a, b) {
             eligible += 1;
-            mean += ((x - y) - mean) / eligible as f64;
-            if !mean.is_finite() {
-                return Err("site difference overflow");
-            }
+            total += integer(x, unit);
+            total -= integer(y, unit);
         } else {
             undefined.push(site);
         }
     }
+    let mean_difference = (eligible > 0).then(|| mean(&total, unit, eligible));
+    if mean_difference.is_some_and(|v| !v.is_finite()) {
+        return Err("site difference overflow");
+    }
     Ok(PairedSites {
         eligible,
         undefined,
-        mean_difference: (eligible > 0).then_some(mean),
+        mean_difference,
     })
 }

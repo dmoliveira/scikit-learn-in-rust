@@ -15,9 +15,14 @@
 //! and need not be contiguous. Responses use a signed decision margin if
 //! available, otherwise the probability of class 1. No calibration is applied.
 use crate::{
-    Array2, Axis, Labels, Matrix, Result, argmax, check, classes, euclidean,
-    metrics::native::accuracy_score, mt19937::Mt19937,
+    Array2, Axis, Labels, Matrix, Result, argmax,
+    binary_units::{common_unit, integer},
+    check, classes, distance2,
+    metrics::native::accuracy_score,
+    mt19937::Mt19937,
 };
+use ndarray::ArrayView1;
+use num_bigint::{BigInt, Sign};
 
 #[cfg(feature = "full")]
 pub mod backend {
@@ -306,24 +311,44 @@ pub fn output_code_book(classes: usize, code_size: f64, signed: bool, seed: u32)
 
 /// Index of the first closest code word for each continuous response row.
 /// Compare one word at a time, without materializing pairwise distances.
+/// Close or overflowing squared distances are compared in exact binary units.
 pub fn decode_output_codes(scores: &Matrix, book: &Matrix) -> Result<Labels> {
     check(book, book.ncols())?;
     check(scores, book.ncols())?;
     let mut out = Labels::zeros(scores.nrows());
+    // Allow for the subtractions, squares and sequential additions in both
+    // distances. An uncertain comparison must not become a rounded tie.
+    let tolerance = 8. * f64::EPSILON * (book.ncols() + 1) as f64;
     for (index, row) in out.iter_mut().zip(scores.rows()) {
-        let mut best = f64::INFINITY;
-        for (j, code) in book.rows().into_iter().enumerate() {
-            let d = euclidean(row, code);
-            if d < best {
+        let mut best = distance2(row, book.row(0));
+        for (j, code) in book.rows().into_iter().enumerate().skip(1) {
+            let d = distance2(row, code);
+            let scale = best.max(d);
+            let closer = if scale.is_normal() && (best - d).abs() > tolerance * scale {
+                d < best
+            } else {
+                closer_exact(row, code, book.row(*index))
+            };
+            if closer {
                 *index = j;
                 best = d;
             }
         }
-        if !best.is_finite() {
-            return Err("code distance overflow");
-        }
     }
     Ok(out)
+}
+
+fn closer_exact(row: ArrayView1<'_, f64>, a: ArrayView1<'_, f64>, b: ArrayView1<'_, f64>) -> bool {
+    // Shared coordinates cancel. For the others compare
+    // (x - a)^2 - (x - b)^2 = (a - b) (a + b - 2x) without rounding.
+    let different = (0..row.len()).filter(|&i| a[i] != b[i]);
+    let unit = common_unit(different.clone().flat_map(|i| [row[i], a[i], b[i]])).unwrap();
+    let mut delta = BigInt::default();
+    for i in different {
+        let (u, v) = (integer(a[i], unit), integer(b[i], unit));
+        delta += (&u - &v) * (u + v - (integer(row[i], unit) << 1usize));
+    }
+    delta.sign() == Sign::Minus
 }
 
 impl<C: Classifier> OutputCodeClassifier<C> {

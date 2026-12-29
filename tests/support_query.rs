@@ -164,6 +164,40 @@ fn seeded_budgets_count_items_and_keep_all_their_readings_together() {
 }
 
 #[test]
+fn paired_site_mean_retains_small_contrasts_in_any_order() {
+    let a = (10, Some(1e16), Some(0.));
+    let b = (20, Some(1.), Some(0.));
+    let c = (30, Some(0.), Some(1e16));
+    for rows in [
+        [a, b, c],
+        [a, c, b],
+        [b, a, c],
+        [b, c, a],
+        [c, a, b],
+        [c, b, a],
+    ] {
+        for swap in [false, true] {
+            let mut scores = rows
+                .map(|(i, x, y)| if swap { (i, y, x) } else { (i, x, y) })
+                .to_vec();
+            let expected = Some(if swap { -1. / 3. } else { 1. / 3. });
+            assert_eq!(paired_sites(&scores).unwrap().mean_difference, expected);
+            scores.insert(1, (40, None, Some(8.)));
+            scores.push((50, Some(7.), None));
+            let result = paired_sites(&scores).unwrap();
+            assert_eq!(result.mean_difference, expected);
+            assert_eq!(result.eligible, 3);
+            assert_eq!(result.undefined, [40, 50]);
+        }
+    }
+    // The low part can be lost within one pair, before summing differences.
+    let result = paired_sites(&[(0, Some(1e20), Some(1.)), (1, Some(0.), Some(1e20))]).unwrap();
+    assert_eq!(result.mean_difference, Some(-0.5));
+    assert!(paired_sites(&[(1, Some(f64::MAX), Some(-f64::MAX))]).is_err());
+    assert!(paired_sites(&[(1, Some(f64::INFINITY), None)]).is_err());
+}
+
+#[test]
 fn one_paired_difference_per_eligible_site() {
     let result = paired_sites(&[
         (8, Some(0.75), Some(0.5)),
