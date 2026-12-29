@@ -78,8 +78,10 @@ pub struct ChainedImputation {
     max_value: f64,
     initial: Imputation,
     empty: Vec<bool>,
-    // Older chains could keep empty features only with a zero fill.
-    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    // Replay uses the initial statistics. The checkpoint additionally needs
+    // to distinguish nonzero constant fills from older zero-only chains.
+    #[cfg(feature = "serde")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     empty_fill: Option<f64>,
     indicators: Option<MissingIndicator>,
     sequence: Vec<ImputationStep>,
@@ -204,8 +206,11 @@ impl IterativeImputer {
             .map(|&c| x.column(c).iter().filter(|&&v| marker.missing(v)).count())
             .collect();
         let empty: Vec<_> = counts.iter().map(|&m| m == n).collect();
-        let fallback = self.initial_strategy.empty_fill();
-        let empty_fill = (fallback != 0. && empty.contains(&true)).then_some(fallback);
+        #[cfg(feature = "serde")]
+        let empty_fill = {
+            let fallback = self.initial_strategy.empty_fill();
+            (fallback != 0. && empty.contains(&true)).then_some(fallback)
+        };
         // Kept all-missing columns use the initial fill as a fixed observation.
         for m in &mut counts {
             if *m == n {
@@ -217,6 +222,7 @@ impl IterativeImputer {
             max_value: self.max_value,
             initial,
             empty,
+            #[cfg(feature = "serde")]
             empty_fill,
             indicators,
             sequence: vec![],
