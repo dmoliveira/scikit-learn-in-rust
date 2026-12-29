@@ -12,6 +12,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - The k and radius neighbor classifiers and regressors can learn several
   targets with one index in Rust and Python. Each output keeps its own
   [class order and fallback label](tests/test_multi_neighbors.py) (#162).
+- `MLPClassifier` supports multilabel indicators and `MLPRegressor` fits
+  multiple responses. Both share hidden layers and retain the optimizer
+  across `partial_fit` and reloads in [Rust and Python](docs/mlp.md)
+  (#162, #166).
 - The [probability guide](docs/model_selection.md) shows how to specify the
   positive label for a Brier vector when a validation fold contains one class
   ([#875](https://github.com/dmoliveira/scikit-learn-in-rust/issues/875)).

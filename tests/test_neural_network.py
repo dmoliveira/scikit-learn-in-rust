@@ -5,6 +5,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 from scipy import sparse
 from sklearn import neural_network as ref
 from sklearn.exceptions import NotFittedError
+from sklearn.utils import get_tags
 
 import sklearn_rust as rust
 
@@ -30,7 +31,7 @@ def compare_mlp(a, b, q):
 
 
 @pytest.mark.parametrize("storage", [np.asarray, sparse.csr_array])
-@pytest.mark.parametrize("out", ["binary", "multiclass", "regression"])
+@pytest.mark.parametrize("out", ["binary", "multiclass", "regression", "multilabel", "multiple"])
 @pytest.mark.parametrize("settings", [
     dict(),
     dict(solver="adam", beta_1=.7, beta_2=.93, epsilon=1e-5, early_stopping=True),
@@ -43,17 +44,87 @@ def test_mlp_weighted_minibatches_and_validation(out, storage, settings):
     x[rng.random(x.shape) < .72] = 0
     q = storage(rng.normal(size=(89, x.shape[1])))
     y = x[:, 1] - .3 * x[:, 5] + rng.normal(size=len(x))
-    name = "MLPRegressor" if out == "regression" else "MLPClassifier"
+    name = "MLPRegressor" if out in ("regression", "multiple") else "MLPClassifier"
     if out == "binary":
         y = np.where(y > .2, "wet", "dry")
     if out == "multiclass":
         y = np.where(y < -.4, 9, np.where(y < .2, -1, 42))
+    if out == "multilabel":
+        y = np.column_stack([y > 0, y < .5, x[:, 2] > .1])
+    if out == "multiple":
+        y = np.column_stack([y, x[:, 2], y * .25 + 1])
     weights = rng.uniform(.25, 2., len(x))
     x = storage(x)
     kw = dict(hidden_layer_sizes=(9, 4), activation="tanh", max_iter=9,
               n_iter_no_change=2, batch_size=31, random_state=41, **settings)
     a, b = (getattr(lib, name)(**kw).fit(x, y, sample_weight=weights) for lib in (rust, ref))
     compare_mlp(a, b, q)
+    if y.ndim == 2:
+        assert_allclose(a.score(x, y, sample_weight=weights), b.score(x, y, sample_weight=weights), atol=1e-10)
+        assert get_tags(a).target_tags == get_tags(b).target_tags
+        assert get_tags(a).classifier_tags == get_tags(b).classifier_tags
+
+
+@pytest.mark.parametrize("name", ["MLPRegressor", "MLPClassifier"])
+@pytest.mark.parametrize("warm", [False, True])
+@pytest.mark.parametrize("solver", ["sgd", "adam"])
+def test_mlp_matrix_targets_keep_optimizer_and_column_order_after_reload(restore, name, warm, solver):
+    rng = np.random.default_rng(17)
+    rows = sparse.csr_array(rng.normal(size=(57, 4)))
+    response = rng.normal(size=(57, 3))
+    classifier = name == "MLPClassifier"
+    y = response > 0 if classifier else response
+    y[:19, 2] = 0
+    kw = dict(hidden_layer_sizes=(7, 4), batch_size=11, max_iter=2,
+              random_state=5, solver=solver, warm_start=warm)
+    a, b = (getattr(lib, name)(**kw) for lib in (rust, ref))
+    for start in (0, 19, 38):
+        block = slice(start, start + 19)
+        for model in (a, b):
+            if warm:
+                model.fit(rows[block], y[block])
+            else:
+                extra = dict(classes=[1, 2, 0]) if classifier and not start else {}
+                model.partial_fit(rows[block], y[block], **extra)
+        a = restore(a)
+        compare_mlp(a, b, rows)
+        for invalid in (y[block, 0], y[block, :2], y[block][1:]):
+            with pytest.raises(ValueError):
+                a.partial_fit(rows[block], invalid)
+        compare_mlp(a, b, rows)
+
+
+def test_mlp_indicator_contract_and_single_column_refit():
+    x = np.array([[0., 0.], [0., 1.], [1., 0.], [1., 1.]])
+    m = rust.MLPClassifier(hidden_layer_sizes=(), solver="sgd", learning_rate_init=.1,
+                           momentum=0., alpha=0., max_iter=1, shuffle=False, random_state=5)
+    with pytest.raises(ValueError, match="classes"):
+        m.partial_fit(x, x)
+    with pytest.raises(ValueError, match="classes"):
+        m.partial_fit(x, x, classes=[2, 3])
+    m.partial_fit(x, x, classes=[0, 1])
+    assert_allclose(m.loss_, 1.6133502752781497, atol=1e-14, rtol=0)
+    assert_allclose(m.predict_proba(x)[0], [.4970432556605938, .5617380894893895], atol=1e-14, rtol=0)
+    exact = m.predict(x)
+    exact[0, 1] ^= 1
+    assert m.score(x, exact, sample_weight=[3., 1., 1., 1.]) == .5
+    for invalid in (-1., 2., .5, np.nan, np.inf):
+        bad = x.copy()
+        bad[1, 0] = invalid
+        with pytest.raises(ValueError, match="indicator"):
+            m.partial_fit(x, bad)
+        with pytest.raises(ValueError, match="indicator"):
+            m.score(x, bad)
+    assert m.t_ == 4
+    m.fit(x, x[:, :1])
+    assert m.n_outputs_ == 1 and m.predict(x).shape == (4,)
+    assert m.predict_proba(x).shape == (4, 2)
+    with pytest.raises(ValueError):
+        m.partial_fit(x, x)
+    r = rust.MLPRegressor(hidden_layer_sizes=(), solver="sgd", learning_rate_init=.1,
+                          momentum=0., alpha=0., max_iter=1, shuffle=False, random_state=5)
+    assert_allclose(r.fit(x, x).loss_, .7745491071982906, atol=1e-14, rtol=0)
+    assert r.fit(x, x[:, :1]).predict(x).shape == (4,)
 
 
 @pytest.mark.parametrize("solver", ["sgd", "adam"])

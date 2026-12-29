@@ -1,16 +1,18 @@
 """Feed-forward networks and persistent Bernoulli models."""
 from __future__ import annotations
 
-from typing import Any, TypeVar
+from collections.abc import Sequence
+from typing import Any, Literal, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import (
-    _array, _Classifier, _Estimator, _features, _integer, _Regressor, _seed,
+    _array, _Classifier, _Estimator, _features, _integer, _label_array, _real_array, _Regressor, _seed,
     _Transformer, _weight_vector,
 )
+from ._row_types import _Rows
 
 _R = TypeVar("_R", bound="BernoulliRBM")
 _M = TypeVar("_M", bound="_MlpBase")
@@ -21,6 +23,15 @@ _G = TypeVar("_G", bound="MLPRegressor")
 class _MlpBase(_Estimator):
     _sparse_input = True
     loss_curve_: list[float]
+    loss_: float
+    t_: int
+    n_iter_: int
+    n_layers_: int
+    n_outputs_: int
+    out_activation_: str
+    validation_scores_: list[float] | None
+    best_validation_score_: float | None
+    best_loss_: float | None
     _params = (
         "hidden_layer_sizes", "activation", "solver", "alpha", "batch_size",
         "learning_rate", "learning_rate_init", "power_t", "max_iter", "shuffle",
@@ -28,12 +39,18 @@ class _MlpBase(_Estimator):
         "early_stopping", "validation_fraction", "beta_1", "beta_2", "epsilon", "n_iter_no_change",
     )
 
-    def __init__(self, hidden_layer_sizes=(100,), activation="relu", *, solver="adam",
-                 alpha=1e-4, batch_size="auto", learning_rate="constant", learning_rate_init=1e-3,
-                 power_t=0.5, max_iter=200, shuffle=True, random_state=None, tol=1e-4,
-                 verbose=False, warm_start=False, momentum=0.9, nesterovs_momentum=True,
-                 early_stopping=False, validation_fraction=0.1, beta_1=0.9, beta_2=0.999,
-                 epsilon=1e-8, n_iter_no_change=10):
+    def __init__(self, hidden_layer_sizes: int | Sequence[int] = (100,),
+                 activation: Literal["identity", "logistic", "tanh", "relu"] = "relu", *,
+                 solver: Literal["adam", "sgd"] = "adam", alpha: float = 1e-4,
+                 batch_size: int | Literal["auto"] = "auto",
+                 learning_rate: Literal["constant", "invscaling", "adaptive"] = "constant",
+                 learning_rate_init: float = 1e-3, power_t: float = .5,
+                 max_iter: int = 200, shuffle: bool = True,
+                 random_state: int | np.random.RandomState | None = None, tol: float = 1e-4,
+                 verbose: bool = False, warm_start: bool = False, momentum: float = .9,
+                 nesterovs_momentum: bool = True, early_stopping: bool = False,
+                 validation_fraction: float = .1, beta_1: float = .9, beta_2: float = .999,
+                 epsilon: float = 1e-8, n_iter_no_change: int = 10) -> None:
         self.hidden_layer_sizes = hidden_layer_sizes
         self.activation = activation
         self.solver = solver
@@ -56,7 +73,7 @@ class _MlpBase(_Estimator):
         self.epsilon = epsilon
         self.n_iter_no_change = n_iter_no_change
 
-    def _train(self: _M, X: Any, y: NDArray[Any], classes: int | None,
+    def _train(self: _M, X: _Rows, y: NDArray[Any], classes: int | None,
                sample_weight: ArrayLike | None, partial: bool) -> _M:
         if partial and self.early_stopping:
             raise ValueError("partial_fit does not support early_stopping=True")
@@ -89,8 +106,12 @@ class _MlpBase(_Estimator):
         self.loss_ = losses[-1]
         self.n_iter_ = len(losses) - previous
         self.n_layers_ = len(layers) + 2
-        self.n_outputs_ = classes if classes is not None and classes > 2 else 1
-        self.out_activation_ = "identity" if classes is None else ("logistic" if classes <= 2 else "softmax")
+        if y.ndim == 2:
+            self.n_outputs_ = y.shape[1]
+            self.out_activation_ = "identity" if classes is None else "logistic"
+        else:
+            self.n_outputs_ = classes if classes is not None and classes > 2 else 1
+            self.out_activation_ = "identity" if classes is None else ("logistic" if classes <= 2 else "softmax")
         self.validation_scores_ = scores or None
         self.best_validation_score_ = max(scores) if scores else None
         self.best_loss_ = None if scores else min(losses)
@@ -109,18 +130,39 @@ class _MlpBase(_Estimator):
 
 
 class MLPClassifier(_Classifier, _MlpBase):
-    """Native feed-forward classifier with logistic or softmax output."""
+    """Feed-forward classifier for class labels or a matrix of binary indicators."""
     classes_: NDArray[Any]
 
-    def fit(self: _C, X: Any, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _C:
-        classes, codes = self._labels(y)
+    def __sklearn_tags__(self) -> Any:
+        tags = super().__sklearn_tags__()
+        tags.classifier_tags.multi_label = True
+        return tags
+
+    def _targets(self, y: ArrayLike, known: NDArray[Any] | None = None
+                 ) -> tuple[NDArray[Any], NDArray[np.uintp]]:
+        target = _label_array(y)
+        if target.ndim == 2 and target.shape[1] > 1:
+            if target.dtype.kind not in "biuf" or not np.all((target == 0) | (target == 1)):
+                raise ValueError("Expected a binary indicator matrix")
+            labels = np.arange(target.shape[1])
+            if known is not None and not np.array_equal(labels, known):
+                raise ValueError("classes must match the indicator column indices")
+            return labels, target.astype(np.uintp, copy=False)
+        if target.ndim == 2 and target.shape[1] == 1:
+            target = target[:, 0]
+        if known is not None:
+            return known, self._known_labels(target, known)
+        return self._labels(target)
+
+    def fit(self: _C, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _C:
+        classes, codes = self._targets(y)
         if self.warm_start and hasattr(self, "classes_") and not np.array_equal(classes, self.classes_):
             raise ValueError("warm_start requires the same classes")
         self._train(X, codes, len(classes), sample_weight, False)
         self.classes_ = classes
         return self
 
-    def partial_fit(self: _C, X: Any, y: ArrayLike, sample_weight: ArrayLike | None = None,
+    def partial_fit(self: _C, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None,
                     classes: ArrayLike | None = None) -> _C:
         known = getattr(self, "classes_", None)
         if classes is not None:
@@ -130,42 +172,63 @@ class MLPClassifier(_Classifier, _MlpBase):
             known = declared
         if known is None:
             raise ValueError("classes must be passed on the first call to partial_fit")
-        codes = self._known_labels(y, known)
-        self._train(X, codes, len(known), sample_weight, True)
-        self.classes_ = known
+        labels, codes = self._targets(y, known)
+        self._train(X, codes, len(labels), sample_weight, True)
+        self.classes_ = labels
         return self
 
-    def predict(self, X: Any) -> NDArray[Any]:
+    def predict(self, X: _Rows) -> NDArray[Any]:
         codes = self._fitted().predict(_features(X))
+        if codes.ndim == 2:
+            return codes.view(np.intp)
         return self.classes_[codes]
 
-    def predict_proba(self, X: Any) -> NDArray[np.float64]:
+    def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+        """Weighted accuracy, counting a multilabel row only if all labels match."""
+        from .metrics import accuracy_score
+        predicted = self.predict(X)
+        target = _label_array(y)
+        if predicted.ndim == 1:
+            if target.ndim == 2 and target.shape[1] == 1:
+                target = target[:, 0]
+            return accuracy_score(target, predicted, sample_weight=sample_weight)
+        if target.shape != predicted.shape:
+            raise ValueError("Expected matching indicator matrices")
+        _, codes = self._targets(target, self.classes_)
+        correct = np.all(codes == predicted, axis=1)
+        return accuracy_score(np.ones_like(correct), correct, sample_weight=sample_weight)
+
+    def predict_proba(self, X: _Rows) -> NDArray[np.float64]:
         return self._fitted().predict_proba(_features(X))
 
-    def predict_log_proba(self, X: Any) -> NDArray[np.float64]:
+    def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]:
         with np.errstate(divide="ignore"):
             return np.log(self.predict_proba(X))
 
 
 class MLPRegressor(_Regressor, _MlpBase):
-    """Native single-response feed-forward regressor with squared loss."""
+    """Fit one or more linear outputs with shared hidden layers and squared loss."""
     @staticmethod
     def _response(y: ArrayLike) -> NDArray[np.float64]:
-        values = _array(y)
-        if values.ndim == 2 and values.shape[1] == 1:
-            return values[:, 0]
+        values = _real_array(y)
+        if values.ndim == 2 and values.shape[1]:
+            return values[:, 0] if values.shape[1] == 1 else values
         if values.ndim != 1:
-            raise ValueError("Expected a single target per row")
+            raise ValueError("Expected a target vector or matrix")
         return values
 
-    def fit(self: _G, X: Any, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _G:
+    def fit(self: _G, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _G:
         return self._train(X, self._response(y), None, sample_weight, False)
 
-    def partial_fit(self: _G, X: Any, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _G:
+    def partial_fit(self: _G, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _G:
         return self._train(X, self._response(y), None, sample_weight, True)
 
-    def predict(self, X: Any) -> NDArray[np.float64]:
+    def predict(self, X: _Rows) -> NDArray[np.float64]:
         return self._fitted().predict(_features(X))
+
+    def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+        from .metrics import r2_score
+        return r2_score(y, self.predict(X), sample_weight=sample_weight)
 
 
 class BernoulliRBM(_Transformer):

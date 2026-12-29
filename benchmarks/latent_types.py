@@ -6,7 +6,9 @@ from numpy.typing import NDArray
 from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
 from typing_extensions import assert_type
 
-from sklearn_rust import CCA, PLSCanonical, PLSRegression, PLSSVD, FactorAnalysis, FastICA
+from sklearn_rust import (
+    CCA, PLSCanonical, PLSRegression, PLSSVD, FactorAnalysis, FastICA, MLPClassifier, MLPRegressor,
+)
 
 
 class Sources(FastICA):
@@ -21,6 +23,14 @@ class Paired(PLSRegression):
     pass
 
 
+class Labels(MLPClassifier):
+    pass
+
+
+class Responses(MLPRegressor):
+    pass
+
+
 def contrast(x: NDArray[np.float64], *, alpha: float = 1.) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     values = np.tanh(alpha * x)
     return values, (alpha * (1. - values**2)).mean(axis=-1)
@@ -30,6 +40,17 @@ def check() -> None:
     rows = np.random.default_rng(166).normal(size=(64, 4))
     sparse = csr_matrix(rows[:3])
     names = ["a", "b", "c", "d"]
+    indicators = rows[:, :2] > 0
+    labels = assert_type(Labels(5, solver="sgd", random_state=5, max_iter=1).fit(rows, indicators), Labels)
+    assert_type(labels.partial_fit(sparse, indicators[:3]), Labels)
+    assert_type(labels.predict_proba(sparse), NDArray[np.float64])
+    assert_type(labels.score(rows, indicators), float)
+    assert_type(labels.n_outputs_, int)
+    responses = assert_type(Responses((6, 3), random_state=7, max_iter=1).fit(rows, rows[:, :2]), Responses)
+    assert_type(responses.partial_fit(sparse, rows[:3, :2]), Responses)
+    assert_type(responses.predict(sparse), NDArray[np.float64])
+    assert_type(responses.score(rows, rows[:, :2]), float)
+    assert_type(responses.coefs_, list[NDArray[np.float64]])
     ica = assert_type(
         Sources(2, fun=contrast, fun_args={"alpha": 1.2}, random_state=np.random.RandomState(4)).fit(rows),
         Sources,
@@ -80,6 +101,9 @@ def check() -> None:
     assert_type(CCA().fit(rows, y).predict(rows), NDArray[np.float64])
 
     if TYPE_CHECKING:
+        Labels(activation="unknown")  # type: ignore[arg-type]
+        Responses(solver="bad")  # type: ignore[arg-type]
+        responses.partial_fit(sparse)  # type: ignore[call-arg]
         def wrong_contrast(x: NDArray[np.float64]) -> str:
             return "not a contrast pair"
 
