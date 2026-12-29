@@ -32,6 +32,23 @@ def check_csc(actual, expected):
     assert_allclose(actual.data, expected.data, atol=1e-14, rtol=1e-14)
 
 
+def test_nested_cancellation_preserves_column_means_and_predictions(restore):
+    a, b = 2.**200, 2.**60
+    gaps = [[np.nan]]
+    for rows in [[a, b, 5., -b, -a], [a, -a, b, -b, 5.]]:
+        train = np.asarray(rows)[:, None]
+        knn = restore(rust.KNNImputer().fit(train))
+        assert_array_equal(knn.transform(gaps), [[1.]])
+        for layout in (np.asarray, sparse.csr_matrix):
+            simple = restore(rust.SimpleImputer().fit(layout(train)))
+            assert_array_equal(simple.statistics_, [1.])
+            assert_array_equal(simple.transform(gaps), [[1.]])
+            x = layout(np.vstack((train, [[.5]])))
+            nearest = restore(rust.NearestCentroid().fit(x, [0, 0, 0, 0, 0, 1]))
+            assert_array_equal(nearest.centroids_, [[1.], [.5]])
+            assert_array_equal(nearest.predict(layout([[1.], [.5]])), [0, 1])
+
+
 @pytest.mark.parametrize("container", [sparse.csr_matrix, sparse.csc_matrix, sparse.csr_array, sparse.csc_array])
 @pytest.mark.parametrize("strategy", ["mean", "median"])
 @pytest.mark.parametrize("add,keep", [(True, False), (True, True), (False, False), (False, True)])
