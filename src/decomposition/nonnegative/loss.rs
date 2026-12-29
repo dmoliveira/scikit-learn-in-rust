@@ -83,14 +83,42 @@ impl Batch<'_> {
                 // Replace the stored contributions by their direct residuals.
                 let gram = ht.t().dot(&ht);
                 let energy = w.dot(&gram);
+                let mut active = None;
+                // Recompute when cancellation can cost a third of the
+                // significand, even if the remainder is still positive.
+                let cutoff = f64::EPSILON.cbrt();
                 for (i, row) in w.rows().into_iter().enumerate() {
-                    let mut zeros = row.dot(&energy.row(i));
+                    let full = row.dot(&energy.row(i));
+                    let mut zeros = full;
                     for (j, v) in x.row(self.start + i) {
                         let y = row.dot(&ht.row(j));
                         zeros -= y * y;
                         total += (v - y).powi(2);
                     }
-                    total += zeros.max(0.);
+                    let stored = x.row_indices(self.start + i);
+                    if stored.len() == ht.nrows() || (full == 0. && row.iter().all(|&v| v == 0.)) {
+                        continue;
+                    }
+                    if zeros > full * cutoff {
+                        total += zeros;
+                        continue;
+                    }
+                    // Recount only gaps with a potentially nonzero prediction.
+                    // Many wide dictionaries have just a few active columns.
+                    let columns = active.get_or_insert_with(|| {
+                        ht.rows()
+                            .into_iter()
+                            .enumerate()
+                            .filter_map(|(j, h)| h.iter().any(|&v| v != 0.).then_some(j))
+                            .collect::<Vec<_>>()
+                    });
+                    let mut entries = stored.iter().copied().peekable();
+                    for &j in columns.iter() {
+                        while entries.next_if(|&k| k < j).is_some() {}
+                        if entries.peek() != Some(&j) {
+                            total += row.dot(&ht.row(j)).powi(2);
+                        }
+                    }
                 }
             }
         }
