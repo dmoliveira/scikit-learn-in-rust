@@ -1,6 +1,7 @@
-//! LIBSVM-style second-order pair selection. Both classifiers and OneClassSVM use
-//! one variable per row. Both regressors share a training kernel row
-//! between the two sides of the tube. Each nu problem fixes two masses.
+//! LIBSVM-style second-order pair selection. SVC, NuSVC and OneClassSVM
+//! use one variable per row. SVR and NuSVR share each training kernel row
+//! between the two sides of the tube. NuSVC fixes the mass of each class;
+//! NuSVR fixes the mass on each side of the tube.
 use super::{KernelOptions, Result, Rows, Solution, SolverStatus, Variable, Vector, coefficients};
 
 // Match LIBSVM's training precision, including when streaming. Diagonal
