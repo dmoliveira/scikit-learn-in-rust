@@ -907,9 +907,18 @@ Cancel the common factor **before** summing log likelihoods. The
 [identity](../../proofs/Streaming.lean) `common_sensor_likelihood` checks
 that `ca/(ca+cb) = a/(a+b)` for a positive common factor and positive
 total. A sensor that is constant only within a class can still distinguish
-classes. We check the class means and scatters too, since squaring tiny
-differences can round to zero. The input and full distance must still be
-finite. A later change in a training column makes it informative again.
+classes. We check the class means and smoothed variances directly, since
+squaring tiny differences can round to zero. The input and full distance
+must still be finite.
+
+A varying sensor can also have the same likelihood in every class.
+Give class A the readings `−1e-9, 1e-9` and class B the same pair twice.
+Both classes have mean zero and the same variance. At a reading of 1
+the common log penalty is about `−5e17`, so it can erase `ln(2)`.
+After cancellation the probability of B remains **2/3**. A later pair
+`−3e-9, 3e-9` for A widens its distribution, and A wins at 1.
+[Run the Rust checks](../../tests/online_gaussian.rs) or the
+[CSV example](https://github.com/dmoliveira/scikit-learn-in-rust/issues/952).
 
 How much did this cost? We compared the same staged scorer from the
 preceding table against the fix, using the same workloads and new trials.
@@ -929,10 +938,13 @@ the offset example separately checks that cancellation works.
 
 ### How often should we check for a constant column?
 
-Once per **row** is enough. The global scatter is already available to
-set the smoothing scale. If every feature varies, use the ordinary
-likelihood loop for each class. Otherwise check for a common term before
-adding penalties. Both paths validate the scores before writing output.
+The experiment below checked for globally constant features once per
+row. The current stream also checks for shared varying features. It
+updates one Boolean per feature after a successful fit or update and
+rebuilds these flags on reload. Every feature still contributes to the
+global smoothing scale. When no likelihoods are shared, prediction uses
+the ordinary distance loop. Both paths validate scores before writing
+output. The timings below predate the varying-feature check.
 
 We [set a rule](https://github.com/dmoliveira/scikit-learn-in-rust/issues/107)
 before timing [one candidate](https://github.com/dmoliveira/scikit-learn-in-rust/commit/27c8258)

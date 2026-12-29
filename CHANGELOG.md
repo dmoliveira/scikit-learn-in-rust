@@ -228,6 +228,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Native `GaussianNB` and the CSV CLI retain class odds when a varying
+  sensor has identical fitted means and variances across classes
+  ([#952](https://github.com/dmoliveira/scikit-learn-in-rust/issues/952)).
 - `Workflow::score` rejects identical decimal targets and scores varying
   targets even when their squares underflow
   ([#951](https://github.com/dmoliveira/scikit-learn-in-rust/issues/951)).

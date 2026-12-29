@@ -89,6 +89,49 @@ fn constant_readings_preserve_priors_until_the_sensor_varies() -> Result<()> {
 }
 
 #[test]
+fn identical_varying_likelihoods_keep_the_prior_until_one_variance_changes() -> Result<()> {
+    use sklearn_rust::naive_bayes::GaussianBatch;
+
+    let pair = array![[-1e-9], [1e-9]];
+    let mut fit = GaussianNB::fit(&pair, &array![0, 0])?;
+    for _ in 0..2 {
+        fit.partial_fit(&pair, &array![1, 1])?;
+    }
+    let check = |fit: &GaussianNB| -> Result<()> {
+        let queries = array![[0.], [1.]];
+        let batch = GaussianBatch::from_stream(fit, 2)?;
+        assert_eq!(batch.class_count(), &array![2., 4.]);
+        assert!(batch.variance()[[0, 0]] > batch.epsilon());
+        let reference = batch.predict_proba(&queries)?;
+        let actual = fit.predict_proba(&queries)?;
+        for (i, row) in queries.rows().into_iter().enumerate() {
+            let mut out = [0.; 2];
+            fit.predict_proba_one_into(row, &mut out)?;
+            assert_eq!(actual.row(i).as_slice().unwrap(), out);
+            for (j, p) in [1. / 3., 2. / 3.].into_iter().enumerate() {
+                assert!((out[j] - p).abs() < 1e-12, "{out:?}");
+                assert!((reference[[i, j]] - p).abs() < 1e-12);
+            }
+        }
+        assert_eq!(fit.predict(&queries)?, array![1, 1]);
+        Ok(())
+    };
+    check(&fit)?;
+    #[cfg(feature = "serde")]
+    {
+        fit = serde_json::from_slice(&serde_json::to_vec(&fit).unwrap()).unwrap();
+        check(&fit)?;
+    }
+    // Keep both means at zero but widen the first class. Its tail now wins.
+    fit.partial_fit(&array![[-3e-9], [3e-9]], &array![0, 0])?;
+    assert_eq!(fit.predict(&array![[0.], [1.]])?, array![1, 0]);
+    let mut out = [0.; 2];
+    fit.predict_proba_one_into(&[1.], &mut out)?;
+    assert_eq!(out, [1., 0.]);
+    Ok(())
+}
+
+#[test]
 fn strided_constant_sensor_offsets_match_the_signal_alone() -> Result<()> {
     let y = array![0, 0, 1, 1, 1, 1];
     let x = array![[-1., 0.], [1., 0.], [0., 0.], [1., 0.], [1., 0.], [2., 0.]];
