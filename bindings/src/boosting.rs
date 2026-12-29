@@ -1,4 +1,4 @@
-use super::{Classes, Y, features::Input, invalid, tree};
+use super::{Classes, Y, features::Input, invalid, state, tree};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{Axis, Matrix, csr::Features, ensemble::*};
@@ -38,11 +38,13 @@ impl Steps {
     }
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Class(FittedGradientBoostingClassifier),
     Number(FittedGradientBoostingRegressor),
 }
-#[pyclass]
+#[pyclass(module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Boost(Model);
 
 impl Boost {
@@ -56,6 +58,14 @@ impl Boost {
 
 #[pymethods]
 impl Boost {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[staticmethod]
     fn classifier(
         py: Python<'_>,

@@ -11,6 +11,57 @@ import sklearn_rust as rust
 
 
 @pytest.mark.parametrize("classes", [0, 2, 3])
+@pytest.mark.parametrize("compressed", [False, True])
+def test_restored_boosting_uses_fitted_stages_and_rate(restore, classes, compressed):
+    rng = np.random.default_rng(967)
+    x = rng.integers(-2, 3, (60, 4)).astype(float)
+    query = x[::5].copy()
+    y = (np.arange(len(x)) % classes).astype(str) if classes else x[:, 0] + .5 * x[:, 2]
+    if compressed:
+        x = sparse.csr_matrix(x)
+    else:
+        x[::6, 1] = np.nan
+        query = sparse.csr_array(query)
+    cls = rust.GradientBoostingClassifier if classes else rust.GradientBoostingRegressor
+    fit = cls(n_estimators=5, learning_rate=.3, subsample=.8, random_state=4).fit(x, y)
+    fit.set_params(learning_rate=.1, n_estimators=2, subsample=1.)
+    saved = restore(fit)
+    assert saved._model is not fit._model
+    assert saved._model.stats() == fit._model.stats()
+    assert saved.n_estimators_ == 5 and saved.n_estimators == 2
+    assert saved.n_trees_per_iteration_ == (classes if classes > 2 else 1)
+    for name in ("feature_importances_", "train_score_", "oob_scores_", "oob_improvement_"):
+        assert_array_equal(getattr(saved, name), getattr(fit, name))
+    assert_array_equal(saved.apply(query), fit.apply(query))
+    assert_array_equal(saved.predict(query), fit.predict(query))
+    if classes:
+        assert_array_equal(saved.classes_, fit.classes_)
+        assert_array_equal(saved.decision_function(query), fit.decision_function(query))
+        assert_array_equal(saved.predict_proba(query), fit.predict_proba(query))
+        assert_array_equal(list(saved.staged_predict_proba(query)), list(fit.staged_predict_proba(query)))
+    stages = saved.staged_predict(query)
+    saved.fit(x, y)
+    assert saved.n_estimators_ == 2 and not hasattr(saved, "oob_scores_")
+    assert_array_equal(list(stages), list(fit.staged_predict(query)))
+
+
+def test_boosting_reader_rejects_damaged_and_nonfinite_records():
+    fit = rust.GradientBoostingRegressor(n_estimators=2, learning_rate=.5).fit(
+        [[0.], [1.]], [-1., 1.]
+    )
+    rebuild, (version, cls, data) = fit._model.__reduce__()
+    assert rebuild(version, cls, data).stats() == fit._model.stats()
+    with pytest.raises(ValueError, match="version"):
+        rebuild(version + 1, cls, data)
+    # The v1 CBOR writer represents 0.5 exactly as a half-precision float.
+    rate = b"drate\xf9\x38\x00"
+    assert data.count(rate) == 1
+    for bad in (data[:-1], data + b"\x00", data.replace(rate, b"drate\xf9\x7c\x00")):
+        with pytest.raises(ValueError, match="fitted model"):
+            rebuild(version, cls, bad)
+
+
+@pytest.mark.parametrize("classes", [0, 2, 3])
 def test_weighted_gradient_boosting_stages(classes):
     rng = np.random.default_rng(324)
     x = rng.normal(size=(600, 5))

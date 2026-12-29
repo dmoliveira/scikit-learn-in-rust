@@ -126,6 +126,13 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   weights and errors. The reader checks tree widths, class columns,
   early stopping and the [first R2 tree](../tests/sparse_adaboost.rs)
   retained with zero weight when its normalized error reaches one half.
+- `GradientBoostingClassifier` and `GradientBoostingRegressor` retain
+  the initial scores, learning rate, ordered trees and per-stage losses,
+  including any out-of-bag history. Binary classification and regression
+  use one tree per stage. Multiclass models use one per class. The
+  [Rust reader](../tests/tree_state.rs) checks these counts and each
+  tree's feature width. A fresh call to `staged_predict` starts at the
+  first stage, even if you saved the model partway through a prediction.
 - `BaggingClassifier` and `BaggingRegressor` save each tree's column
   selection in draw order. A repeated column is valid. The reader checks
   every index against the original width and each tree against the width
