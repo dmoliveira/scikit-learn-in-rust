@@ -279,6 +279,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `OutputCodeClassifier` can distinguish the nearest code word even when
   a large shared margin hides a difference in the other bits
   ([#853](https://github.com/dmoliveira/scikit-learn-in-rust/issues/853)).
+- Rust `GroupTimeDecay` keeps the contribution of a large reading across
+  gaps where the retention factor alone would round to zero
+  ([#844](https://github.com/dmoliveira/scikit-learn-in-rust/issues/844)).
 
 **Checkpoint migration:** Older JSON summaries load directly. For binary
 `RegressionStats` and positional binary `RidgeStats` saved with 0.14.0,

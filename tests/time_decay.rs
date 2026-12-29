@@ -98,6 +98,35 @@ fn interleaved_arrivals_and_permutations_match_an_unrolled_sum() -> Result<()> {
 }
 
 #[test]
+fn a_large_reading_survives_a_gap_beyond_the_last_subnormal_factor() -> Result<()> {
+    let unit = 2_f64.powi(-53);
+    let old = 2_f64.powi(1023);
+    for (gap, multiple) in [(1074, 3.), (1075, 1.), (1076, 0.)] {
+        let x = array![[old, -old], [-unit, unit], [0., 0.]];
+        for (timing, i) in [(Current, 1), (Previous, 2)] {
+            let times = [0, gap, gap + 1];
+            let expected = array![multiple * unit, -multiple * unit];
+            let batch = group_time_decay(&[0; 3], &times, &x, 1., timing)?;
+            assert_eq!(batch.row(i), expected);
+            let mut stream = GroupTimeDecay::new(1., timing)?;
+            for (j, &time) in times.iter().enumerate() {
+                let row = stream.update(0, time, x.row(j).as_slice().unwrap())?;
+                if i == j {
+                    assert_eq!(row, expected);
+                }
+            }
+        }
+    }
+    let mut f = GroupTimeDecay::new(1., Current)?;
+    f.update(0, 0, &[2_f64.powi(1000), -old])?;
+    assert_eq!(
+        f.update(0, 1100, &[0., -0.])?,
+        array![2_f64.powi(-100), -2_f64.powi(-77)]
+    );
+    Ok(())
+}
+
+#[test]
 fn late_and_missing_values_leave_the_clock_and_estimate_unchanged() -> Result<()> {
     for h in [0., -1., f64::NAN, f64::INFINITY] {
         assert!(GroupTimeDecay::new(h, Current).is_err());
