@@ -11,6 +11,24 @@ from sklearn.metrics.pairwise import nan_euclidean_distances
 import sklearn_rust as rust
 
 
+def test_median_fills_keep_the_middle_readings_at_both_float_limits(restore):
+    from scipy.sparse import csr_matrix
+
+    t = np.nextafter(0., 1.)
+    normal = np.nextafter(np.finfo(float).tiny, 1.)
+    m = np.finfo(float).max
+    x = np.array([[t, -t, normal, -normal, t, m, -m], [t, -t, normal, -normal, 5*t, m, m]])
+    expected = [t, -t, normal, -normal, 3*t, m, 0.]
+    query = np.full((1, len(expected)), np.nan)
+    for train in (x, np.asfortranarray(x), csr_matrix(x)):
+        simple = restore(rust.SimpleImputer(strategy="median").fit(train))
+        assert_array_equal(simple.statistics_, expected)
+        assert_array_equal(simple.transform(query), [expected])
+    initial = restore(rust.IterativeImputer(initial_strategy="median", max_iter=0).fit(x))
+    assert_array_equal(initial.initial_statistics_, expected)
+    assert_array_equal(initial.transform(query), [expected])
+
+
 def masked_rows():
     rng = np.random.RandomState(672)
     x = rng.normal(size=(84, 9))

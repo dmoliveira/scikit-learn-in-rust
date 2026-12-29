@@ -1,5 +1,6 @@
 use sklearn_rust::{
     Matrix, Result, array,
+    csr::CsrMatrix,
     impute::{
         ImputationOrder, IterativeImputer, KNNImputer, MissingIndicator, SimpleImputer, Strategy,
     },
@@ -7,6 +8,52 @@ use sklearn_rust::{
     neighbors::Weights,
 };
 const NA: f64 = f64::NAN;
+
+#[test]
+fn median_preserves_tiny_readings_and_avoids_overflow() -> Result<()> {
+    let t = f64::from_bits(1);
+    let normal = f64::MIN_POSITIVE.next_up();
+    let m = f64::MAX;
+    let x = array![
+        [t, -t, normal, -normal, t, t, 0., m, m, -m],
+        [t, -t, normal, -normal, 5. * t, 3. * t, 2. * t, m, -m, -m],
+        [NA, NA, NA, NA, NA, 9. * t, NA, NA, NA, NA],
+    ];
+    let expected = array![t, -t, normal, -normal, 3. * t, 3. * t, t, m, 0., -m];
+    let q = Matrix::from_elem((1, x.ncols()), NA);
+    let strided = x.t().as_standard_layout().into_owned().reversed_axes();
+    let rule = SimpleImputer::new(Strategy::Median);
+    let mut offsets = vec![0];
+    let mut columns = Vec::new();
+    let mut data = Vec::new();
+    for row in x.rows() {
+        for (j, &v) in row.iter().enumerate() {
+            if v != 0. {
+                columns.push(j);
+                data.push(v);
+            }
+        }
+        offsets.push(data.len());
+    }
+    let sparse = CsrMatrix::with_missing(x.dim(), offsets, columns, data)?;
+    for fit in [
+        rule.fit(&x)?,
+        rule.fit(&strided)?,
+        rule.fit_sparse(&sparse)?,
+    ] {
+        assert_eq!(fit.statistics(), &expected);
+        assert_eq!(fit.transform(&q)?.row(0), expected);
+    }
+    let chain = IterativeImputer {
+        initial_strategy: Strategy::Median,
+        max_iter: 0,
+        ..Default::default()
+    }
+    .fit(&x)?;
+    assert_eq!(chain.initial_statistics(), &expected);
+    assert_eq!(chain.transform(&q)?.row(0), expected);
+    Ok(())
+}
 
 #[test]
 fn simple_flags_refer_to_input_columns_before_dropping_values() -> Result<()> {
