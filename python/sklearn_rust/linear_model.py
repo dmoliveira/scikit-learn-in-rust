@@ -441,7 +441,7 @@ class _RidgeLabels(_LinearClassifier):
         if target.ndim == 2 and target.shape[1] > 1:
             if (len(target) != design.shape[0] or target.dtype.kind not in "biuf"
                     or not np.all((target == 0) | (target == 1))):
-                raise ValueError("Expected one binary indicator row per sample")
+                raise ValueError("Expected one label or a row of binary indicators per sample")
             if self.class_weight not in (None, "balanced"):
                 raise ValueError("For multilabel classification use None or 'balanced' for class_weight")
             w = _linear_sample_weight(sample_weight, len(target))
