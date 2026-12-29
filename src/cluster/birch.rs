@@ -4,7 +4,7 @@ use super::{
     AgglomerativeClustering,
     centroid::{nearest_labels, transform},
 };
-use crate::{Labels, Matrix, Result, Vector, csr::Features, distance2};
+use crate::{Labels, Matrix, Result, Vector, csr::Features, distance2, reduction::roundoff};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug)]
@@ -32,6 +32,8 @@ impl Default for Birch {
 #[derive(Clone)]
 struct Entry {
     mean: Vector,
+    // Residue of the last mean update. Single rows need no extra vector.
+    tail: Option<Box<[f64]>>,
     n: usize,
     scatter: f64,
     child: Option<usize>,
@@ -41,6 +43,7 @@ impl Entry {
     fn row(x: &Vector) -> Self {
         Self {
             mean: x.clone(),
+            tail: None,
             n: 1,
             scatter: 0.,
             child: None,
@@ -51,18 +54,37 @@ impl Entry {
     }
     /// Parallel-axis theorem. Evaluate a leaf's trial radius before
     /// changing any statistics; internal entries accept every descendant.
-    fn merge(&mut self, mean: &Vector, n: usize, scatter: f64, limit: f64) -> Result<bool> {
+    fn merge(&mut self, mean: &Vector, summary: Option<&Entry>, limit: f64) -> Result<bool> {
+        let (n, scatter) = summary.map_or((1, 0.), |entry| (entry.n, entry.scatter));
         let total = self.n + n;
         let fraction = n as f64 / total as f64;
-        let next = self.scatter + scatter + self.distance(mean) * (self.n as f64 * fraction);
+        // Subtract the means before applying their low parts. Rounding the
+        // absolute center first would make the radius depend on the origin.
+        let other = summary.and_then(|entry| entry.tail.as_ref());
+        let delta = |j: usize, value: f64, tail: f64| {
+            (mean[j] - value) + (other.map_or(0., |t| t[j]) - tail)
+        };
+        let distance: f64 = self
+            .mean
+            .iter()
+            .enumerate()
+            .map(|(j, &value)| delta(j, value, self.tail.as_ref().map_or(0., |t| t[j])).powi(2))
+            .sum();
+        let next = self.scatter + scatter + distance * (self.n as f64 * fraction);
         if !next.is_finite() {
             return Err("BIRCH scatter overflow; rescale X");
         }
         if next / total as f64 > limit {
             return Ok(false);
         }
-        for (v, &x) in self.mean.iter_mut().zip(mean) {
-            *v += (x - *v) * fraction;
+        let tail = self
+            .tail
+            .get_or_insert_with(|| vec![0.; mean.len()].into_boxed_slice());
+        for (j, (v, low)) in self.mean.iter_mut().zip(tail).enumerate() {
+            let step = delta(j, *v, *low).mul_add(fraction, *low);
+            let updated = *v + step;
+            *low = roundoff(*v, step, updated);
+            *v = updated;
         }
         self.n = total;
         self.scatter = next;
@@ -120,7 +142,7 @@ impl Tree {
         let mut parent = first.clone();
         parent.child = Some(id);
         for entry in rest {
-            parent.merge(&entry.mean, entry.n, entry.scatter, f64::INFINITY)?;
+            parent.merge(&entry.mean, Some(entry), f64::INFINITY)?;
         }
         Ok(parent)
     }
@@ -187,7 +209,7 @@ impl Tree {
                 id = child;
             } else {
                 let leaf = Arc::make_mut(&mut self.nodes[id]);
-                if !leaf.entries[best.0].merge(x, 1, 0., leaf.limits.radius_squared)? {
+                if !leaf.entries[best.0].merge(x, None, leaf.limits.radius_squared)? {
                     leaf.entries.push(Entry::row(x));
                 }
                 break;
@@ -217,8 +239,7 @@ impl Tree {
                 for &(parent, j) in path.iter().rev() {
                     Arc::make_mut(&mut self.nodes[parent]).entries[j].merge(
                         x,
-                        1,
-                        0.,
+                        None,
                         f64::INFINITY,
                     )?;
                 }

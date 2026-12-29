@@ -5,6 +5,31 @@ use sklearn_rust::{
 };
 
 #[test]
+fn optics_unlimited_radius_starts_a_group_at_the_unreached_root() -> Result<()> {
+    let x = array![[0.], [1.], [3.]];
+    let cfg = OPTICS {
+        method: OpticsMethod::Dbscan(None),
+        ..OPTICS::new(2)
+    };
+    let fit = cfg.fit(&x)?;
+    assert_eq!(fit.graph.predecessor(), &array![-1, 0, 1]);
+    assert_eq!(fit.graph.core_distances(), &array![1., 1., 2.]);
+    assert_eq!(fit.labels, array![0, 0, 0]);
+    assert_eq!(fit.graph.dbscan(1.)?, array![0, 0, -1]);
+    for eps in [2., f64::MAX, f64::INFINITY] {
+        assert_eq!(fit.graph.dbscan(eps)?, fit.labels);
+        let rule = OPTICS {
+            method: OpticsMethod::Dbscan(Some(eps)),
+            ..cfg
+        };
+        assert_eq!(rule.fit_predict(&x)?, fit.labels);
+    }
+    let finite = OPTICS { max_eps: 2., ..cfg }.graph(&x)?;
+    assert!(finite.dbscan(f64::INFINITY).is_err());
+    Ok(())
+}
+
+#[test]
 fn optics_separates_components_and_reuses_the_ordering() -> Result<()> {
     let x = array![[0.], [10.], [1.], [11.], [2.], [12.], [50.]];
     let cfg = OPTICS {
@@ -116,6 +141,38 @@ fn density_branches_weight_fringe_points_and_cut_at_strict_distances() -> Result
     );
     assert_eq!(fit.dbscan_clustering(2.1, 3)?, fit.labels);
     assert!(fit.dbscan_clustering(1., 2)?.iter().all(|&i| i == -1));
+    Ok(())
+}
+
+#[test]
+fn hdbscan_epsilon_compares_the_original_split_distance() -> Result<()> {
+    let x = array![[0.], [1.], [94.], [96.], [500.], [503.]];
+    let sparse = Features::from(&x).to_csr()?;
+    let distances = Matrix::from_shape_fn((6, 6), |(i, j)| (x[[i, 0]] - x[[j, 0]]).abs());
+    for (rows, metric) in [
+        (Features::from(&x), DistanceMetric::Euclidean),
+        ((&sparse).into(), DistanceMetric::Euclidean),
+        ((&distances).into(), DistanceMetric::Precomputed),
+    ] {
+        for eps in [93_f64.next_down(), 93., 93_f64.next_up()] {
+            let fit = HDBSCAN {
+                metric,
+                cluster_selection_method: ClusterSelection::Leaf,
+                cluster_selection_epsilon: eps,
+                ..HDBSCAN::new(2)
+            }
+            .fit(rows)?;
+            assert_eq!(fit.tree.distances(), &array![1., 2., 3., 93., 404.]);
+            let labels = fit.labels;
+            for i in [0, 2, 4] {
+                assert!(labels[i] >= 0);
+                assert_eq!(labels[i], labels[i + 1]);
+            }
+            assert_eq!(labels[0] == labels[2], eps > 93.);
+            assert_ne!(labels[2], labels[4]);
+            assert_ne!(labels[0], labels[4]);
+        }
+    }
     Ok(())
 }
 

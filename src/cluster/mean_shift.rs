@@ -175,7 +175,10 @@ impl MeanShift {
                 let mut steps = 0;
                 loop {
                     index.within(point.view(), h, edges)?;
-                    if edges.is_empty() {
+                    // Copies of the seed cannot move it. Even summing three
+                    // copies of 0.1 and dividing can otherwise lose a mode
+                    // when automatic bandwidth is zero.
+                    if edges.is_empty() || edges.iter().all(|&(_, d)| d == 0.) {
                         break;
                     }
                     // A fixed order yields exactly the same mean for identical

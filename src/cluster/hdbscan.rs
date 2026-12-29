@@ -195,8 +195,9 @@ impl HDBSCAN {
         let mut covered = vec![false; n];
         for (i, b) in branches.iter().enumerate() {
             let climb = i != 0 && (b.parent != 0 || self.allow_single_cluster);
-            let split = b.birth.recip();
-            ancestor[i] = if climb && split <= eps {
+            // Selection uses the recorded distance. Reciprocating a density
+            // level can move a split by one ulp across the strict cutoff.
+            ancestor[i] = if climb && b.distance < eps {
                 ancestor[b.parent]
             } else {
                 i
@@ -207,7 +208,7 @@ impl HDBSCAN {
             }
             if take[i] {
                 covered[i] = true;
-                selected[if split < eps { ancestor[i] } else { i }] = true;
+                selected[ancestor[i]] = true;
             }
         }
         // Labels follow breadth-first branch IDs. Propagate the selected
@@ -221,25 +222,22 @@ impl HDBSCAN {
                 next += 1;
             }
         }
-        let root_cut = if eps > 0. {
-            eps.recip()
-        } else {
-            branches[0].peak
-        };
         let mut labels = Array1::from_elem(exits.len(), -1);
         let mut probabilities = Vector::zeros(exits.len());
         for (i, exit) in exits.into_iter().enumerate() {
             if let Some((label, branch)) = owner[exit.branch] {
-                if branch == 0 && exit.level < root_cut {
+                let level = exit.distance.recip();
+                let outside = if eps > 0. {
+                    exit.distance > eps
+                } else {
+                    level < branches[0].peak
+                };
+                if branch == 0 && outside {
                     continue;
                 }
                 labels[i] = label;
                 let peak = branches[branch].peak;
-                probabilities[i] = if exit.level >= peak {
-                    1.
-                } else {
-                    exit.level / peak
-                };
+                probabilities[i] = if level >= peak { 1. } else { level / peak };
             }
         }
         (labels, probabilities)
@@ -251,7 +249,7 @@ struct Branch {
     parent: usize,
     children: Option<[usize; 2]>,
     size: usize,
-    birth: f64,
+    distance: f64,
     peak: f64,
     score: f64,
 }
@@ -259,7 +257,7 @@ struct Branch {
 #[derive(Clone, Copy, Default)]
 struct Exit {
     branch: usize,
-    level: f64,
+    distance: f64,
 }
 
 fn condense(tree: &Dendrogram, minimum: usize) -> (Vec<Branch>, Vec<Exit>) {
@@ -270,6 +268,7 @@ fn condense(tree: &Dendrogram, minimum: usize) -> (Vec<Branch>, Vec<Exit>) {
     }
     let mut branches = vec![Branch {
         size: n,
+        distance: f64::INFINITY,
         ..Default::default()
     }];
     let mut exits = vec![Exit::default(); n];
@@ -277,7 +276,9 @@ fn condense(tree: &Dendrogram, minimum: usize) -> (Vec<Branch>, Vec<Exit>) {
     let mut stack = vec![];
     while let Some((node, id)) = queue.pop_front() {
         let pair = tree.children().row(node - n);
-        let level = tree.distances()[node - n].recip();
+        let distance = tree.distances()[node - n];
+        let level = distance.recip();
+        let birth = branches[id].distance.recip();
         let split = pair.iter().all(|&child| sizes[child] >= minimum);
         if split {
             branches[id].children = Some([branches.len(), branches.len() + 1]);
@@ -292,14 +293,14 @@ fn condense(tree: &Dendrogram, minimum: usize) -> (Vec<Branch>, Vec<Exit>) {
             }
             let branch = &mut branches[id];
             branch.peak = branch.peak.max(level);
-            if level > branch.birth {
-                branch.score += (level - branch.birth) * size as f64;
+            if level > birth {
+                branch.score += (level - birth) * size as f64;
             }
             if split {
                 queue.push_back((child, branches.len()));
                 branches.push(Branch {
                     parent: id,
-                    birth: level,
+                    distance,
                     size,
                     ..Default::default()
                 });
@@ -307,7 +308,10 @@ fn condense(tree: &Dendrogram, minimum: usize) -> (Vec<Branch>, Vec<Exit>) {
                 stack.push(child);
                 while let Some(v) = stack.pop() {
                     if v < n {
-                        exits[v] = Exit { branch: id, level };
+                        exits[v] = Exit {
+                            branch: id,
+                            distance,
+                        };
                     } else {
                         stack.extend(tree.children().row(v - n).iter().copied());
                     }

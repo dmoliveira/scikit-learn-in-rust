@@ -228,6 +228,18 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- MeanShift keeps coincident seeds fixed, BIRCH retains the low part of
+  each updated mean for radius checks, and average linkage preserves equal
+  heights across strict cuts
+  ([#911](https://github.com/dmoliveira/scikit-learn-in-rust/issues/911),
+  [#912](https://github.com/dmoliveira/scikit-learn-in-rust/issues/912),
+  [#913](https://github.com/dmoliveira/scikit-learn-in-rust/issues/913)).
+- DBSCAN resolves ambiguous signed neighborhood masses exactly. OPTICS
+  starts clusters at unreached roots even at infinite radius, and HDBSCAN
+  compares epsilon with the original split distances
+  ([#914](https://github.com/dmoliveira/scikit-learn-in-rust/issues/914),
+  [#915](https://github.com/dmoliveira/scikit-learn-in-rust/issues/915),
+  [#916](https://github.com/dmoliveira/scikit-learn-in-rust/issues/916)).
 - `Ridge.partial_fit` leaves the previous statistics intact if solving
   the combined batches fails. Rust callers can use
   `RidgeStats::partial_fit_and_solve` for the same guarantee
