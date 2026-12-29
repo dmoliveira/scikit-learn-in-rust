@@ -130,10 +130,11 @@ fn design(x: &Matrix, center: &Vector, exact: bool) -> Result<DMatrix<f64>> {
     Ok(r)
 }
 
-// Use a range finder on the taller orientation. On wide input the
-// right vectors of A Q lift back through Q; no p-by-p product is needed.
+// Return the singular system and the Gaussian quadratic in noise-scaled
+// coordinates. A retained direction has fitted variance max(1, s²): when
+// its loading is clipped, it contributes its observed energy s², even at 0.
 fn spectrum(
-    a: DMatrix<f64>,
+    mut a: DMatrix<f64>,
     k: usize,
     power: Option<usize>,
     rng: &mut Mt19937,
@@ -144,11 +145,14 @@ fn spectrum(
     }
     let Some(power) = power else {
         let (s, vt) = decompose(a)?;
-        let residual = s.iter().skip(k).map(|v| v * v).sum();
-        return Ok((s, vt, residual));
+        let quadratic = s
+            .iter()
+            .enumerate()
+            .map(|(i, v)| if i < k && *v > 1. { 1. } else { v * v })
+            .sum();
+        return Ok((s, vt, quadratic));
     };
-    let total = a.norm_squared();
-    if !total.is_finite() {
+    if !a.norm_squared().is_finite() {
         return Err("factor variance overflow");
     }
     let l = k + 10;
@@ -167,11 +171,20 @@ fn spectrum(
             q = (&a * right).qr().q();
         }
         let right = a.tr_mul(&q).qr().q();
-        let (s, core) = decompose(a * &right)?;
+        let (s, core) = decompose(&a * &right)?;
         (s, core.rows(0, k) * right.transpose())
     };
-    let residual = (total - s.iter().take(k).map(|v| v * v).sum::<f64>()).max(0.);
-    Ok((s, vt, residual))
+    // A range finder can miss part of the energy along a retained axis.
+    // Measure it on the whole design. Form the residual in place to avoid
+    // subtracting two large, nearly equal squared norms.
+    let axes = vt.rows(0, k);
+    let projected = &a * axes.transpose();
+    a.gemm(-1., &projected, &axes, 1.);
+    let mut quadratic = a.norm_squared();
+    for i in 0..k {
+        quadratic += projected.column(i).norm_squared() / (s[i] * s[i]).max(1.);
+    }
+    Ok((s, vt, quadratic))
 }
 
 fn rotate(w: Matrix, rotation: FactorRotation) -> Result<Matrix> {
@@ -234,18 +247,15 @@ impl FactorAnalysis {
         let mut w = Matrix::zeros((k, p));
         let mut loglike = Vec::new();
         let mut converged = false;
-        for _ in 0..self.max_iter {
-            let scale = noise.mapv(|v| v.sqrt() + SMALL);
+        for iteration in 0..self.max_iter {
+            let scale = noise.mapv(f64::sqrt);
             let a = DMatrix::from_fn(base.nrows(), p, |i, j| base[(i, j)] / scale[j]);
-            let (s, vt, residual) = spectrum(a, k, power, &mut rng)?;
+            let (s, vt, quadratic) = spectrum(a, k, power, &mut rng)?;
             let mut cost =
-                p as f64 * TAU.ln() + residual + noise.iter().map(|v| v.ln()).sum::<f64>();
+                p as f64 * TAU.ln() + quadratic + noise.iter().map(|v| v.ln()).sum::<f64>();
             for i in 0..k {
                 let value = s[i] * s[i];
-                // A null direction has neither signal nor projected energy.
-                if value > 0. {
-                    cost += 1. + value.ln();
-                }
+                cost += value.max(1.).ln();
                 let amplitude = (value - 1.).max(0.).sqrt();
                 for j in 0..p {
                     w[[i, j]] = amplitude * vt[(i, j)] * scale[j];
@@ -259,7 +269,9 @@ impl FactorAnalysis {
                 .last()
                 .is_some_and(|previous| ll - previous < self.tol);
             loglike.push(ll);
-            if converged {
+            // The noise update belongs to the next set of loadings. Always
+            // return the parameters that produced the last history entry.
+            if converged || iteration + 1 == self.max_iter {
                 break;
             }
             for j in 0..p {
@@ -321,6 +333,7 @@ impl FactorModel {
     pub fn noise_variance(&self) -> &Vector {
         &self.noise
     }
+    /// Total training log likelihood at each evaluated set of parameters.
     pub fn loglike(&self) -> &[f64] {
         &self.loglike
     }
