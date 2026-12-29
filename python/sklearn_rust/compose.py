@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from ._base import (_csr_rows, _Estimator, _feature_block, _fit_transform, _fresh_estimator, _input_names,
-                    _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
+                    _label_array, _not_fitted, _Regressor, _responses, _stack_blocks, _stack_names, _tags_of,
                     _transform_names)
 from ._members import _ordered_map, _workers
 from ._row_types import _DenseOrCSR, _Rows
@@ -156,7 +156,9 @@ class ColumnTransformer(_ColumnInverse, _Estimator):
         verbose = self.verbose_feature_names_out
         if not isinstance(verbose, (bool, np.bool_, str)) and not callable(verbose):
             raise ValueError("verbose_feature_names_out must be a Boolean, format string or callable")
-        arr = _csr_rows(X) if hasattr(X, "tocsr") else np.asarray(X)
+        # The dtype of an unrelated (even dropped) feature must not round
+        # integer keys before a categorical branch sees its selected columns.
+        arr = _csr_rows(X) if hasattr(X, "tocsr") else _label_array(X)
         if arr.ndim != 2:
             raise ValueError("Expected a feature matrix")
         fitted = list(self._branches(arr))
@@ -217,7 +219,7 @@ class ColumnTransformer(_ColumnInverse, _Estimator):
 
     def transform(self, X: _Rows) -> _DenseOrCSR:
         branches = list(self._active_branches())
-        arr = _csr_rows(X) if hasattr(X, "tocsr") else np.asarray(X)
+        arr = _csr_rows(X) if hasattr(X, "tocsr") else _label_array(X)
         if arr.ndim != 2 or arr.shape[1] != self.n_features_in_:
             raise ValueError("Expected a matrix with matching feature count")
 

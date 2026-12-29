@@ -183,6 +183,26 @@ def test_string_stacking_does_not_turn_an_ambiguous_zero_into_a_baseline():
 
 
 @pytest.mark.parametrize("sparse", [False, True])
+@pytest.mark.parametrize("key", [2**53, 2**63, -(2**63) - 1])
+def test_dropped_float_column_does_not_round_categorical_keys(key, sparse):
+    rows = [[key, .25], [key + 1, .75]]
+    objects = np.array(rows, dtype=object)
+    for x in (rows, objects):
+        model = rust.ColumnTransformer([("hot", rust.OneHotEncoder(sparse_output=sparse), [0])],
+                                       sparse_threshold=1., n_jobs=2)
+        for z in (model.fit_transform(x), model.transform(rows), model.transform(objects)):
+            assert hasattr(z, "tocsr") == sparse
+            np.testing.assert_array_equal(z.toarray() if sparse else z, np.eye(2))
+            part = model.inverse_transform(z, partial=True)
+            assert part.values[:, 0].tolist() == [key, key + 1]
+            assert part.missing.tolist() == [[False, True], [False, True]]
+    identity = rust.ColumnTransformer([], remainder="passthrough")
+    z = identity.fit_transform(rows)
+    for values in (z, z.tolist(), identity.transform(objects)):
+        assert identity.inverse_transform(values).tolist() == rows
+
+
+@pytest.mark.parametrize("sparse", [False, True])
 @pytest.mark.parametrize("dtype, key", [(np.int64, -(2**53)), (np.uint64, 2**63)])
 def test_promotion_cannot_quietly_round_passthrough_keys(sparse, dtype, key):
     model = rust.ColumnTransformer(

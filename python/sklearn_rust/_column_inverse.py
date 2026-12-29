@@ -5,7 +5,7 @@ from typing import Any, Literal, NamedTuple, overload
 import numpy as np
 from numpy.typing import NDArray
 
-from ._base import _features, _not_fitted
+from ._base import _csr_rows, _features, _label_array, _not_fitted
 from .preprocessing import OneHotEncoder
 
 
@@ -100,7 +100,7 @@ class _ColumnInverse:
             if hasattr(self, "transformers_"):
                 raise ValueError("Refit ColumnTransformer to record fitted output slices")
             raise _not_fitted()
-        values = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X)
+        values = _csr_rows(X) if hasattr(X, "tocsr") else _label_array(X)
         width = self.lineage_[-1].output.stop if self.lineage_ else 0
         if values.ndim != 2 or not values.shape[0] or values.shape[1] != width:
             raise ValueError("Expected a nonempty matrix with the fitted output width")
