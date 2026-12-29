@@ -228,6 +228,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Linear `KernelPCA` preserves gaps between large timestamps by shifting
+  shared offsets before forming products. Refit affected models to update
+  the spectrum ([#942](https://github.com/dmoliveira/scikit-learn-in-rust/issues/942)).
 - `r_regression`, `f_regression` and `f_classif` preserve small differences
   on top of large timestamps in dense and CSR data
   ([#940](https://github.com/dmoliveira/scikit-learn-in-rust/issues/940)).

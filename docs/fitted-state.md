@@ -521,6 +521,13 @@ uses the saved ridge encoder to score new rows and the loadings to
 reconstruct them. `KernelPCA` only has an inverse if it learned one;
 that reconstruction is approximate.
 
+With a linear kernel, the fitted basis can include a shared feature
+offset. For example, shifting timestamps before multiplying them keeps
+one-second differences visible. The record saves that offset as one
+sparse row and applies it to each new query, including implicit zeros.
+Older records without an offset still use their original basis. Refit
+if large timestamps distorted the original spectrum.
+
 Python `SparsePCA` and `MiniBatchSparsePCA` expose typed constructors,
 fitted state and transforms; `fit` preserves subclasses. Their training
 inputs are dense, while transforms also accept sparse queries. The

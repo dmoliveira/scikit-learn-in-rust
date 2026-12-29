@@ -1,6 +1,8 @@
 //! Save the eigensystem once. Both the forward coefficients and the
 //! inverse training coordinates follow from the same ordered axes.
-use super::{Basis, Kernel, KernelFit, KernelProjection, Matrix, Vector, coefficients};
+use super::{
+    Basis, CsrMatrix, Kernel, KernelFit, KernelProjection, Matrix, Vector, coefficients, linear,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error};
 
 pub(super) fn inverse<S: Serializer>(model: &Option<KernelFit>, s: S) -> Result<S::Ok, S::Error> {
@@ -23,6 +25,8 @@ impl<'de> Deserialize<'de> for KernelProjection {
             basis: Basis,
             offset: Vector,
             inverse: Option<Dual>,
+            #[serde(default)]
+            origin: Option<CsrMatrix>,
         }
         let State {
             eigenvalues,
@@ -31,6 +35,7 @@ impl<'de> Deserialize<'de> for KernelProjection {
             basis,
             offset,
             inverse,
+            origin,
         } = State::deserialize(d)?;
         let (n, p) = basis.checked_shape(kernel).map_err(D::Error::custom)?;
         let k = eigenvalues.len();
@@ -38,6 +43,9 @@ impl<'de> Deserialize<'de> for KernelProjection {
         if k > n
             || eigenvectors.dim() != (n, k)
             || offset.len() != k
+            || origin
+                .as_ref()
+                .is_some_and(|a| kernel != Kernel::Linear || a.shape() != (1, p))
             || !eigenvalues.iter().rev().is_sorted()
             || eigenvalues.iter().any(|&v| !v.is_finite() || v < 0.)
             || eigenvectors.iter().chain(&offset).any(|v| !v.is_finite())
@@ -61,6 +69,8 @@ impl<'de> Deserialize<'de> for KernelProjection {
         if coef.iter().any(|v| !v.is_finite()) {
             return Err(D::Error::custom("kernel projection coefficient overflow"));
         }
+        let raw_offset =
+            linear::raw_offset(&origin, &basis, &coef, &offset).map_err(D::Error::custom)?;
         Ok(Self {
             eigenvalues,
             eigenvectors,
@@ -69,6 +79,8 @@ impl<'de> Deserialize<'de> for KernelProjection {
             coef,
             offset,
             inverse,
+            origin,
+            raw_offset,
         })
     }
 }

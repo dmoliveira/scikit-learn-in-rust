@@ -39,6 +39,21 @@ def test_kernel_pca_centering_and_reconstruction(kernel):
         model.inverse_transform(z)
 
 
+@pytest.mark.parametrize("layout", [np.asarray, sparse.csr_matrix])
+def test_linear_kernel_pca_centers_before_multiplying_timestamps(layout, restore):
+    t = 1_700_000_000.
+    x = np.array([[t], [t + 1], [t + 2]])
+    model = rust.KernelPCA(1)
+    z = model.fit_transform(layout(x))
+    saved = restore(model)
+    assert_allclose(saved.eigenvalues_, [2.], rtol=0, atol=1e-10)
+    assert_allclose(np.abs(z[2] - z[0]), 2., rtol=0, atol=1e-10)
+    for query in [np.asarray, sparse.csr_matrix]:
+        assert_allclose(saved.transform(query(x)), z, rtol=0, atol=1e-10)
+        score = saved.transform(query([[t - 1], [t + 4], [0.]]))
+        assert_allclose(score[:, 0] * np.sign(z[2, 0]), [-2., 3., -t - 1], rtol=1e-12, atol=1e-10)
+
+
 def test_kernel_pca_null_directions_and_non_psd_input():
     x = np.arange(10).reshape(-1, 1)
     assert rust.KernelPCA().fit_transform(x).shape == (10, 1)
