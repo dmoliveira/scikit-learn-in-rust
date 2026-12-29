@@ -286,6 +286,11 @@ impl RidgeStats {
     }
 
     pub fn merge(&mut self, other: &Self) -> Result<()> {
+        *self = self.merged(other)?;
+        Ok(())
+    }
+
+    fn merged(&self, other: &Self) -> Result<Self> {
         if self.mx.len() != other.mx.len() {
             return Err("cannot merge different feature counts");
         }
@@ -310,19 +315,41 @@ impl RidgeStats {
         if !crate::finite_matrix(gram.view()) || rhs.iter().any(|v| !v.is_finite()) {
             return Err("ridge statistics overflow; rescale inputs");
         }
-        self.gram = gram;
-        self.rhs = rhs;
-        Zip::from(&mut self.mx)
-            .and(&mut self.tail.x)
+        let mut mx = self.mx.clone();
+        let mut my = self.my;
+        let mut tail = self.tail.clone();
+        Zip::from(&mut mx)
+            .and(&mut tail.x)
             .and(&dx)
             .for_each(|mean, tail, &delta| add_to_mean(mean, tail, fraction * delta));
-        add_to_mean(&mut self.my, &mut self.tail.y, fraction * dy);
-        self.count = n;
-        Ok(())
+        add_to_mean(&mut my, &mut tail.y, fraction * dy);
+        Ok(Self {
+            count: n,
+            mx,
+            my,
+            gram,
+            rhs,
+            tail,
+        })
     }
 
     pub fn partial_fit(&mut self, x: &Matrix, y: &Vector) -> Result<()> {
         self.merge(&Self::from_batch(x, y)?)
+    }
+
+    /// Append observations and return their combined model. The statistics
+    /// advance only if both the update and the requested solve succeed.
+    /// Use [`Self::partial_fit`] for updates that do not require a solve.
+    pub fn partial_fit_and_solve(
+        &mut self,
+        x: &Matrix,
+        y: &Vector,
+        alpha: f64,
+    ) -> Result<LinearModel> {
+        let next = self.merged(&Self::from_batch(x, y)?)?;
+        let model = next.solve(alpha)?;
+        *self = next;
+        Ok(model)
     }
 
     /// Solve again with a different regularizer without revisiting the samples.

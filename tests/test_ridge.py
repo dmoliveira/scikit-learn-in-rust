@@ -16,6 +16,43 @@ from sklearn.utils import get_tags
 import sklearn_rust as rust
 
 
+def test_failed_partial_fit_is_absent_from_the_next_ridge_model(restore):
+    b = 2.**27
+    model = rust.Ridge().partial_fit([[0., 0.]], [0.])
+    clean = rust.Ridge().partial_fit([[0., 0.]], [0.])
+    with pytest.raises(ValueError, match="ill-conditioned"):
+        model.partial_fit([[b, 2*b], [-b, -2*b]] * 2, [b, -b] * 2)
+    assert_array_equal(model.predict([[1., 0.]]), [0.])
+    resumed = restore(model)
+    for fit in (resumed, clean):
+        fit.partial_fit([[0., b], [0., -b]], [0., 0.])
+        assert_array_equal(fit.predict([[1., 0.]]), [0.])
+        fit.partial_fit([[1., 0.], [-1., 0.]], [3., -3.])
+        assert_allclose(fit.coef_, [2., 0.], rtol=1e-13)
+    assert_array_equal(resumed.coef_, clean.coef_)
+
+
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_array])
+def test_weighted_slopes_and_deleted_errors_keep_informative_rows(rows):
+    fit = rust.LinearRegression().fit(rows([[3.]] * 3), [0., 0., 1.])
+    assert_array_equal(fit.coef_, [0.])
+    assert_allclose(fit.predict([[3.]]), [1/3])
+    base = 2.**52
+    x = rows([[base], [base + 1.]])
+    for estimator, slope in [(rust.LinearRegression(), 1.), (rust.Ridge(alpha=.75), .5)]:
+        estimator.fit(x, [0., 1.], sample_weight=[1., 3.])
+        assert_allclose(estimator.coef_, [slope], rtol=1e-12)
+    huge = 2.**600
+    fit = rust.Ridge(alpha=huge, fit_intercept=False).fit(
+        rows([[0.], [huge]]), [0., huge], sample_weight=[huge, 1/huge])
+    assert_allclose(fit.coef_, [.5], rtol=1e-12)
+    b = 2.**27
+    selected = rust.RidgeCV(alphas=[.5, 2., 8.], store_cv_results=True).fit(
+        rows([[0.], [1.], [b]]), [0., 1., b/2])
+    assert selected.alpha_ == .5
+    assert_allclose(selected.cv_results_[2, 0], .0625, atol=6e-8, rtol=0)
+
+
 @pytest.mark.parametrize("shape", [(19, 27), (1031, 33)])
 def test_dense_full_centering_keeps_unit_weight_results_with_large_offsets(shape):
     rng = np.random.default_rng(137)

@@ -105,6 +105,18 @@ impl NormalEquations {
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
         py.detach(|| self.0.partial_fit(&x, &y)).map_err(invalid)
     }
+    fn update_and_solve(
+        &mut self,
+        py: Python<'_>,
+        x: X<'_>,
+        y: Y<'_>,
+        alpha: f64,
+    ) -> PyResult<Linear> {
+        let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
+        py.detach(|| self.0.partial_fit_and_solve(&x, &y, alpha))
+            .map(Linear)
+            .map_err(invalid)
+    }
     fn solve(&self, py: Python<'_>, alpha: f64) -> PyResult<Linear> {
         py.detach(|| self.0.solve(alpha))
             .map(Linear)

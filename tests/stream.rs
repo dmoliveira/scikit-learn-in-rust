@@ -41,6 +41,26 @@ fn duplicate_slopes_share_the_penalty_even_when_the_diagonal_shift_rounds_away()
 }
 
 #[test]
+fn statistics_and_predictions_advance_together_after_a_rejected_ridge_batch() -> Result<()> {
+    let mut stats = RidgeStats::from_batch(&array![[0., 0.]], &array![0.])?;
+    let b = 2f64.powi(27);
+    let x = array![[b, 2. * b], [-b, -2. * b], [b, 2. * b], [-b, -2. * b]];
+    let y = array![b, -b, b, -b];
+    assert!(stats.partial_fit_and_solve(&x, &y, 1.).is_err());
+    assert_eq!(stats.count(), 1);
+    assert_eq!(stats.solve(1.)?.coef, array![0., 0.]);
+    // Batch fitting still has access to the original design for an SVD.
+    let batch = Ridge::new(1.).fit(&x, &y)?;
+    assert!((batch.coef[0] - 0.2).abs() < 1e-12);
+    assert!((batch.coef[1] - 0.4).abs() < 1e-12);
+    let fit = stats.partial_fit_and_solve(&array![[0., 1.], [0., -1.]], &array![1., -1.], 2.)?;
+    assert_eq!(stats.count(), 3);
+    assert_eq!(fit.coef, array![0., 0.5]);
+    assert_eq!(stats.solve(2.)?.coef, fit.coef);
+    Ok(())
+}
+
+#[test]
 fn ridge_centers_before_rounding_the_absolute_mean() -> Result<()> {
     let b = 2f64.powi(52);
     for (x0, y0) in [(0., b), (b, 0.), (b, b), (-b, b)] {

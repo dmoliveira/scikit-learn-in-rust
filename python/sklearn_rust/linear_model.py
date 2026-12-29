@@ -245,8 +245,8 @@ class Ridge(_Linear):
             return self._start(x, target)
         if self._stats is None:
             raise ValueError("Start a new estimator with partial_fit to retain streaming statistics")
-        self._stats.update(x, target)
-        return self._linear(self._stats.solve(self.alpha), x)
+        model = self._stats.update_and_solve(x, target, self.alpha)
+        return self._linear(model, x)
 
 
 def _cv_features(design, cv, weights, *, targets=None):

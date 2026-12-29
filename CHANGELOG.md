@@ -224,6 +224,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `Ridge.partial_fit` leaves the previous statistics intact if solving
+  the combined batches fails. Rust callers can use
+  `RidgeStats::partial_fit_and_solve` for the same guarantee
+  ([#904](https://github.com/dmoliveira/scikit-learn-in-rust/issues/904)).
 - Batch and streaming `Ridge` split a slope evenly across identical
   centered features even if the penalty rounds away on the diagonal.
   `RidgeStats` reports an error for unresolved pivots in the reduced system
