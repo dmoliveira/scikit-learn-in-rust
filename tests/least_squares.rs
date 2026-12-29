@@ -34,8 +34,9 @@ fn overflowing_products_cancel_before_rounding_the_prediction() -> Result<()> {
     }
     x[[1, 1]] = f64::NAN;
     assert_eq!(model.predict_one(x.row(1)), Err("X must be finite"));
-    assert_eq!(model.predict(&x), Err("X must be finite"));
-    assert_eq!(multi.predict(&x), Err("X must be finite"));
+    let invalid = model.predict(&x).unwrap_err();
+    assert!(invalid.contains("NaN"));
+    assert_eq!(multi.predict(&x), Err(invalid));
     // The intercept itself can bring an overflowing product back into range.
     let single = LinearModel {
         coef: array![2.],
