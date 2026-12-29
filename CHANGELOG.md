@@ -9,6 +9,8 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Rust `TargetEncoder` adds weighted fitting and assigned-fold cross-fitting
+  for continuous targets with fixed smoothing (#832).
 - Rust crossed paired-regression plans can report the fixed-forecast change
   after leaving out each observed intersection or axis group (#824).
 - Rust `ranked_decision_costs` reports realized shortlist costs and per-row

@@ -1264,6 +1264,17 @@ observations together, supply fold IDs with `fit_transform_with_folds`.
 The implementation combines moments on either side of each held-out fold.
 [Leakage and leave-one-out checks →](tests/target_encoding.rs)
 
+For continuous targets with fixed smoothing, the Rust methods `fit_weighted`
+and `fit_transform_with_folds_weighted` also accept finite nonnegative sample
+weights. Smoothing is in weight-mass units: multiply it by the same factor as
+the weights to preserve predictions. Every fold complement must have positive
+mass; unseen or zero-mass categories use its weighted mean. The weighted
+methods use exact integer accumulators before rounding, which can cost more
+time and memory than the unweighted path. Classification and adaptive
+smoothing are not supported by these methods.
+[Weighted and fold-complement checks →](tests/weighted_target_encoding.rs)
+· [Exact-fraction reference →](benchmarks/check_weighted_target.py)
+
 ```rust
 use sklearn_rust::{array, preprocessing::{DropCategory, OneHotEncoder}};
 

@@ -7,6 +7,8 @@ use crate::{
 };
 use std::cmp::Ordering;
 
+mod weighted;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TargetType {
     #[default]
@@ -277,12 +279,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         Ok(ids)
     }
 
-    fn learn(
-        &self,
-        x: &Array2<T>,
-        y: &Vector,
-        split: Split<'_>,
-    ) -> Result<(TargetMap<T>, Option<Matrix>)> {
+    fn validate<'a>(&self, x: &Array2<T>, y: &'a Vector) -> Result<Targets<'a>> {
         let (n, p) = x.dim();
         if x.is_empty() || n != y.len() || self.smooth.is_some_and(|s| !s.is_finite() || s < 0.) {
             return Err("expected one target per row and nonnegative finite smoothing");
@@ -298,7 +295,17 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         {
             return Err("expected a sorted, distinct vocabulary per feature");
         }
-        let t = Targets::new(y, self.target_type)?;
+        Targets::new(y, self.target_type)
+    }
+
+    fn learn(
+        &self,
+        x: &Array2<T>,
+        y: &Vector,
+        split: Split<'_>,
+    ) -> Result<(TargetMap<T>, Option<Matrix>)> {
+        let (n, p) = x.dim();
+        let t = self.validate(x, y)?;
         let width = if t.kind == TargetType::Multiclass {
             t.classes.len()
         } else {
