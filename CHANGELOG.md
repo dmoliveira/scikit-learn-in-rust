@@ -245,6 +245,12 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Weighted F-beta scores retain the proportions of very small class
   counts, including for fractional beta
   ([#866](https://github.com/dmoliveira/scikit-learn-in-rust/issues/866)).
+- Sparse `Lasso` and `ElasticNet` keep the contribution of small positive
+  weights when a feature's zero entries are omitted
+  ([#901](https://github.com/dmoliveira/scikit-learn-in-rust/issues/901)).
+- PA-I regression and classification keep the same averaging start when
+  zero-norm rows arrive in separate `partial_fit` calls or before a restart
+  ([#895](https://github.com/dmoliveira/scikit-learn-in-rust/issues/895)).
 - Tweedie D² retains the baseline after a large common translation.
   Deviance keeps small errors at power 1.5 and avoids an overflowing
   intermediate square at power 3

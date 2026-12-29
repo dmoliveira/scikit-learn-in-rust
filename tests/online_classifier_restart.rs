@@ -265,6 +265,46 @@ fn independent_early_stops_preserve_clock_offsets_through_online_updates() -> Te
 }
 
 #[test]
+fn pending_pa_rows_must_agree_for_every_one_vs_rest_clock() -> Test {
+    let cfg = SGDClassifier {
+        options: SgdOptions {
+            learning_rate: SgdRate::Pa1(1.),
+            average: Some(5),
+            max_iter: 2,
+            tol: None,
+            penalty: SgdPenalty::None,
+            fit_intercept: false,
+            shuffle: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let x = array![[0.], [1.], [0.], [-1.]];
+    let y = array![1, 2, 3, 1];
+    let mut fit = restart(&cfg.fit(&x, &y)?)?;
+    let full = to_value(&fit)?;
+    assert_eq!(full["states"][0]["saved"]["Pa1Pending"], 4);
+    reject(&full, &[("/states/1/saved/Pa1Pending", json!(2))]);
+    fit.partial_fit_one(&[0.], 2)?;
+    reject(
+        &to_value(restart(&fit)?)?,
+        &[("/states/1/saved/Pa1Pending", json!(3))],
+    );
+    fit.partial_fit_one(&[1.], 2)?;
+    assert_eq!(to_value(restart(&fit)?)?["states"][0]["averaged"], 1);
+    let mut online = restart(&cfg.partial_fit(&x, &y, &[1, 2, 3], None)?)?;
+    reject(
+        &to_value(&online)?,
+        &[("/states/2/saved/Pa1Pending", json!(1))],
+    );
+    online.partial_fit(&x, &y, None)?;
+    online.partial_fit_one(&[1.], 3)?;
+    let saved = to_value(restart(&online)?)?;
+    assert_eq!(saved["states"][0]["averaged"], 1);
+    Ok(())
+}
+
+#[test]
 fn pa1_skips_and_balanced_full_fit_have_distinct_restart_rules() -> Test {
     let mut cfg = SGDClassifier {
         class_weight: SgdClassWeight::Balanced,

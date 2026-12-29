@@ -13,6 +13,41 @@ use sklearn_rust::{
 };
 
 #[test]
+fn delayed_pa_average_remembers_skips_on_both_sides_of_a_checkpoint()
+-> Result<(), Box<dyn std::error::Error>> {
+    let cfg = SGDRegressor {
+        loss: SgdLoss::EpsilonInsensitive(0.),
+        options: SgdOptions {
+            learning_rate: SgdRate::Pa1(1.),
+            penalty: SgdPenalty::None,
+            shuffle: false,
+            fit_intercept: false,
+            average: Some(3),
+            ..Default::default()
+        },
+    };
+    let first = cfg.partial_fit_one(&[0.], 1.)?;
+    let mut next: SgdRegressorFit = from_slice(&to_vec(&first)?)?;
+    next.partial_fit_one(&[1.], 1.)?;
+    next.partial_fit_one(&[0.], -1.)?;
+    let record = to_value(&next)?;
+    assert_eq!(record["state"]["saved"]["Pa1Pending"], 1);
+    for invalid in [3, 4] {
+        let mut bad = record.clone();
+        bad["state"]["saved"]["Pa1Pending"] = json!(invalid);
+        assert!(from_value::<SgdRegressorFit>(bad).is_err());
+    }
+    let mut resumed: SgdRegressorFit = from_value(record)?;
+    resumed.partial_fit(&array![[2.], [1.]], &array![-1., 0.], None)?;
+    assert_eq!(resumed.samples_seen(), 5);
+    assert_eq!(resumed.predict_one(&[1.])?, 0.);
+    let visible = to_value(&resumed)?;
+    assert_eq!(visible["state"]["averaged"], 1);
+    assert!(visible["state"].get("saved").is_none());
+    Ok(())
+}
+
+#[test]
 fn continue_sgd_from_the_last_iterate_while_predicting_with_the_average()
 -> Result<(), Box<dyn std::error::Error>> {
     let rows = array![[1., 2.], [0., -0.5], [0.5, 0.]];

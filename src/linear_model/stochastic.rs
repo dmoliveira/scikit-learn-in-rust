@@ -77,7 +77,9 @@ pub struct SgdOptions {
     /// the start on continuation reweights the existing average; earlier
     /// observations are not replayed. Turning averaging off continues
     /// from the visible coefficients. Only a model initialized with
-    /// averaging can resume it after a pause.
+    /// averaging can resume it after a pause. With [`SgdRate::Pa1`], count
+    /// only nonzero-norm rows toward the start, including across calls.
+    /// The public sample count still includes skipped observations.
     pub average: Option<usize>,
     pub max_iter: usize,
     /// Set to `None` for a fixed number of epochs.

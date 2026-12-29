@@ -12,6 +12,16 @@ from sklearn.preprocessing import StandardScaler
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("estimator, slope", [(rust.Lasso, -.75), (rust.ElasticNet, -7/9)])
+def test_implicit_zero_with_small_weight_contributes_to_the_coordinate_norm(estimator, slope):
+    b = 2.**27
+    x = sparse.csr_array([[b], [0.]])
+    fit = estimator(alpha=.25, tol=1e-10).fit(x, [0., b], sample_weight=[1., b**-2])
+    assert_allclose(fit.coef_, [slope], rtol=1e-12)
+    assert_allclose(fit.predict(x) / b, [0., -slope], atol=1e-12)
+    assert fit.n_iter_ <= 3 and abs(fit.dual_gap_) < 1e-12
+
+
 @pytest.fixture
 def regression():
     rng = np.random.default_rng(331)

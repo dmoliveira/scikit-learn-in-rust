@@ -98,6 +98,47 @@ pub(super) struct Center {
     pub implicit: Vec<bool>,
 }
 
+// If a column contains almost all of the weight, subtracting its mass
+// from n can erase an entire group of observations. Sum the gaps between
+// stored row IDs without subtraction. Share a sum tree across suspect
+// columns so even a single heavy row shared by many features stays sparse.
+struct WeightSums(Vec<f64>);
+
+impl WeightSums {
+    fn new(weights: &Vector) -> Self {
+        let n = weights.len();
+        let mut sums = vec![0.; n];
+        sums.extend(weights.iter().copied());
+        for i in (1..n).rev() {
+            sums[i] = sums[2 * i] + sums[2 * i + 1];
+        }
+        Self(sums)
+    }
+
+    fn omitted(&self, ids: &[usize]) -> f64 {
+        let n = self.0.len() / 2;
+        let mut start = 0;
+        let mut sum = 0.;
+        for end in ids.iter().copied().chain([n]) {
+            let (mut l, mut r) = (n + start, n + end);
+            while l < r {
+                if l % 2 == 1 {
+                    sum += self.0[l];
+                    l += 1;
+                }
+                if r % 2 == 1 {
+                    r -= 1;
+                    sum += self.0[r];
+                }
+                l /= 2;
+                r /= 2;
+            }
+            start = end + 1;
+        }
+        sum
+    }
+}
+
 pub(super) fn sparse(
     a: &CsrMatrix,
     order: Option<&[usize]>,
@@ -113,6 +154,7 @@ pub(super) fn sparse(
     let mut columns = order.map_or_else(|| a.transpose(), |rows| a.transpose_rows(rows));
     let mut mean = Vector::zeros(p);
     let mut implicit = vec![false; p];
+    let mut sums = None;
     for j in 0..p {
         let (ids, values) = columns.row_mut(j);
         let mut offset = 0.;
@@ -154,7 +196,13 @@ pub(super) fn sparse(
             *v *= root;
         }
         if implicit[j] {
-            norms[j] += (n as f64 - mass).max(0.) * offset.powi(2);
+            let mut missing = n as f64 - mass;
+            if let Some(w) = &weights
+                && missing < f64::EPSILON.sqrt() * n as f64
+            {
+                missing = sums.get_or_insert_with(|| WeightSums::new(w)).omitted(ids);
+            }
+            norms[j] += (missing.sqrt() * offset).powi(2);
         }
     }
     let center = implicit.contains(&true).then(|| {
@@ -168,4 +216,25 @@ pub(super) fn sparse(
         Center { root, implicit }
     });
     (columns, mean, center)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_weight_includes_prefix_interior_and_suffix_gaps() {
+        for n in 1..=10 {
+            let w = Vector::from_shape_fn(n, |i| 2f64.powi((i % 4) as i32 - 65));
+            let sums = WeightSums::new(&w);
+            for mask in 0..1usize << n {
+                let ids: Vec<_> = (0..n).filter(|i| mask & (1 << i) != 0).collect();
+                let expected = (0..n)
+                    .filter(|i| !ids.contains(i))
+                    .map(|i| w[i])
+                    .sum::<f64>();
+                assert_eq!(sums.omitted(&ids), expected);
+            }
+        }
+    }
 }

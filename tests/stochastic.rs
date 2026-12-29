@@ -538,6 +538,63 @@ fn late_classes_and_independent_one_vs_rest_probabilities() -> Result<()> {
 }
 
 #[test]
+fn pa1_average_start_is_independent_of_zero_row_batch_boundaries() -> Result<()> {
+    let x = array![[0.], [1.], [2.]];
+    let y = array![0., 1., -1.];
+    for learning_rate in [SgdRate::Pa1(1.), SgdRate::Pa2(1.)] {
+        for average in [None, Some(1), Some(2), Some(3)] {
+            let cfg = SGDRegressor {
+                loss: SgdLoss::EpsilonInsensitive(0.),
+                options: SgdOptions {
+                    learning_rate,
+                    average,
+                    penalty: SgdPenalty::None,
+                    fit_intercept: false,
+                    shuffle: false,
+                    ..Default::default()
+                },
+            };
+            let whole = cfg.partial_fit(&x, &y, None)?;
+            let expected = whole.predict_one(&[1.])?;
+            if matches!(learning_rate, SgdRate::Pa1(_)) {
+                // The two eligible slopes are 1 and -1/2.
+                assert_eq!(expected, if average == Some(1) { 0.25 } else { -0.5 });
+            }
+            for cuts in 0..4 {
+                for sparse in [false, true] {
+                    let mut fit: Option<SgdRegressorFit> = None;
+                    let mut start = 0;
+                    for stop in 1..=3 {
+                        if stop < 3 && cuts & (1 << (stop - 1)) == 0 {
+                            continue;
+                        }
+                        let rows: Vec<_> = (start..stop).collect();
+                        let batch = x.select(Axis(0), &rows);
+                        let target = y.select(Axis(0), &rows);
+                        let csr = Features::from(&batch).to_csr()?;
+                        let data = if sparse {
+                            Features::from(&csr)
+                        } else {
+                            Features::from(&batch)
+                        };
+                        if let Some(model) = &mut fit {
+                            model.partial_fit(data, &target, None)?;
+                        } else {
+                            fit = Some(cfg.partial_fit(data, &target, None)?);
+                        }
+                        start = stop;
+                    }
+                    let fit = fit.unwrap();
+                    assert_eq!(fit.samples_seen(), 3);
+                    assert!((fit.predict_one(&[1.])? - expected).abs() < 1e-14);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn passive_aggressive_and_one_class_have_distinct_offsets() -> Result<()> {
     let x = array![[3., 4.], [3., 4.]];
     let options = SgdOptions {
