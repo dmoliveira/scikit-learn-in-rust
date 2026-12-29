@@ -748,7 +748,7 @@ impl SgdOutlierFit {
         1. - self.state.model().intercept
     }
     pub fn score_samples<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
-        self.state.model().raw_scores(x)
+        self.state.model().scores(x.into(), 0.)
     }
     pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
         Ok(self.score_samples(x)? - self.offset())

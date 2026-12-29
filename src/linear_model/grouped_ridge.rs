@@ -1,7 +1,7 @@
 use super::{LinearModel, Ridge};
-use crate::binary_units::{common_unit, integer};
+use crate::binary_units::{common_unit, integer, rounded_ratio};
 use crate::{Axis, Matrix, Result, Vector, supervised};
-use num_bigint::{BigInt, Sign};
+use num_bigint::BigInt;
 use std::collections::BTreeMap;
 
 /// Generalized least squares with known, independent group intercept errors.
@@ -149,7 +149,8 @@ impl GroupedRidge {
         let shared = integer(self.shared_variance, scale);
         let mut offsets = Vec::with_capacity(totals.len());
         for (key, (count, sum)) in totals {
-            let offset = shrink(sum * &shared, &residual + &shared * count, unit)?;
+            let offset = rounded_ratio(sum * &shared, &residual + &shared * count, unit)
+                .ok_or("group offset overflow")?;
             offsets.push(GroupOffset { key, count, offset });
         }
         Ok(ConditionalGroupedRidge {
@@ -157,36 +158,6 @@ impl GroupedRidge {
             offsets,
         })
     }
-}
-
-// Round numerator * 2^unit / denominator once, including for subnormals.
-// The difference in bit lengths gives the binary exponent to within one.
-fn shrink(numerator: BigInt, denominator: BigInt, unit: i32) -> Result<f64> {
-    if numerator.sign() == Sign::NoSign {
-        return Ok(0.);
-    }
-    let bits = numerator.bits() as i32 - denominator.bits() as i32;
-    let mut shift = (bits - 53).max(-1074 - unit);
-    let n = numerator.magnitude() << (-shift).max(0) as usize;
-    let mut d = denominator.magnitude() << shift.max(0) as usize;
-    if n >= &d << 53 {
-        d <<= 1;
-        shift += 1;
-    }
-    let mut q = u64::try_from(&n / &d).unwrap();
-    let twice = (n - &d * q) << 1;
-    if twice > d || (twice == d && q & 1 != 0) {
-        q += 1;
-    }
-    let value = libm::scalbn(q as f64, unit + shift);
-    if !value.is_finite() {
-        return Err("group offset overflow");
-    }
-    Ok(if numerator.sign() == Sign::Minus {
-        -value
-    } else {
-        value
-    })
 }
 
 /// Shrunk intercept adjustment and number of training readings for one group.

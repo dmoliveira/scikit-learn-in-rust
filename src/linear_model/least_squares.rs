@@ -129,7 +129,7 @@ impl MultiLinearModel {
 }
 
 pub(super) fn predict(x: Features<'_>, coef: &Matrix, intercept: &Vector) -> Result<Matrix> {
-    if x.shape().1 != coef.ncols() || intercept.len() != coef.nrows() {
+    if x.shape().1 != coef.ncols() || intercept.is_empty() || intercept.len() != coef.nrows() {
         return Err("feature or response count mismatch");
     }
     x.validate(|_| true)?;
@@ -141,7 +141,13 @@ pub(super) fn predict(x: Features<'_>, coef: &Matrix, intercept: &Vector) -> Res
         Features::Sparse(a) => a.dot_transposed(coef),
     };
     z += intercept;
-    crate::check(&z, coef.nrows())?;
+    if !crate::finite_matrix(z.view()) {
+        for ((i, j), value) in z.indexed_iter_mut() {
+            if !value.is_finite() {
+                *value = super::retry_prediction(x, i, coef.row(j), intercept[j])?;
+            }
+        }
+    }
     Ok(z)
 }
 

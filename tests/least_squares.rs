@@ -1,8 +1,61 @@
 use sklearn_rust::{
     Axis, Matrix, Result, Vector, array,
     csr::{CsrMatrix, Features},
-    linear_model::{LinearRegression, Ridge},
+    linear_model::{LinearModel, LinearRegression, MultiLinearModel, Ridge},
 };
+
+#[test]
+fn overflowing_products_cancel_before_rounding_the_prediction() -> Result<()> {
+    let model = LinearModel {
+        coef: array![2., -2., 1.],
+        intercept: 1.,
+    };
+    let multi = MultiLinearModel {
+        coef: array![[2., -2., 1.], [0., 0., -1.]],
+        intercept: array![1., 0.],
+    };
+    let mut x = array![[10., 10., 3.], [1e308, 1e308, 3.], [2., 0., 0.]];
+    let csr = Features::from(&x).to_csr()?;
+    let strided = x.t().as_standard_layout().to_owned().reversed_axes();
+    for i in 0..2 {
+        assert_eq!(model.predict_one(strided.row(i))?, 4.);
+    }
+    for data in [Features::from(&x), (&csr).into(), (&strided).into()] {
+        assert_eq!(model.predict(data)?, array![4., 4., 5.]);
+        assert_eq!(multi.predict(data)?, array![[4., -3.], [4., -3.], [5., 0.]]);
+    }
+    x[[1, 1]] = 0.;
+    let csr = Features::from(&x).to_csr()?;
+    let overflow = "prediction overflow; rescale features";
+    assert_eq!(model.predict_one(x.row(1)), Err(overflow));
+    for data in [Features::from(&x), (&csr).into()] {
+        assert_eq!(model.predict(data), Err(overflow));
+        assert_eq!(multi.predict(data), Err(overflow));
+    }
+    x[[1, 1]] = f64::NAN;
+    assert_eq!(model.predict_one(x.row(1)), Err("X must be finite"));
+    assert_eq!(model.predict(&x), Err("X must be finite"));
+    assert_eq!(multi.predict(&x), Err("X must be finite"));
+    // The intercept itself can bring an overflowing product back into range.
+    let single = LinearModel {
+        coef: array![2.],
+        intercept: -f64::MAX,
+    };
+    assert_eq!(single.predict_one(&[f64::MAX])?, f64::MAX);
+    // Keep the final rounding, including ties in the subnormal range.
+    for (v, bits) in [(1, 0), (3, 2), (5, 2)] {
+        let tiny = LinearModel {
+            coef: array![2., -2., 0.5],
+            intercept: 0.,
+        };
+        assert_eq!(
+            tiny.predict_one(&[1e308, 1e308, f64::from_bits(v)])?
+                .to_bits(),
+            bits
+        );
+    }
+    Ok(())
+}
 
 #[test]
 fn dependent_columns_keep_the_minimum_norm_stationary_solution() -> Result<()> {
