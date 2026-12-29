@@ -134,10 +134,10 @@ impl BoostedTrees {
     }
     /// One column per tree, ordered first by stage and then by class.
     pub fn apply(&self, x: &Matrix) -> Result<Array2<usize>> {
-        apply_trees(&self.trees, x)
+        apply_trees(&self.trees, x.into())
     }
     fn start(&self, x: &Matrix) -> Result<Matrix> {
-        check_features(x, self.importance.len())?;
+        check_features(x.into(), self.importance.len())?;
         Ok(starting_scores(x.nrows(), &self.init))
     }
     fn scores(&self, x: &Matrix) -> Result<Matrix> {
@@ -279,7 +279,7 @@ fn newton_leaves(tree: &mut Tree, x: &Matrix, gradient: &Vector, w: &Vector, k: 
 
 fn train(x: &Matrix, y: Target<'_>, w: &Vector, options: BoostingOptions) -> Result<BoostedTrees> {
     split::validate(
-        x,
+        x.into(),
         y,
         w,
         options.tree,
@@ -336,7 +336,13 @@ fn train(x: &Matrix, y: Target<'_>, w: &Vector, options: BoostingOptions) -> Res
                 random_state: rng.random(),
                 ..options.tree
             };
-            let mut tree = split::grow(x, Target::Numbers(&gradient), &inbag, config, false)?;
+            let mut tree = split::grow(
+                &split::Training::Dense(x),
+                Target::Numbers(&gradient),
+                &inbag,
+                config,
+                false,
+            )?;
             if let Target::Classes(_, k, _) = y {
                 newton_leaves(&mut tree, x, &gradient, &inbag, k);
             }
