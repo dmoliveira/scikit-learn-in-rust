@@ -4,7 +4,7 @@ For the kernel SVM, write `a` and `b` for two **signed** coefficients.
 An unregularized bias requires their total to stay fixed. Moving to
 `a + t, b - t` preserves that total. Clip the nonnegative step to the
 smaller of the room above `a` and the mass available below `b`. In
-[`Kernels.smo_feasible`](../proofs/Kernels.lean), both box constraints
+[`Kernels.smo_feasible`][kernel-proofs], both box constraints
 then hold after the update.
 
 Twice the change in the minimized dual objective is
@@ -12,7 +12,7 @@ Twice the change in the minimized dual objective is
 of the two negative gradient components. With positive curvature the
 unconstrained minimum is `gap / curvature`. With zero curvature and a
 positive gap, move to the bound. `Kernels.smo_change` proves the
-expansion; [duplicate observations](../tests/svm_kernel.rs) exercise
+expansion; [duplicate observations][kernel-tests] exercise
 the zero-curvature case in Rust. Neither identity proves convergence.
 
 ```rust
@@ -65,7 +65,7 @@ instead and the minimum moves to `.75`. Make the second weight
 positive and the solver reports curvature overflow. Neither loss
 accepts negative weights, all-zero weights, NaNs or infinities.
 
-The [Python wrapper](../tests/test_linear_svr.py) uses the same Rust
+The [Python wrapper][linear-svr] uses the same Rust
 dual solver with or without `full`. It shuffles active rows with
 MT19937 seeded at zero. `n_iter_` counts completed sweeps; `violation_`
 is the largest feasible first-order improvement per unit step, measured
@@ -118,9 +118,9 @@ positive coefficient there. The reported signed coefficients have
 absolute sum `3/2`, less than the combined mass `7/4`. The edges meet.
 [Switch between the two recorded fits](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.NuSVR&revision=e9d996c79b9410a6b3423e4ffbb78a7423101041&fixture=7ff3f97088800b993d77074a4f7da86ffc79e43934b37b0354663b6bf2f841bc&layout=CSR&nu=1).
 Here the unused row comes last, so the reported support indices agree.
-The reference half-width is [derived from the supports](reliability/README.md#can-both-sides-of-a-learned-tube-share-a-support).
+The reference half-width is [derived from the supports][shared-support].
 
-Try the [pipeline search](../tests/test_nu_svr.py) with held-out points
+Try the [pipeline search][nu-svr] with held-out points
 −2 and 2 and targets −2 and 2. At `nu = ¾` the validation line is
 `(58x + 35)/64`. The two errors give R² `15015/16384`. That candidate
 wins, and refitting on all six rows gives `y = x` with zero half-width.
@@ -131,7 +131,7 @@ as in the [fixed-width example](#can-a-regressor-have-no-support-vectors).
 
 Both Python builds use Rust `NuSVR::fit_with_reference_updates` with
 `0 < nu <= 1` and the same kernels, cache budget, iteration warnings
-and input restrictions as `SVR` below. The [two working sets](../tests/svm_nu.rs)
+and input restrictions as `SVR` below. The [two working sets][nu-tests]
 share kernel rows. Their initial masses cancel mathematically, but the
 order of floating-point additions can decide a tied first step. The
 solver checks the rounded starting gradients against the exact ones:
@@ -152,7 +152,7 @@ Fit `SVR(kernel="linear", max_iter=128)` to `x = [−1, 0, 1, 2]` and
 `y = 2x`. The previous `full` Python solver predicted four zeros. With
 the default `epsilon = 0.1`, both endpoints should touch opposite sides
 of the tube. The fitted values at −1 and 2 must be −1.9 and 3.9, so the
-slope is `5.8 / 3` and the intercept is `1 / 30`. The [new fit](../tests/test_kernel_svr.py)
+slope is `5.8 / 3` and the intercept is `1 / 30`. The [new fit][kernel-svr]
 gives those values in either build.
 
 Now move **2** to the front, give it zero weight and cap the penalties
@@ -190,7 +190,7 @@ training rows. In scikit-learn 1.10.0 the first fit reads columns 0, 1,
 Putting the unused row last restores agreement. Compare the
 [one-class boundary](#can-moving-an-unused-row-change-a-prediction).
 
-For a [pipeline search](../tests/test_kernel_svr.py), hold out two new
+For a [pipeline search][kernel-svr], hold out two new
 rows **−2, 2** with targets **−2, 2**. At width ¼ each error is ¾.
 The validation R² is `1 − 2 × (¾)² / 8 = 55/64`, the highest of the
 scores `[0, 11/16, 55/64, 3/4]` at widths `[2, 1, ¼, 0]`. Passing
@@ -200,7 +200,7 @@ only enter the six-row refit, which changes the intercept to ¼.
 [Put the unused row fourth](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.SVR&revision=f5f2ec356c249b06512407ee8fde691e4dd54a2c&fixture=f4deab3c42d391368c4c252fc2ad553580a36bce37250c6005b0374ce7f301ac&zero=fourth&epsilon=0.25).
 Both precomputed searches pick the same width, but they predict **2.25**
 and **3.25** at 2 after refitting. Move the unused row last or switch
-to CSR to see [which columns changed](reliability/README.md#same-svr-scores-same-refit).
+to CSR to see [which columns changed][svr-refit].
 
 **Solver and limits.** Python uses `SVR::fit_with_reference_updates`
 for linear, RBF, polynomial, sigmoid and dense precomputed kernels.
@@ -257,16 +257,16 @@ Rust's `ClassWeight::Balanced` uses row counts; pass
 positive margin. With more than two classes the first maximum wins.
 Dense and sparse predictions start at the bias and add products in
 column order. Regrouping those additions can [turn a positive margin
-into a tie](../tests/svm_linear.rs).
+into a tie][linear-tests].
 
 **What if the exact margin is zero but the fitted margins are not?**
-In a [weighted one-hot search](reliability/README.md#same-fold-scores-same-label)
+In a [weighted one-hot search][fold-labels]
 all 18 fold scores agreed. For an unseen hue, Rust returned `−3.81e-13`
 and scikit-learn `+6.72e-13` at `tol=1e-9`. The signs select different
 labels. [Change the tolerance or the query](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.LinearSVC&revision=4b44bc8a3fbda0bc877bbcf4bbf9dde73bd24a4a&fixture=2720b5fe613255b890583ce853858e4cd91a0f4a3bca37d3c6f4b90e9147c1ef&tol=1e-9&query=5)
 to see which columns contribute.
 
-The [Python L2 one-vs-rest solver](../tests/test_linear_svc.py) accepts
+The [Python L2 one-vs-rest solver][linear-svc] accepts
 hinge and squared hinge in the default and `full` builds. Each class
 needs positive mass. In multiclass fits, only the positive side gets
 its class multiplier; both sides keep the sample weights. `n_iter_`
@@ -293,7 +293,7 @@ the number of rows divided by the product of class count and class
 frequency. Use the whole training set for that calculation, even when
 fitting a single pair. A dictionary instead uses the original labels.
 
-In the [eight-row example](../tests/svm_kernel.rs), six rows have label
+In the [eight-row example][kernel-tests], six rows have label
 10 and two have label 30. At `C=0.15` their limits are `0.1` and `0.3`.
 The slope is `0.6` and every support vector reaches its limit. None
 can fix the intercept by itself. The margin inequalities give the
@@ -308,7 +308,7 @@ With two coincident opponents, `C=.1`, class multipliers `[.3, 1.5]`
 and row weights `[1.5, .3]`, both caps are `.045` on paper. In binary64
 the first is one rounding unit smaller. The second support is free and
 sets the intercept to **+1**. Multiplying by the row weight first would
-give **−1**. The [native check](../tests/svm_kernel.rs) tests the order.
+give **−1**. The [native check][kernel-tests] tests the order.
 Balanced `SVC` counts even zero-weight rows in the class frequencies;
 Python `LinearSVC` balances row **mass** instead. Each class must retain
 a positive penalty and every row weight must be finite and nonnegative.
@@ -351,7 +351,7 @@ and `sklearn.svm` in scikit-learn **1.10.0**. With zero first, it selects
 `C=2`. With zero fourth it selects `.5`, yet predicts **[9, 9]**. The
 validation columns line up, but on refit column 3 is the unused **+2**
 instead of **−2**. The first margin becomes **7/128**. Moving the zero
-last realigns both fits. The [CSR control](../tests/test_kernel_svc.py)
+last realigns both fits. The [CSR control][kernel-svc]
 uses actual support vectors and agrees in all three orders.
 
 ### What does the Python solver keep?
@@ -361,7 +361,7 @@ linear, RBF, polynomial, sigmoid and dense precomputed kernels. Use
 finite dense or sparse features, or supply a symmetric positive semidefinite
 training Gram matrix and **one query column per original training row**.
 `support_` keeps original indices grouped by sorted class. The native
-[checkpoint](fitted-state.md) stores shared support rows once. A binary
+[checkpoint][fitted-state] stores shared support rows once. A binary
 positive margin favors the second class. Multiclass `decision_function_shape="ovo"`
 returns one margin per sorted pair, positive for the first class. An exact
 zero votes for the second class in ordinary prediction. `break_ties=True`
@@ -374,9 +374,9 @@ expansion. Hitting the budget warns and sets `fit_status_=1`. With
 `shrinking=True`, the solver periodically sets aside bound coefficients
 and rechecks the full set before declaring convergence. For an indefinite
 kernel this can change the stationary point, as in the
-[negative-offset example](../tests/test_full_parity.py).
+[negative-offset example][full-parity].
 
-Rounding near a boundary can change a vote. In the [two-support check](../tests/test_kernel_svc.py)
+Rounding near a boundary can change a vote. In the [two-support check][kernel-svc]
 the exact margin is `(2/3) × (−3/16) + 1/8 = 0`. Here it rounds to
 zero; the arm64 reference gives `−8.33e−17`. Both implementations also
 fail the dense and sparse integer-weight equivalence checks in 1.10.0.
@@ -430,11 +430,11 @@ interpreting large coefficients.
 
 Rust's `NuSVC::fit_with_reference_updates` uses a rounded kernel cache,
 separate working sets and optional shrinking. Inspect `nu_scale` on
-each pair to undo normalization. The [step-by-step test](../tests/nu_classification.rs)
+each pair to undo normalization. The [step-by-step test][nu-classification]
 checks both class masses at zero, one and two updates. `fit` keeps its
 existing full-precision solver. Both Rust methods honor class multipliers.
 
-The [Python wrapper](../tests/test_nu_svc.py) uses the reference updates
+The [Python wrapper][nu-svc] uses the reference updates
 in both builds. As in scikit-learn 1.10.0, it reports `class_weight_` but
 only `sample_weight` changes the caps. `violation_` is measured before
 normalization. Each pair has a default ceiling of 100,000 updates.
@@ -478,12 +478,12 @@ ordering the precomputed lookup uses columns 1 and 2, corresponding
 to **4** and **1**. At **2** that gives `.5 × 8 + 2 − 5 = 1` and
 flips the label. Moving the unused row to the end realigns the columns.
 Both linear fits use the correct support **values** in either order.
-In a [weighted pipeline search](../tests/test_one_class_svm.py), holding
+In a [weighted pipeline search][one-class], holding
 out **2** and **3** with labels `−1` and `+1` gives accuracies
 `[.5, 1, .5]` for `nu` in `[.75, .5, .125]` here. The upstream precomputed
 fit with the zero first scores `[.5, .5, .5]`, selecting `.75`.
 [Move the zero in the recorded grid](https://dmoliveira.github.io/scikit-learn-in-rust/reliability/?model=svm.OneClassSVM&revision=6da7e9b02f65414248f2321ae12752e364d7f34b&fixture=1070f9623879bac74d2c30ef17e0e69954eac09ea6f67f484f1bdbd0b92838c3&zero=first&nu=0.5)
-or [reproduce the two lookups](reliability/README.md#can-an-unused-row-change-the-winning-ν).
+or [reproduce the two lookups][winning-nu].
 Both pipelines use scikit-learn's `GridSearchCV` with `scoring="accuracy"`.
 
 **What if every coefficient is at a bound?** Fit `kernel="linear"` to
@@ -536,11 +536,11 @@ Here the cost starts downhill and bends down further. Skipping this pair
 would leave the scores unchanged and could select the same pair forever.
 Take the whole feasible step. With B = (1, 2) the curve instead bends up
 and reaches its minimum after moving about 47.4% of the weight.
-[`Kernels.smo_downhill_endpoint`](../proofs/Kernels.lean) proves the strict
+[`Kernels.smo_downhill_endpoint`][kernel-proofs] proves the strict
 decrease for nonpositive curvature and a positive gap in exact integer
 arithmetic. It does not cover floating-point rounding or global optimality.
 
-The [pair solver](../src/svm/smo/reference.rs) ranks candidates by predicted
+The [pair solver][pair-solver] ranks candidates by predicted
 decrease. Training rows use `f32` values, while the diagonal for choosing a
 step, the running gradient and predictions use `f64`. Near a joint bound,
 even a rounding residue can turn a zero coefficient into a free one and
@@ -560,11 +560,11 @@ the offset, even at the limit. Python `cache_size` budgets cached rows
 in MiB (default 200). A budget smaller than one row streams entries.
 The `verbose` option and callable kernels are unsupported.
 
-The [reference tests](../benchmarks/tests/svm_reference.rs) check the six
+The [reference tests][reference-tests] check the six
 datasets from [@wevonosky’s report](https://github.com/dmoliveira/scikit-learn-in-rust/issues/168),
 including support indices, coefficients, offsets, scores, labels and update
 counts. A separate fit uses 1,024 generated training rows and 512 independent
-queries. [Binding tests](../tests/test_full_parity.py) also stop midway through
+queries. [Binding tests][full-parity] also stop midway through
 the circles fit to compare the path, not just the final labels.
 
 ```sh
@@ -580,7 +580,7 @@ needs only a few rows at a time. Two observations make that practical:
 1. The initial nonzero coefficients occupy a prefix. If those rows
    cannot all fit in cache, visit each pair in the prefix once. Use the
    same value for both scores, accumulating each score in row order.
-   [`Kernels.smo_triangle_score`](../proofs/Kernels.lean) shows why this
+   [`Kernels.smo_triangle_score`][kernel-proofs] shows why this
    works for a symmetric kernel without assuming addition is associative.
 2. Many pair steps move both coefficients to a bound. In a large fit
    those rows may never be selected again. Stream the first selection,
@@ -588,13 +588,13 @@ needs only a few rows at a time. Two observations make that practical:
    used row when the budget is full. A row selected exactly twice then
    costs two evaluations. For smaller fits the initial rows warm the cache.
 
-The [first experiment](profiles/sigmoid-triangle.json) compared the bounded
+The [first experiment][sigmoid-triangle] compared the bounded
 solver (`269e8c7`) with packed dense dot products, `f32` cache entries and
 the triangular initialization (`607f4f8`). All 16 matched fits were faster,
 but at 32 features the cached fit's peak RSS rose from 13.14 to 13.67 MiB.
 Half-sized entries let twice as many rows fit in the same budget.
 
-The [second experiment](profiles/sigmoid-reuse.json) compares the original
+The [second experiment][sigmoid-reuse] compares the original
 bounded solver to the version that waits for reuse (`e5df047`). These are
 Rust-to-Rust comparisons. Each cell shows the median of four fresh-worker
 medians, before → after. Scoring covers 512 new readings.
@@ -617,7 +617,7 @@ agreed at each width. The 8- and 32-column fits took 2,075 and 2,014 steps
 and marked 259 and 272 queries outside. The synthetic rows have no ground
 truth for anomalies.
 
-**What did waiting for reuse buy on its own?** A [direct comparison](profiles/sigmoid-admission.json)
+**What did waiting for reuse buy on its own?** A [direct comparison][sigmoid-admission]
 of `607f4f8` and `e5df047` found a memory saving with a small time cost.
 With the 8 MiB cache, peak fit RSS fell in eight of eight pairs: 11.58 →
 4.11 MiB at 8 features and 13.67 → 5.73 MiB at 32. Median fit times rose
@@ -642,3 +642,27 @@ cargo run --release --locked -p sklearn-bench --example sigmoid -- \
   --baseline target/sigmoid-control --rows 8192 --threads 1 \
   --rounds 4 --repeats 3 --output target/sigmoid-pairs.json
 ```
+
+[kernel-proofs]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/proofs/Kernels.lean
+[kernel-tests]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/svm_kernel.rs
+[linear-tests]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/svm_linear.rs
+[nu-tests]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/svm_nu.rs
+[nu-classification]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/nu_classification.rs
+[pair-solver]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/src/svm/smo/reference.rs
+[reference-tests]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/tests/svm_reference.rs
+[linear-svr]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_svr.py
+[nu-svr]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_nu_svr.py
+[kernel-svr]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_kernel_svr.py
+[linear-svc]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_linear_svc.py
+[nu-svc]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_nu_svc.py
+[kernel-svc]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_kernel_svc.py
+[one-class]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_one_class_svm.py
+[full-parity]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/tests/test_full_parity.py
+[fitted-state]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/fitted-state.md
+[shared-support]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/reliability/README.md#can-both-sides-of-a-learned-tube-share-a-support
+[svr-refit]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/reliability/README.md#same-svr-scores-same-refit
+[fold-labels]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/reliability/README.md#same-fold-scores-same-label
+[winning-nu]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/reliability/README.md#can-an-unused-row-change-the-winning-ν
+[sigmoid-triangle]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/profiles/sigmoid-triangle.json
+[sigmoid-reuse]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/profiles/sigmoid-reuse.json
+[sigmoid-admission]: https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/profiles/sigmoid-admission.json
