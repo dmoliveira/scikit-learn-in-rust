@@ -206,6 +206,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   small responses, using only each training complement for its scale (#761).
 - Dense positive-penalty Ridge and `RidgeStats` retain fractional feature and
   response means through centering, later merges and reloads (#762).
+- Rust `paired_sites` preserves small differences between the two scores
+  when gains and losses cancel, regardless of site order
+  ([#852](https://github.com/dmoliveira/scikit-learn-in-rust/issues/852)).
 
 **Checkpoint migration:** Older JSON summaries load directly. For binary
 `RegressionStats` and positional binary `RidgeStats` saved with 0.14.0,
