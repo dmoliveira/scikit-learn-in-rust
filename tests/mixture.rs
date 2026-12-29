@@ -141,6 +141,48 @@ fn tail_posteriors_preserve_relative_weights_and_separation() -> Result<()> {
 }
 
 #[test]
+fn two_shared_axes_do_not_mask_a_smaller_log_odds_difference() -> Result<()> {
+    // Two nearby centers and one distant center. The last two axes have
+    // the same distribution in every component and cancel from the odds.
+    let mut x = Matrix::zeros((8, 3));
+    x.column_mut(0)
+        .assign(&array![-1., -1., 65536., 1., 1., 1., 1., 1.]);
+    let reg = 2_f64.powi(-40);
+    let query = array![
+        [-reg, 0., 0.],
+        [-reg, 1e80, 1e30],
+        [0., -1e30, 1e80],
+        [reg, -1e80, 1e30]
+    ];
+    for seed in 0..6 {
+        let fit = GaussianMixture {
+            seed,
+            reg_covar: reg,
+            ..GaussianMixture::new(3)
+        }
+        .fit(&x)?;
+        let right = fit.means().column(0).iter().position(|&v| v == 1.).unwrap();
+        let post = fit.predict_proba(&query)?;
+        let labels = fit.predict(&query)?;
+        for (i, &q) in query.column(0).iter().enumerate() {
+            let expected = 1. / (1. + 0.4 * (-2. * q / reg).exp());
+            assert!((post[[i, right]] - expected).abs() < 1e-10);
+            assert_eq!(labels[i] == right, expected > 0.5);
+        }
+        assert!(fit.score_samples(&array![[f64::MAX, 0., 0.]]).is_err());
+    }
+    let fit = GaussianMixture {
+        reg_covar: 1.,
+        ..Default::default()
+    }
+    .fit(&array![[0.], [0.]])?;
+    // Half the squared norm still fits, even though the square overflows.
+    let score = fit.score_samples(&array![[1.6e154]])?[0];
+    assert!((score / -1.28e308 - 1.).abs() < 1e-14);
+    Ok(())
+}
+
+#[test]
 fn posteriors_are_normalized_in_the_tails_and_follow_component_order() -> Result<()> {
     let x = array![[-5.], [-4.], [-3.], [3.], [4.], [5.]];
     let query = array![[-1e6], [0.], [1e6]];
