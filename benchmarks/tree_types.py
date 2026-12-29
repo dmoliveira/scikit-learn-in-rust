@@ -8,11 +8,16 @@ from typing_extensions import assert_type
 from sklearn_rust import (
     DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor,
     ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor,
+    RandomTreesEmbedding,
 )
-from sklearn_rust._row_types import _SparseRows
+from sklearn_rust._row_types import _DenseOrCSR, _SparseRows
 
 
 class ClassTree(DecisionTreeClassifier):
+    pass
+
+
+class Embedding(RandomTreesEmbedding):
     pass
 
 
@@ -38,6 +43,15 @@ def check() -> None:
     target = x[:, 0] - x[:, 1]
     weights = np.ones(len(x), dtype=np.float64)
     query = x[:7]
+
+    embedding = assert_type(Embedding(3, max_depth=2, random_state=4).fit(x), Embedding)
+    assert_type(embedding.n_features_out_, int)
+    assert_type(embedding.sparse_output_, bool)
+    assert_type(embedding.apply(query), NDArray[np.intp])
+    assert_type(embedding.get_feature_names_out(), NDArray[np.object_])
+    z = assert_type(embedding.transform(query), _DenseOrCSR)
+    assert z.shape == (7, embedding.n_features_out_)
+    assert_type(embedding.fit_transform(z), _DenseOrCSR)
 
     tree = assert_type(
         ClassTree(max_depth=np.int64(3), min_samples_leaf=.1, random_state=4).fit(

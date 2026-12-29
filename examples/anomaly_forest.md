@@ -155,6 +155,32 @@ that looking up that rank recovers the reached node (`leaf_column_node`).
 Python's `apply()` reports node IDs, just like the names. Supply **one**
 input name to `get_feature_names_out` here because there was one sensor.
 
+Fit on a sparse column, reload, and query a dense row. The implicit zero
+at the start of training is a reading, so the seed-4 columns above still
+describe the same two leaves.
+
+```python
+from pickle import dumps, loads
+from scipy.sparse import csr_array
+from sklearn_rust import RandomTreesEmbedding
+
+rows = csr_array([[0.], [1.], [2.], [3.]])
+fit = RandomTreesEmbedding(2, max_depth=2, random_state=4).fit(rows)
+saved = loads(dumps(fit))
+active = saved.transform([[1.25]]).indices
+print(active.tolist(), saved.get_feature_names_out()[active].tolist())
+# [1, 5] ['randomtreesembedding_0_3', 'randomtreesembedding_1_3']
+```
+
+Sparse inputs must be finite. At training time, the index of nonzero
+columns lets a tree skip a scan when a drawn feature is always zero.
+The draw still counts toward the limit of twice the input width. A very
+wide, nearly empty matrix can therefore require many draws. The shuffled
+Rust method also stores a permutation of all features. Neither method
+stores the training matrix in the fitted model. Reloading validates node
+links, feature indices, leaf counts and ranks before rebuilding the column
+offsets.
+
 These draws use `fit_with_replacement`: all rows participate, but a split
 can try the same feature twice. This is the Python binding's historical
 sampling policy. Rust's `fit` shuffles the candidate features instead.

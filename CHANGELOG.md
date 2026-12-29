@@ -27,6 +27,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   search directions for binary CSR L2 fits. The experimental method reports
   the selected preconditioner and objective evaluation count
   ([#835](https://github.com/dmoliveira/scikit-learn-in-rust/issues/835)).
+- `RandomTreesEmbedding` accepts finite CSR inputs in Rust and SciPy sparse
+  inputs in Python. Serde and pickle preserve the fitted partitions and
+  indicator order. See the [example](examples/anomaly_forest.md#which-tree-owns-column-three)
+  (#162, #166).
 - Rust `ranked_decision_costs` reports realized shortlist costs and per-row
   excess against an observed oracle. See the
   [five-job example](https://dmoliveira.github.io/scikit-learn-in-rust/research/decision-cost.md)

@@ -127,6 +127,9 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   and [out-of-bag votes](#when-does-zero-mean-no-votes). A model trained
   on finite CSR rows can score dense rows after reload, and vice versa.
   The training column index is discarded before the model is returned.
+- `RandomTreesEmbedding` checks the partition, leaf ranks and training
+  counts on reload, then reconstructs the indicator offsets. Dense and
+  finite CSR queries share the same [column names](../examples/anomaly_forest.md#which-tree-owns-column-three).
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.

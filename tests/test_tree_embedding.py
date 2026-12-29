@@ -1,7 +1,12 @@
 """Column labels describe fitted tree nodes, including gaps left by splits."""
+from copy import deepcopy
+import pickle
+
 import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
+from scipy import sparse as sp
+from sklearn.base import clone, get_tags
 from sklearn.ensemble import RandomTreesEmbedding as Reference
 from sklearn.exceptions import NotFittedError
 
@@ -101,3 +106,72 @@ def test_fractional_split_counts_round_up_on_the_training_rows():
     model.set_params(min_samples_split=np.nextafter(.5, 1.))
     assert model.fit_transform(TRAIN).shape == (4, 2)
     assert_array_equal(model.apply(HELD), [[1], [1], [2]])
+
+
+@pytest.mark.parametrize("layout", [sp.csr_array, sp.csc_matrix, sp.coo_array])
+@pytest.mark.parametrize("sparse_output", [False, True])
+def test_sparse_and_dense_rows_share_nodes_and_column_names(layout, sparse_output):
+    rng = np.random.default_rng(162)
+    data = rng.integers(-3, 4, (113, 21)).astype(float)
+    data[rng.random(data.shape) < .9] = 0.
+    data[:, [1, 5, 9]] = 0.
+    data[::9] = 0.
+    query = data[82:]
+    rows = layout(data[:82])
+    model = RandomTreesEmbedding(13, random_state=5, min_samples_split=.09,
+                                 max_depth=None, sparse_output=sparse_output)
+    assert get_tags(model).input_tags.sparse
+    with pytest.raises(NotFittedError):
+        model.transform(rows)
+    dense = clone(model).fit(data[:82])
+    model.fit(rows)
+    rows.data[:] = 0.
+    for fitted in [model, deepcopy(model), pickle.loads(pickle.dumps(model))]:
+        assert_array_equal(fitted.get_feature_names_out(), dense.get_feature_names_out())
+        assert_array_equal(fitted.apply(query), dense.apply(layout(query)))
+        assert_array_equal(fitted.apply(layout(query)), dense.apply(query))
+        actual = fitted.transform(layout(query))
+        expected = dense.transform(query)
+        assert sp.issparse(actual) == sparse_output
+        if sparse_output:
+            assert actual.has_canonical_format and actual.nnz == len(query) * 13
+            assert_array_equal(actual.data, 1.)
+            assert_array_equal(actual.indptr, expected.indptr)
+            assert_array_equal(actual.indices, expected.indices)
+        else:
+            assert_array_equal(actual, expected)
+    for bad in [np.inf, np.nan, 1j]:
+        broken = layout(([bad], ([2], [0])), shape=rows.shape)
+        for method in (model.fit, model.transform, model.apply):
+            with pytest.raises(ValueError):
+                method(broken)
+    with pytest.raises(ValueError):
+        model.transform(layout(data[:, 1:]))
+    assert_array_equal(model.apply(query), dense.apply(query))
+
+
+def test_repeated_sparse_entries_are_summed_before_fitting_and_querying():
+    # A byte sum wraps 300 to 44, reversing the feature order.
+    rows = sp.coo_matrix((np.array([150, 150, 100], dtype=np.uint8),
+                          ([1, 1, 0], [0, 0, 0])), shape=(2, 1))
+    ref = Reference(n_estimators=3, random_state=0).fit(sp.csr_matrix([[100.], [300.]]))
+    model = RandomTreesEmbedding(3, random_state=0)
+    assert_array_equal(model.fit_transform(rows).toarray(), ref.transform([[100.], [300.]]).toarray())
+    assert_array_equal(model.apply(rows), [[1, 1, 1], [2, 2, 2]])
+    assert_array_equal(model.apply([[100.], [300.]]), model.apply(rows))
+    assert_array_equal(rows.data, [150, 150, 100])
+
+
+def test_wide_empty_rows_stay_sparse(monkeypatch):
+    x = sp.csr_matrix((4096, 65536))
+
+    def fail(*args, **kwargs):
+        raise AssertionError("expanded the input")
+
+    monkeypatch.setattr(sp.csr_matrix, "toarray", fail)
+    monkeypatch.setattr(sp.csr_matrix, "todense", fail)
+    model = RandomTreesEmbedding(2, random_state=9)
+    z = model.fit_transform(x)
+    assert z.shape == (4096, 2)
+    assert z.nnz == 8192 and z.has_canonical_format
+    assert_array_equal(model.apply(x), 0)

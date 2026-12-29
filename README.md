@@ -288,7 +288,8 @@ dense and CSR inputs and support `partial_fit`.
 `IsolationForest` runs in the default build on dense or sparse data.
 Try [a missing reading that becomes an outlier](examples/anomaly_forest.md#can-a-missing-reading-be-an-outlier).
 Use `max_features` to [sample columns once per tree](examples/anomaly_forest.md#which-columns-can-each-tree-use).
-`RandomTreesEmbedding` also runs in the default build. Trace
+`RandomTreesEmbedding` also runs in the default build on dense or finite
+sparse data. Save the learned partitions with Serde or Python pickle. Trace
 [which tree and leaf produced a column](examples/anomaly_forest.md#which-tree-owns-column-three)
 with `get_feature_names_out()`. Choose `sparse_output=False` for dense NumPy output.
 

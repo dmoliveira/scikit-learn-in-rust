@@ -1,9 +1,13 @@
-use super::{X, features::output, invalid};
+use super::{
+    features::{Input, output},
+    invalid, state,
+};
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::ensemble::{FittedRandomTreesEmbedding, RandomTreesEmbedding};
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct TreeEmbedding(FittedRandomTreesEmbedding);
 
 #[pymethods]
@@ -11,39 +15,44 @@ impl TreeEmbedding {
     #[new]
     fn new(
         py: Python<'_>,
-        x: X<'_>,
+        x: &Input,
         n_estimators: usize,
         max_depth: Option<usize>,
         min_samples_split: usize,
         seed: u64,
     ) -> PyResult<Self> {
-        let x = x.as_array().to_owned();
         py.detach(|| {
             RandomTreesEmbedding::new()
                 .with_n_estimators(n_estimators)
                 .with_max_depth(max_depth.unwrap_or(usize::MAX))
                 .with_random_state(seed)
-                .fit_with_replacement(&x, min_samples_split)
+                .fit_with_replacement(x.view(), min_samples_split)
         })
         .map(Self)
         .map_err(invalid)
     }
 
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     fn transform<'py>(
         &self,
         py: Python<'py>,
-        x: X<'_>,
+        x: &Input,
         sparse: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let x = x.as_array().to_owned();
-        let z = py.detach(|| self.0.transform(&x)).map_err(invalid)?;
+        let z = py.detach(|| self.0.transform(x.view())).map_err(invalid)?;
         output(py, z, sparse)
     }
 
-    fn apply<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray2<usize>>> {
-        let x = x.as_array().to_owned();
+    fn apply<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<usize>>> {
         Ok(py
-            .detach(|| self.0.apply_nodes(&x))
+            .detach(|| self.0.apply_nodes(x.view()))
             .map_err(invalid)?
             .into_pyarray(py))
     }

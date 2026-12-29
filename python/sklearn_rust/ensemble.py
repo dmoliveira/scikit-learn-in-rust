@@ -1,15 +1,17 @@
 """Parallel forests with deterministic prediction order and optional out-of-bag scores."""
 import warnings
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import (_array, _Classifier, _csr_rows, _Estimator, _estimator_type_of, _features, _fresh_estimator,
                     _input_names, _integer, _label_array, _not_fitted, _Regressor, _require_full, _seed,
-                    _Transformer, _unpack, _weight_vector, _wrapped_is_fitted)
+                    _unpack, _weight_vector, _wrapped_is_fitted)
 from ._histogram import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from ._members import _EnsembleMembers
+from ._row_types import _DenseOrCSR, _Rows
 from ._voting import VotingClassifier, VotingRegressor
 from .tree import (_class_weights, _Count, _CountOrFraction, _Features, _minimum, _Seed,
                    _TreeClassification, _TreeRegression, _TreeRows, _TreeSettings)
@@ -571,31 +573,40 @@ class IsolationForest(_Estimator):
         return self._fitted().score_samples(self._input(X, self.n_features_in_))
 
 
-class RandomTreesEmbedding(_Transformer):
+_Embedding = TypeVar("_Embedding", bound="RandomTreesEmbedding")
+
+
+class RandomTreesEmbedding(_Estimator):
     """One indicator per reached leaf. Set sparse_output=False before fitting
     for dense output. The fitted indicator width is ``n_features_out_``.
+
+    Dense NaNs follow the right branch. Sparse inputs must be finite;
+    absent entries are zeros. Training and query layouts may differ.
     """
     _allow_nan = True
+    _sparse_input = True
     _params = ("n_estimators", "max_depth", "min_samples_split", "sparse_output", "random_state")
+    n_outputs_: int
+    n_features_out_: int
+    sparse_output_: bool
 
-    def __init__(self, n_estimators=100, *, max_depth=5, min_samples_split=2,
-                 sparse_output=True, random_state=None):
+    def __init__(self, n_estimators: _Count = 100, *, max_depth: _Count | None = 5,
+                 min_samples_split: _CountOrFraction = 2,
+                 sparse_output: bool | np.bool_ = True, random_state: _Seed = None) -> None:
         self.n_estimators = n_estimators
         self.max_depth = max_depth
         self.min_samples_split = min_samples_split
         self.sparse_output = sparse_output
         self.random_state = random_state
 
-    def fit(self, X, y=None):
+    def fit(self: _Embedding, X: _Rows, y: Any = None) -> _Embedding:
         if not isinstance(self.sparse_output, (bool, np.bool_)):
             raise ValueError("sparse_output must be a boolean")
-        x = _array(X)
-        if x.ndim != 2 or not x.size:
-            raise ValueError("Expected a nonempty dense matrix")
+        x = _features(self._checked_matrix(X))
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
         model = _native.TreeEmbedding(
             x, _integer(self.n_estimators, "n_estimators", 1),
-            depth, _minimum(self.min_samples_split, "min_samples_split", 2, len(x)),
+            depth, _minimum(self.min_samples_split, "min_samples_split", 2, x.shape[0]),
             _seed(self.random_state),
         )
         # The reference uses one random response per row, then encodes leaves.
@@ -604,14 +615,19 @@ class RandomTreesEmbedding(_Transformer):
         self.sparse_output_ = bool(self.sparse_output)
         return self._store(model, x)
 
-    def apply(self, X):
+    def fit_transform(self, X: _Rows, y: Any = None) -> _DenseOrCSR:
+        return self.fit(X, y).transform(X)
+
+    def apply(self, X: _Rows) -> NDArray[np.intp]:
         """Return each row's leaf node in each tree, counting split nodes too."""
-        return self._fitted().apply(_array(X)).view(np.intp)
+        return self._fitted().apply(_features(self._checked_matrix(X, self.n_features_in_))).view(np.intp)
 
-    def transform(self, X):
-        return _unpack(self._fitted().transform(_array(X), self.sparse_output_))
+    def transform(self, X: _Rows) -> _DenseOrCSR:
+        model = self._fitted()
+        x = _features(self._checked_matrix(X, self.n_features_in_))
+        return _unpack(model.transform(x, self.sparse_output_))
 
-    def get_feature_names_out(self, input_features=None):
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         model = self._fitted()
         if input_features is not None:
             _input_names(self.n_features_in_, input_features)
