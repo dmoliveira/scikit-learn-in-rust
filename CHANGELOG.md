@@ -224,6 +224,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Batch and streaming `Ridge` split a slope evenly across identical
+  centered features even if the penalty rounds away on the diagonal.
+  `RidgeStats` reports an error for unresolved pivots in the reduced system
+  ([#898](https://github.com/dmoliveira/scikit-learn-in-rust/issues/898)).
 - `LinearRegression` and `Ridge` keep constant CSR columns centered,
   preserve fractional means after a large translation, and retain rows
   whose relative weight underflows before taking its square root

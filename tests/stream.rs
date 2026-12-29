@@ -1,6 +1,46 @@
 use sklearn_rust::{linear_model::*, preprocessing::StandardScaler, *};
 
 #[test]
+fn duplicate_slopes_share_the_penalty_even_when_the_diagonal_shift_rounds_away() -> Result<()> {
+    for b in [4., 2f64.powi(27)] {
+        let x = array![[b, b], [-b, -b]];
+        let y = array![b, -b];
+        let mut stats = RidgeStats::from_batch(&array![[b, b]], &array![b])?;
+        stats.partial_fit(&array![[-b, -b]], &array![-b])?;
+        for alpha in [0.125, 1., 32., 2048.] {
+            let ridge = Ridge::new(alpha);
+            let expected = 2. * b * b / (4. * b * b + alpha);
+            for fit in [
+                stats.solve(alpha)?,
+                ridge.fit(&x, &y)?,
+                ridge.fit_with_sample_weight(&x, &y, &array![1., 1.])?,
+            ] {
+                for &slope in &fit.coef {
+                    assert!((slope - expected).abs() < 1e-13);
+                }
+                assert!(fit.predict_one(&[1., -1.])?.abs() < 1e-13);
+                assert!((fit.predict(&x)?[0] / b - 2. * expected).abs() < 1e-13);
+            }
+        }
+    }
+    // Nonadjacent duplicates have different raw means. A third direction
+    // with a different scale must remain independently identifiable.
+    let b = 2f64.powi(27);
+    let x = array![
+        [b, 1., b + 3.],
+        [-b, 1., 3. - b],
+        [b, -1., b + 3.],
+        [-b, -1., 3. - b]
+    ];
+    let y = array![b + 1., 1. - b, b - 1., -1. - b];
+    let fit = RidgeStats::from_batch(&x, &y)?.solve(1.)?;
+    assert_eq!(fit.coef[0], fit.coef[2]);
+    assert!((fit.coef[1] - 0.8).abs() < 1e-13);
+    assert!((fit.intercept + 1.5).abs() < 1e-13);
+    Ok(())
+}
+
+#[test]
 fn ridge_centers_before_rounding_the_absolute_mean() -> Result<()> {
     let b = 2f64.powi(52);
     for (x0, y0) in [(0., b), (b, 0.), (b, b), (-b, b)] {

@@ -23,9 +23,12 @@ impl Ridge {
         if let Features::Dense(a) = x
             && a.ncols() <= a.nrows()
             && self.alpha > 0.
+            && let Ok(fit) = RidgeStats::from_batch(a, y)?.solve(self.alpha)
         {
-            return RidgeStats::from_batch(a, y)?.solve(self.alpha);
+            return Ok(fit);
         }
+        // A Gram pivot can be lost to rounding. Batch fits still have X
+        // and can use the directly regularized SVD in that case.
         self.solve(x, y.view().insert_axis(Axis(1)), None, true)
             .map(MultiLinearModel::single)
     }
