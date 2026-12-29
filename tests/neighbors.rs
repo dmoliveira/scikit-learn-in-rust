@@ -1,6 +1,80 @@
 use sklearn_rust::{neighbors::*, *};
 
 #[test]
+fn neighbor_averages_survive_cancellation_subnormals_and_overflow() -> Result<()> {
+    let a = 2f64.powi(60);
+    let tiny = f64::from_bits(1);
+    let q = array![[1.]];
+    let sq = csr::Features::from(&q).to_csr()?;
+    for (y, expected) in [
+        (array![a, 3., -a], 1.),
+        (array![a, -a, 3.], 1.),
+        (array![f64::MAX, a, 5., -a, -f64::MAX], 1.),
+        (Vector::from_elem(3, tiny), tiny),
+        (Vector::from_elem(11, f64::MAX), f64::MAX),
+        (array![f64::MAX, f64::MAX, -f64::MAX], f64::MAX / 3.),
+    ] {
+        let x = Matrix::ones((y.len(), 1));
+        let sx = csr::Features::from(&x).to_csr()?;
+        for weights in [Weights::Uniform, Weights::Distance] {
+            let nearest = KNeighborsRegressor::new()
+                .with_n_neighbors(y.len())
+                .with_weights(weights);
+            let radius = RadiusNeighborsRegressor::new()
+                .with_radius(0.)
+                .with_weights(weights);
+            for rows in [(&q).into(), (&sq).into()] {
+                for prediction in [
+                    nearest.fit(&x, &y)?.predict_rows(rows)?,
+                    nearest.fit_sparse(&sx, &y)?.predict_rows(rows)?,
+                    radius.fit(&x, &y)?.predict_rows(rows)?,
+                    radius.fit_sparse(&sx, &y)?.predict_rows(rows)?,
+                ] {
+                    assert_eq!(prediction, array![expected]);
+                }
+            }
+            assert!(radius.fit(&x, &y)?.predict(&array![[0.]])?[0].is_nan());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn inverse_distance_preserves_small_contributions_and_excludes_nonmatches() -> Result<()> {
+    let a = 2f64.powi(60);
+    let q = array![[0.]];
+    for (x, y, expected) in [
+        (array![[1.], [2.], [4.]], array![a, 3.5, -4. * a], 1.),
+        // Non-dyadic weights: the two large terms cancel before division by 3/2.
+        (array![[1.], [3.], [6.]], array![a, -3. * a, 9.], 1.),
+        (
+            array![[0.], [0.], [0.], [1.]],
+            array![a, 3., -a, f64::MAX],
+            1.,
+        ),
+        // The weight ratio 2^-1200 rounds to zero. Its product with 2^1000 survives.
+        (
+            array![[2f64.powi(-600)], [2f64.powi(600)]],
+            array![0., 2f64.powi(1000)],
+            2f64.powi(-200),
+        ),
+    ] {
+        let sx = csr::Features::from(&x).to_csr()?;
+        let k = KNeighborsRegressor::new()
+            .with_n_neighbors(y.len())
+            .with_weights(Weights::Distance);
+        let r = RadiusNeighborsRegressor::new()
+            .with_radius(2f64.powi(600))
+            .with_weights(Weights::Distance);
+        assert_eq!(k.fit(&x, &y)?.predict(&q)?[0], expected);
+        assert_eq!(r.fit(&x, &y)?.predict(&q)?[0], expected);
+        assert_eq!(k.fit_sparse(&sx, &y)?.predict(&q)?[0], expected);
+        assert_eq!(r.fit_sparse(&sx, &y)?.predict(&q)?[0], expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn squared_cutoffs_precede_rounding_and_work_in_every_layout() -> Result<()> {
     use DistanceMetric::{Euclidean, SquaredEuclidean};
     use SearchAlgorithm::{Brute, KdTree};

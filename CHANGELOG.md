@@ -228,6 +228,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Neighbor regressors and `KNNImputer` preserve finite means when large
+  responses cancel, constant donors approach the limits of `f64`, or a
+  small inverse distance still contributes to the answer
+  ([#925](https://github.com/dmoliveira/scikit-learn-in-rust/issues/925)).
 - Native `BayesianGaussianMixture` applies the documented prior correction
   to dependent features even when Cholesky returns a tiny positive pivot.
   `GaussianMixture` preserves relative component weights in the tails
