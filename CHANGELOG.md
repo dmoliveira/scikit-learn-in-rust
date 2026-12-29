@@ -212,6 +212,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python voting, stacking, calibration, threshold tuning, dummy and multi-output
   classifiers keep adjacent wide integer labels distinct when fitting from lists
   ([#848](https://github.com/dmoliveira/scikit-learn-in-rust/issues/848)).
+- `MultiOutputClassifier` and `ClassifierChain` require a matching target
+  matrix before scoring subset accuracy
+  ([#855](https://github.com/dmoliveira/scikit-learn-in-rust/issues/855)).
 - Rust `TargetEncoder` uses exact fold totals for continuous targets with
   fixed smoothing. Reordering cancelling targets now preserves the prior and
   held-out means ([#839](https://github.com/dmoliveira/scikit-learn-in-rust/issues/839)).

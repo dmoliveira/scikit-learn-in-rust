@@ -10,6 +10,19 @@ Y = np.c_[X, 10 + X]
 LABELS = np.c_[X >= 2, X < 4].astype(int)
 
 
+@pytest.mark.parametrize("wrapper", [rust.MultiOutputClassifier, rust.ClassifierChain])
+def test_subset_accuracy_requires_exact_row_and_output_counts(wrapper):
+    x = np.array([[0.], [1.]])
+    y = np.array([[0, 0], [1, 1]])
+    model = wrapper(rust.KNeighborsClassifier(1)).fit(x, y)
+    assert model.score(x, y) == 1.
+    assert model.score(x, [[0, 1], [1, 1]]) == .5
+    for wrong in (y[:, :1], y[:1], y[:, 0], 1, np.stack([y])):
+        with pytest.raises(ValueError, match="sample and output"):
+            model.score(x, wrong)
+    assert model.fit(x, y[:, :1]).score(x, y[:, :1]) == 1.
+
+
 @pytest.mark.parametrize("order", [None, [1, 0], np.array([1, 0]), "random"])
 def test_chain_predictions_in_original_column_order(order):
     params = dict(order=order, random_state=0)

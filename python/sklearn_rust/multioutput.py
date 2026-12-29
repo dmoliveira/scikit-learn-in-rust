@@ -67,6 +67,8 @@ class MultiOutputRegressor(_IndependentOutputs, _Regressor):
 
 def _subset_accuracy(pred, y):
     pred, targets = _label_pair(pred, _label_array(y))
+    if targets.shape != pred.shape:
+        raise ValueError(f"Expected one target per sample and output: {pred.shape}, got {targets.shape}")
     return float(np.mean(np.all(pred == targets, axis=1)))
 
 
