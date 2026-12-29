@@ -125,6 +125,35 @@ fn selected_classes_include_cross_boundary_errors_and_pool_before_dividing() {
 }
 
 #[test]
+fn fractional_beta_keeps_subnormal_class_counts_in_proportion() {
+    use native::precision_recall_fscore_support as scores;
+    let y = array![0, 1, 1];
+    for units in [1, 2, 3, 7, 31, 1 << 51] {
+        let w = f64::from_bits(units);
+        for beta in [0., 0.125, 0.5, 0.9, 1., 1.5, 2., 8., f64::INFINITY] {
+            for micro in [false, true] {
+                let score = |p, z| {
+                    scores(&y, p, &array![1], Some(&array![1., w, z]), beta, micro).unwrap()[0]
+                };
+                let perfect = score(&y, 0.);
+                assert_eq!(perfect.support, w);
+                assert!((perfect.f_score - 1.).abs() <= 2e-15);
+                let missed = score(&array![0, 1, 0], w);
+                let expected = if beta.is_infinite() {
+                    0.5
+                } else {
+                    (1. + beta * beta) / (1. + 2. * beta * beta)
+                };
+                assert!((missed.f_score - expected).abs() <= 2e-15);
+                for s in [missed, perfect] {
+                    assert!((0.0..=1.).contains(&s.f_score));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn class_ratios_allow_empty_support_and_extreme_weights() {
     use native::precision_recall_fscore_support as scores;
     let y = array![2, 2, 3];

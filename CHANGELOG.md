@@ -180,6 +180,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Weighted F-beta scores retain the proportions of very small class
+  counts, including for fractional beta
+  ([#866](https://github.com/dmoliveira/scikit-learn-in-rust/issues/866)).
 - Python `TunedThresholdClassifierCV` and `FixedThresholdClassifier` keep the
   cutoff precise when comparing `float16` or `float32` probabilities and margins
   ([#845](https://github.com/dmoliveira/scikit-learn-in-rust/issues/845)).

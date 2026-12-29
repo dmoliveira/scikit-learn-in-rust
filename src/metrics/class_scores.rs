@@ -4,6 +4,7 @@ use crate::{
     Labels, Result, Vector,
     sample_weight::{self, Rules},
 };
+use libm::{frexp, scalbn};
 use std::collections::BTreeMap;
 
 /// Undefined ratios are NaN. Support is the actual mass of the selected class.
@@ -38,6 +39,8 @@ impl Mass {
             } else {
                 0.
             }
+        } else if self.correct == self.predicted && self.correct == self.actual {
+            1.
         } else {
             // Keep both multipliers <= 1, even for a very large beta.
             let (a, b, r) = if beta <= 1. {
@@ -49,10 +52,16 @@ impl Mass {
             let weighted = r * (r * b);
             let factor = 1. + r * r;
             let denom = a + weighted;
-            if denom.is_infinite() {
-                (0.5 * factor * self.correct) / (0.5 * a + 0.5 * weighted)
-            } else if denom.is_subnormal() {
-                (self.correct / denom) * factor
+            if self.correct.is_subnormal() || denom.is_infinite() {
+                // Form a + r² b in common binary units. Even r * b can
+                // round to zero for a rare class. Scale the quotient last
+                // so that a tiny numerator survives a large denominator.
+                let (m, i) = frexp(r);
+                let (n, j) = frexp(b);
+                let (hits, k) = frexp(self.correct);
+                let exponent = frexp(a).1.max(j + 2 * i);
+                let total = scalbn(a, -exponent) + scalbn(m * m * n, j + 2 * i - exponent);
+                scalbn(factor * hits / total, k - exponent)
             } else {
                 (factor * self.correct) / denom
             }

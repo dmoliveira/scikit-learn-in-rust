@@ -10,6 +10,17 @@ from sklearn.exceptions import UndefinedMetricWarning
 from sklearn_rust import metrics as rust
 
 
+@pytest.mark.parametrize("beta", [.125, .5, .9, 1., 1.5, 2., 8.])
+def test_tiny_positive_support_keeps_fbeta_in_range(beta):
+    for units in [1, 2, 3, 7, 31]:
+        w = float(np.nextafter(0., 1.)) * units
+        perfect = rust.fbeta_score([0, 1], [0, 1], beta=beta, sample_weight=[1., w])
+        assert 0 <= perfect <= 1
+        assert_allclose(perfect, 1., rtol=0, atol=2e-15)
+        missed = rust.fbeta_score([0, 1, 1], [0, 1, 0], beta=beta, sample_weight=[1., w, w])
+        assert_allclose(missed, (1 + beta**2) / (1 + 2 * beta**2), rtol=0, atol=2e-15)
+
+
 @pytest.mark.parametrize("average", [None, "micro", "macro", "weighted"])
 @pytest.mark.parametrize("zero_division", [0, 1, np.nan])
 @pytest.mark.parametrize("beta", [0., .5, 1., 2., np.inf])
