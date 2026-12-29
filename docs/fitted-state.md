@@ -142,6 +142,11 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   and [out-of-bag votes](#when-does-zero-mean-no-votes). A model trained
   on finite CSR rows can score dense rows after reload, and vice versa.
   The training column index is discarded before the model is returned.
+  For [multiple outputs](../tests/multi_trees.rs), a regression leaf stores
+  one mean per column. A classification leaf stores consecutive distributions
+  in target order. Reload checks each distribution against the corresponding
+  class vocabulary, including in the forest's out-of-bag votes. Single-output
+  models keep their existing checkpoint layout.
 - `RandomTreesEmbedding` checks the partition, leaf ranks and training
   counts on reload, then reconstructs the indicator offsets. Dense and
   finite CSR queries share the same [column names](../examples/anomaly_forest.md#which-tree-owns-column-three).

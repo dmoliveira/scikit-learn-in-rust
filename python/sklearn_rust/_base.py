@@ -655,3 +655,21 @@ class _Classifier(_Estimator):
 
     def score(self, X: ArrayLike, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
         return metrics.accuracy_score(y, self.predict(X), sample_weight=sample_weight)
+
+    @staticmethod
+    def _score_outputs(y: ArrayLike, actual: NDArray[Any], sample_weight: ArrayLike | None) -> float:
+        """One label per row or exact matches across all indicator columns."""
+        target = _label_array(y)
+        if actual.ndim == 1:
+            if target.ndim == 2 and target.shape[1] == 1:
+                target = target[:, 0]
+            return metrics.accuracy_score(target, actual, sample_weight=sample_weight)
+        if target.shape != actual.shape:
+            raise ValueError("Expected one label per sample and output")
+        for values in (target, actual):
+            if (values.dtype.kind not in "biuf" or not _valid_label_numbers(values, discrete=True)
+                    or np.unique(values).size > 2):
+                raise ValueError("multiclass-multioutput is not supported")
+        target, actual = _label_pair(target, actual)
+        matches = np.all(target == actual, axis=1)
+        return metrics.accuracy_score(np.ones_like(matches), matches, sample_weight=sample_weight)

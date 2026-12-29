@@ -15,6 +15,8 @@ from sklearn_rust import (
 )
 from sklearn_rust._row_types import _DenseOrCSR, _SparseRows
 
+Probabilities = NDArray[np.float64] | list[NDArray[np.float64]]
+
 
 class ClassTree(DecisionTreeClassifier):
     pass
@@ -44,7 +46,7 @@ def sparse_check(x: _SparseRows, labels: NDArray[np.int64], weights: NDArray[np.
     tree = assert_type(ClassTree().fit(x, labels, weights), ClassTree)
     assert_type(tree.apply(x), NDArray[np.intp])
     assert_type(tree.predict(x), NDArray[Any])
-    assert_type(tree.predict_log_proba(x), NDArray[np.float64])
+    assert_type(tree.predict_log_proba(x), Probabilities)
     assert_type(tree.score(x, labels), float)
     forest = assert_type(Regressor().fit(x, weights), Regressor)
     assert_type(forest.predict(x), NDArray[np.float64])
@@ -96,18 +98,23 @@ def check() -> None:
         ),
         ClassTree,
     )
-    assert_type(tree.classes_, NDArray[Any])
-    assert_type(tree.n_classes_, int)
+    assert_type(tree.classes_, NDArray[Any] | list[NDArray[Any]])
+    assert_type(tree.n_classes_, int | NDArray[np.intp] | list[int])
     assert_type(tree.n_outputs_, int)
     assert_type(tree.feature_importances_, NDArray[np.float64])
     assert_type(tree.predict(query), NDArray[Any])
-    assert_type(tree.predict_proba(query), NDArray[np.float64])
-    assert_type(tree.predict_log_proba(query), NDArray[np.float64])
+    p = assert_type(tree.predict_proba(query), Probabilities)
+    assert_type(tree.predict_log_proba(query), Probabilities)
     assert_type(tree.apply(query), NDArray[np.intp])
     assert_type(tree.score(x, labels), float)
     assert_type(tree.get_depth(), int)
     assert_type(tree.get_n_leaves(), int)
-    assert tree.predict_proba(query).shape == (len(query), 3)
+    assert isinstance(p, np.ndarray) and p.shape == (len(query), 3)
+    indicator = np.column_stack([labels == 0, labels == 1])
+    multi = assert_type(tree.fit(x, indicator), ClassTree)
+    blocks = assert_type(multi.predict_proba(query), Probabilities)
+    assert isinstance(blocks, list) and blocks[1].shape == (len(query), 2)
+    assert_type(multi.score(x, indicator, weights), float)
 
     forest = assert_type(
         Regressor(n_estimators=np.int64(7), max_features=.7, random_state=11).fit(x, target),
@@ -130,10 +137,10 @@ def check() -> None:
 
     assert_type(DecisionTreeRegressor(random_state=5).fit(x, target).predict(query), NDArray[np.float64])
     assert_type(ExtraTreeRegressor(random_state=5).fit(x, target).apply(query), NDArray[np.intp])
-    assert_type(ExtraTreeClassifier(random_state=5).fit(x, labels).predict_proba(query), NDArray[np.float64])
+    assert_type(ExtraTreeClassifier(random_state=5).fit(x, labels).predict_proba(query), Probabilities)
     assert_type(RandomForestClassifier(5, random_state=5).fit(x, labels).predict(query), NDArray[Any])
     assert_type(RandomForestRegressor(5, random_state=5).fit(x, target).predict(query), NDArray[np.float64])
-    assert_type(ExtraTreesClassifier(5, random_state=5).fit(x, labels).predict_proba(query), NDArray[np.float64])
+    assert_type(ExtraTreesClassifier(5, random_state=5).fit(x, indicator).predict_proba(query), Probabilities)
     bag = assert_type(Bag(n_estimators=3, random_state=0).fit(x, labels), Bag)
     assert_type(bag.n_classes_, int)
     assert_type(bag.estimators_features_, list[NDArray[np.intp]])

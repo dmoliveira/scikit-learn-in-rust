@@ -759,6 +759,17 @@ gets a prediction using only trees that skipped it. Check `oob_counts_` for
 rows without votes. The [forest lab](https://dmoliveira.github.io/scikit-learn-in-rust/#models/forest)
 uses [32 trees trained in Rust](examples/forest_surface.rs) when the site is built.
 
+For a matrix of targets, use `fit_multiple(&x, &y, weights)` in Rust or
+`fit(X, y)` in Python. Each tree chooses a single partition by averaging
+impurity across the outputs. For example, given input columns `a` and `b`
+and targets `[a, b, 4 + b]` on the four equally weighted binary input pairs,
+a depth-one tree chooses `b`. Its prediction for `a` is the mean `0.5` in
+regression and the smaller tied class `0` in classification.
+[`predict_proba` returns one matrix per output](tests/multi_trees.rs).
+Forest members share the draw across outputs. Python supports out-of-bag
+scores for multiple regression targets and for multilabel indicators with
+equal class counts. Check [the shapes and scoring examples](tests/test_multi_trees.py).
+
 These eight estimators accept dense or CSR inputs in Rust, and dense or
 SciPy sparse inputs in Python. You can train on one layout and query with
 the other. Dense NaNs follow learned branches. Sparse values must be
