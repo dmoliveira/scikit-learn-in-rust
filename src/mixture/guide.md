@@ -30,9 +30,9 @@ finite number via `Some`. The Normal-Wishart prior fixes the mean at the
 training mean, mean precision at 1, degrees of freedom at the feature count
 and inverse scale at the unbiased sample covariance. For a singular sample
 covariance we add `reg_covar` to its diagonal to obtain a proper prior.
-If Cholesky gives a suspiciously small positive pivot, the fit checks the
-rank of the centered, column-scaled observations with pivoted QR before
-applying that correction.
+If the Cholesky factor cannot rule out a numerical rank deficiency, the
+fit checks the rank of the centered, column-scaled observations with
+pivoted QR before applying that correction.
 
 `lower_bounds()` records the mean log likelihood at each EM expectation step
 or the simplified variational evidence bound (total, omitting fixed terms).

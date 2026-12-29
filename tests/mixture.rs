@@ -110,6 +110,43 @@ fn variational_prior_regularizes_dependent_columns_once() -> Result<()> {
 }
 
 #[test]
+fn prior_regularization_is_independent_of_elimination_order() -> Result<()> {
+    // Column 1 = 2 * (column 0 - column 2). Eliminating the first two
+    // columns can magnify the rounding error in the final pivot.
+    let rows = array![
+        [0., -0.25, 0.125],
+        [0., 0.25, -0.125],
+        [1., 2., 0.],
+        [-1., -2., 0.],
+        [0., 0., 0.],
+        [0., 0., 0.],
+        [0., 0., 0.]
+    ];
+    for order in [[0, 1, 2], [1, 2, 0], [2, 0, 1]] {
+        let x = Matrix::from_shape_fn(rows.dim(), |(i, j)| rows[[i, order[j]]]);
+        let cfg = BayesianGaussianMixture {
+            reg_covar: 1.,
+            ..Default::default()
+        };
+        let fit = cfg.fit(&x)?;
+        for j in 0..3 {
+            let scatter = x.column(j).dot(&x.column(j));
+            let expected = (scatter + scatter / 6. + 8.) / 10.;
+            assert!((fit.covariances()[0][[j, j]] - expected).abs() < 1e-12);
+        }
+        assert!(
+            BayesianGaussianMixture {
+                reg_covar: 0.,
+                ..cfg
+            }
+            .fit(&x)
+            .is_err()
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn tail_posteriors_preserve_relative_weights_and_separation() -> Result<()> {
     let x = array![[-1., 0.], [1., 0.], [1., 0.], [1., 0.]];
     let model = GaussianMixture {

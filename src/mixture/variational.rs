@@ -11,10 +11,10 @@ pub(super) struct Prior {
     inverse_scale: Matrix,
 }
 
-// A singular covariance can acquire a tiny positive Cholesky pivot from
-// rounding. Check suspect pivots against the centered observations before
-// changing the prior: squaring the condition number can also make a valid
-// direction look singular. Scale columns independently to respect units.
+// A singular covariance can acquire positive Cholesky pivots from rounding.
+// Check suspect factorizations against the centered observations: forming
+// a Gram matrix squares the condition number. Scale columns independently
+// so that changing units cannot trigger the correction.
 fn needs_regularization(centered: &Matrix, covariance: &Matrix) -> bool {
     let (n, p) = centered.dim();
     if n <= p {
@@ -24,10 +24,28 @@ fn needs_regularization(centered: &Matrix, covariance: &Matrix) -> bool {
         return true;
     };
     let tol = n as f64 * f64::EPSILON;
-    if (0..p).all(|j| factor.l_dirty()[(j, j)].powi(2) > tol * covariance[[j, j]]) {
+    let scales = covariance.diag().mapv(f64::sqrt);
+    // An earlier near-dependence can amplify roundoff in a later pivot.
+    // For L = diag(scales)^-1 * chol, bound |L^-1 b| by forward substitution
+    // with |b_i| <= 1. The sum of squared bounds limits ||L^-1||_2^2,
+    // the inverse smallest eigenvalue of the correlation matrix. Its
+    // entrywise rounding errors can add up across all p features.
+    let chol = factor.l_dirty();
+    let mut bounds = Vec::with_capacity(p);
+    let mut norm2 = 0.;
+    for i in 0..p {
+        let mut bound = scales[i];
+        for j in 0..i {
+            bound += chol[(i, j)].abs() * bounds[j];
+        }
+        bound /= chol[(i, i)];
+        bounds.push(bound);
+        norm2 += bound * bound;
+    }
+    if norm2 * p as f64 * tol < 1. {
         return false;
     }
-    let scales = covariance.diag().mapv(f64::sqrt);
+    drop(factor);
     let design = DMatrix::from_fn(n, p, |i, j| centered[[i, j]] / scales[j]);
     let r = design.col_piv_qr().unpack_r();
     let cutoff = tol * r[(0, 0)].abs();
