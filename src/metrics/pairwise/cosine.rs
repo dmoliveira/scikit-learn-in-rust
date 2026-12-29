@@ -42,6 +42,20 @@ impl Norm {
     }
 }
 
+/// Query a single set of validated rows without building an all-pairs
+/// matrix. A zero row has unit distance to every other row, even a duplicate.
+pub(crate) fn cosine_distance(x: Features<'_>) -> impl Fn(usize, usize) -> f64 {
+    let norms: Vec<_> = (0..x.shape().0).map(|i| Norm::for_row(x, i)).collect();
+    move |i, j| {
+        if i == j {
+            return 0.;
+        }
+        let (u, v) = (norms[i], norms[j]);
+        let dot = products(x, i, x, j, |a, b| (a / u.scale) * (b / v.scale));
+        (1. - dot / (u.length * v.length)).clamp(0., 2.)
+    }
+}
+
 pub(super) struct Norms {
     left: Vec<Norm>,
     right: Vec<Norm>,
@@ -164,7 +178,7 @@ fn products(
     product: impl Fn(f64, f64) -> f64,
 ) -> f64 {
     match (x, y) {
-        (Features::Dense(_), Features::Dense(_)) => unreachable!(),
+        (Features::Dense(_), Features::Dense(_)) => super::sum(x, i, y, j, product),
         (Features::Sparse(a), Features::Dense(b)) => {
             a.row(i).map(|(k, u)| product(u, b[[j, k]])).sum()
         }

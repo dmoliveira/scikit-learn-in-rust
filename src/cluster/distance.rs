@@ -1,7 +1,7 @@
 //! Validated distances on borrowed feature rows. A cosine query reuses the
 //! norms; paired sparse rows traverse only the union of their supports.
 use crate::{
-    Result, Vector,
+    Matrix, Result, Vector,
     csr::Features,
     metrics::pairwise::{euclidean_distance, minkowski_distance, squared_distance, sum},
     neighbors::{Graph, Index, NearestNeighbors, finish_neighbors, push_neighbor},
@@ -28,6 +28,27 @@ pub(crate) struct Distances<'a> {
     norms: Vec<f64>,
 }
 
+// Callers validate the feature shape and finiteness first. For values
+// equal within tolerance, use the upper triangle in both directions.
+pub(super) fn precomputed(x: Features<'_>) -> Result<&Matrix> {
+    let Features::Dense(a) = x else {
+        return Err("expected dense precomputed distances");
+    };
+    let n = a.nrows();
+    if a.ncols() != n
+        || (0..n).any(|i| {
+            a[[i, i]] != 0.
+                || (0..i).any(|j| {
+                    let (u, v) = (a[[i, j]], a[[j, i]]);
+                    u < 0. || v < 0. || (u - v).abs() > 1e-10 * u.max(v).max(1.)
+                })
+        })
+    {
+        return Err("expected square symmetric nonnegative distances with zero diagonal");
+    }
+    Ok(a)
+}
+
 impl<'a> Distances<'a> {
     pub fn new(x: Features<'a>, metric: DistanceMetric) -> Result<Self> {
         x.validate(|_| true)?;
@@ -39,20 +60,7 @@ impl<'a> Distances<'a> {
         let n = x.shape().0;
         let mut norms = vec![];
         if metric == DistanceMetric::Precomputed {
-            let Features::Dense(a) = x else {
-                return Err("expected dense precomputed distances");
-            };
-            if a.ncols() != n
-                || (0..n).any(|i| {
-                    a[[i, i]] != 0.
-                        || (0..i).any(|j| {
-                            let (u, v) = (a[[i, j]], a[[j, i]]);
-                            u < 0. || v < 0. || (u - v).abs() > 1e-10 * u.max(v).max(1.)
-                        })
-                })
-            {
-                return Err("expected square symmetric nonnegative distances with zero diagonal");
-            }
+            precomputed(x)?;
         } else if metric == DistanceMetric::Cosine {
             for i in 0..n {
                 let mut norm = 0_f64;

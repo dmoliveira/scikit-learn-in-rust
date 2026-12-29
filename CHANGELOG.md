@@ -13,6 +13,11 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Choose [DBSCAN distances](docs/sample-weights.md#how-far-is-the-border)
+  with `partition_with_metric` in Rust or `metric` in Python. Dense and
+  sparse features support Manhattan, Minkowski, squared Euclidean and cosine
+  alongside Euclidean. Precomputed distances require a dense matrix
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Limit the leaves in a decision tree, extra tree, forest or gradient
   boosting stage with `with_max_leaf_nodes` in Rust or `max_leaf_nodes`
   in Python. [See which branch gets the last split](docs/sample-weights.md#which-branch-gets-the-last-split)

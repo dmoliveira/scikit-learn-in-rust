@@ -1,4 +1,6 @@
-"""Euclidean clustering, including weighted dense and CSR centroid updates."""
+"""Clustering, including weighted dense and CSR centroid updates."""
+import warnings
+from numbers import Real
 from typing import Any, Mapping, TypeVar, overload
 
 import numpy as np
@@ -178,20 +180,56 @@ class MiniBatchKMeans(_Centroids):
 
 
 class DBSCAN(_Estimator):
-    """Cluster dense or sparse rows within eps, including self. Noise has label -1."""
+    """Cluster rows within eps, including self. Noise has label -1.
+
+    Dense and sparse features support Euclidean, squared Euclidean, Manhattan,
+    Minkowski (explicit p >= 1) and cosine distances. Precomputed distances
+    require a dense symmetric matrix with zero diagonal.
+    """
     _estimator_type = "clusterer"
-    _sparse_input = True
-    _params = ("eps", "min_samples")
+    _pairwise_input = property(lambda self: self.metric == "precomputed")
+    _sparse_input = property(lambda self: not self._pairwise_input)
+    _params = ("eps", "min_samples", "metric", "metric_params", "p")
+    # Defaults for saved estimators from the Euclidean-only wrapper.
+    metric: str = "euclidean"
+    metric_params: Mapping[str, _Number] | None = None
+    p: _Number | None = None
     labels_: NDArray[np.intp]
     core_sample_indices_: NDArray[np.intp]
     components_: np.ndarray[tuple[int, int], np.dtype[Any]] | _SparseRows
     n_clusters_: int
 
-    def __init__(self, eps: _Number = 0.5, *, min_samples: _Count = 5) -> None:
+    def __init__(self, eps: _Number = 0.5, *, min_samples: _Count = 5,
+                 metric: str = "euclidean", metric_params: Mapping[str, _Number] | None = None,
+                 p: _Number | None = None) -> None:
         self.eps = eps
         self.min_samples = min_samples
+        self.metric, self.metric_params, self.p = metric, metric_params, p
+
+    def _exponent(self) -> float:
+        if not isinstance(self.metric, str) or self.metric not in (
+                "euclidean", "l2", "sqeuclidean", "manhattan", "l1", "cityblock",
+                "minkowski", "cosine", "precomputed"):
+            raise ValueError("Unsupported DBSCAN metric")
+        params = {} if self.metric_params is None else self.metric_params
+        if not isinstance(params, Mapping) or (params and (
+                self.metric != "minkowski" or set(params) != {"p"})):
+            raise ValueError("Only Minkowski p is supported in metric_params")
+        if self.p is not None and (
+                not isinstance(self.p, Real) or isinstance(self.p, bool) or not self.p > 0):
+            raise ValueError("p must be a positive number or None")
+        if self.metric != "minkowski":
+            return 2.
+        if "p" in params and self.p is not None:
+            warnings.warn("Parameter p is found in metric_params. The corresponding parameter "
+                          "from __init__ is ignored.", SyntaxWarning, stacklevel=3)
+        p = params.get("p", self.p)
+        if not isinstance(p, Real) or isinstance(p, bool) or not 1 <= p < float("inf"):
+            raise ValueError("Minkowski distance requires finite p >= 1")
+        return float(p)
 
     def fit(self: _Density, X: _Rows, y: object = None, sample_weight: ArrayLike | None = None) -> _Density:
+        p = self._exponent()
         x = self._checked_matrix(X)
         if hasattr(x, "tocsr"):
             x = _csr_rows(x)
@@ -201,7 +239,7 @@ class DBSCAN(_Estimator):
             raise ValueError("DBSCAN requires numeric features")
         weights = _weight_vector(sample_weight, x.shape[0])
         minimum = _integer(self.min_samples, "min_samples", 1)
-        labels, core, count = _native.dbscan(_features(x), self.eps, minimum, weights)
+        labels, core, count = _native.dbscan(_features(x), self.eps, minimum, self.metric, p, weights)
         core = core.view(np.intp)
         # Gather from the rows used for clustering. With no core rows
         # scikit-learn returns an empty dense float64 matrix even for CSR.

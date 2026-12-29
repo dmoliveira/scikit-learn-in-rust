@@ -9,6 +9,7 @@ use rayon::prelude::*;
 
 mod cosine;
 mod distance;
+pub(crate) use cosine::cosine_distance;
 pub(crate) use distance::{euclidean_distance, minkowski_distance};
 
 /// Euclidean distances over jointly observed entries, scaled by the square

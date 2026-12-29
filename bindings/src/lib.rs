@@ -2,7 +2,7 @@
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2, ToPyArray};
 use pyo3::{exceptions::PyValueError, prelude::*};
 use sklearn_rust::{
-    cluster::DBSCAN,
+    cluster::{DBSCAN, DistanceMetric},
     linear_model::{ElasticNet, LinearModel, RidgeStats},
     naive_bayes::{GaussianBatch, GaussianNB},
     neighbors::KernelDensity,
@@ -409,12 +409,18 @@ fn dbscan<'py>(
     x: &features::Input,
     eps: f64,
     min_samples: usize,
+    metric: &str,
+    p: f64,
     weights: Option<Y<'_>>,
 ) -> PyResult<DensityPartition<'py>> {
+    let metric = match metric {
+        "sqeuclidean" => DistanceMetric::SquaredEuclidean,
+        name => reachability::distance(name, p)?,
+    };
     let weights = weights.map(|v| v.as_array().to_owned());
     let cfg = DBSCAN { eps, min_samples };
     let fit = py
-        .detach(|| cfg.partition(x.view(), weights.as_ref()))
+        .detach(|| cfg.partition_with_metric(x.view(), metric, weights.as_ref()))
         .map_err(invalid)?;
     Ok((
         fit.labels.into_pyarray(py),

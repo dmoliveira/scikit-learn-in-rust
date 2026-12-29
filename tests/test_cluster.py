@@ -42,7 +42,7 @@ def test_dbscan_nonconvex_partition_and_outliers(weighted):
     model = rust.DBSCAN(**kwargs)
     ref = DBSCAN(**kwargs).fit(x, sample_weight=w)
     pred = model.fit_predict(x, sample_weight=w)
-    assert clone(model).get_params() == kwargs
+    assert clone(model).get_params() == dict(kwargs, metric="euclidean", p=None, metric_params=None)
     assert adjusted_rand_score(ref.labels_, pred) == 1
     assert_array_equal(pred == -1, ref.labels_ == -1)
     assert_array_equal(model.core_sample_indices_, ref.core_sample_indices_)

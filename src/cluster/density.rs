@@ -1,8 +1,11 @@
+use super::{DistanceMetric, distance::precomputed};
 use crate::{
     Array1, Axis, Matrix, Result, Vector,
     binary_units::{common_unit, integer},
     csr::{CsrMatrix, Features},
-    metrics::pairwise::euclidean_distance,
+    metrics::pairwise::{
+        cosine_distance, euclidean_distance, minkowski_distance, squared_distance, sum,
+    },
     reduction::roundoff,
     sample_weight::{self, Rules},
 };
@@ -10,7 +13,7 @@ use num_bigint::BigInt;
 use rayon::prelude::*;
 use std::collections::HashMap;
 
-/// Exact, inclusive-radius Euclidean DBSCAN. The query itself counts toward
+/// Exact, inclusive-radius DBSCAN. The query itself counts toward
 /// `min_samples`. Auxiliary storage is linear in the row count plus, for
 /// CSR, the number of distinct stored columns. Distance work can be quadratic.
 #[derive(Clone, Copy, Debug)]
@@ -78,23 +81,66 @@ impl DBSCAN {
         x: impl Into<Features<'a>>,
         weights: Option<&Vector>,
     ) -> Result<DensityPartition> {
+        self.partition_with_metric(x, DistanceMetric::Euclidean, weights)
+    }
+
+    /// Choose a distance for the inclusive `eps` cutoff. For squared
+    /// Euclidean distances specify `eps` in squared units. Minkowski `p`
+    /// must be finite and at least one. Under cosine distance a zero row
+    /// is one unit from any other row. Precomputed distances must form
+    /// a dense symmetric nonnegative matrix with a zero diagonal.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, cluster::{DBSCAN, DistanceMetric}};
+    /// let x = array![[0., 0.], [3., 4.], [9., 9.]];
+    /// let rule = DBSCAN::new(5.).with_min_samples(2);
+    /// assert_eq!(rule.fit_predict(&x)?, array![0, 0, -1]);
+    /// let fit = rule.partition_with_metric(&x, DistanceMetric::Manhattan, None)?;
+    /// assert_eq!(fit.labels, array![-1, -1, -1]);
+    /// # Ok::<_, &'static str>(())
+    /// ```
+    pub fn partition_with_metric<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        metric: DistanceMetric,
+        weights: Option<&Vector>,
+    ) -> Result<DensityPartition> {
         let x = x.into();
-        let (n, p) = x.shape();
+        let (n, width) = x.shape();
         sample_weight::check(weights, n, Rules::SIGNED)?;
         x.validate(|_| true)?;
         if !self.eps.is_finite() || self.eps <= 0. || self.min_samples == 0 {
             return Err("eps and min_samples must be positive");
         }
+        // Cosine and precomputed distances have no coordinate bound.
+        // In particular two very different magnitudes can be parallel.
+        let eps = self.eps;
+        let radius = match metric {
+            DistanceMetric::Precomputed => {
+                let d = precomputed(x)?;
+                return self.expand(n, weights, |_| 0..n, |i, j| d[[i.min(j), i.max(j)]] <= eps);
+            }
+            DistanceMetric::Cosine => {
+                let d = cosine_distance(x);
+                return self.expand(n, weights, |_| 0..n, |i, j| d(i, j) <= eps);
+            }
+            DistanceMetric::Minkowski(p) if !p.is_finite() || p < 1. => {
+                return Err("Minkowski p must be finite and at least one");
+            }
+            // Round the projection outwards; check the original cutoff below.
+            DistanceMetric::SquaredEuclidean => eps.sqrt().next_up(),
+            _ => eps,
+        };
         // Project onto the widest coordinate. Any true neighbor lies within
         // this one-dimensional window, even for duplicate or boundary points.
         let projected;
         let (key, groups) = match x {
             Features::Dense(rows) => {
-                let (axis, groups) = dense_projection(rows, self.eps);
+                let (axis, groups) = dense_projection(rows, radius);
                 (rows.column(axis), groups)
             }
             Features::Sparse(rows) => {
-                let (axis, groups) = sparse_projection(rows, self.eps);
+                let (axis, groups) = sparse_projection(rows, radius);
                 projected = Vector::from_shape_fn(n, |i| rows.value(i, axis));
                 (projected.view(), groups)
             }
@@ -117,11 +163,43 @@ impl DBSCAN {
         };
         let candidates = |i: usize| {
             let order = buckets.as_ref().map_or(order.as_slice(), |b| b[i]);
-            let lo = order.partition_point(|&j| key[j] - key[i] < -self.eps);
-            let hi = order.partition_point(|&j| key[j] - key[i] <= self.eps);
+            let lo = order.partition_point(|&j| key[j] - key[i] < -radius);
+            let hi = order.partition_point(|&j| key[j] - key[i] <= radius);
             order[lo..hi].iter().copied()
         };
-        let within = |i, j| i == j || p == 1 || euclidean_distance(x, i, x, j) <= self.eps;
+        let within = |i, j| {
+            if i == j || (width == 1 && metric != DistanceMetric::SquaredEuclidean) {
+                return true;
+            }
+            match metric {
+                DistanceMetric::Euclidean | DistanceMetric::Minkowski(2.) => {
+                    euclidean_distance(x, i, x, j) <= eps
+                }
+                DistanceMetric::Manhattan | DistanceMetric::Minkowski(1.) => {
+                    minkowski_distance(x, i, x, j, 1.) <= eps
+                }
+                DistanceMetric::Minkowski(p) => {
+                    // Scale first: eps^p can overflow or round to zero.
+                    sum(x, i, x, j, |a, b| ((a - b).abs() / eps).powf(p)) <= 1.
+                }
+                DistanceMetric::SquaredEuclidean if eps.is_subnormal() => {
+                    euclidean_distance(x, i, x, j) <= eps.sqrt()
+                }
+                DistanceMetric::SquaredEuclidean => squared_distance(x, i, x, j) <= eps,
+                DistanceMetric::Cosine | DistanceMetric::Precomputed => unreachable!(),
+            }
+        };
+        self.expand(n, weights, candidates, within)
+    }
+
+    // All metrics share the signed core decision and the same border tie rule.
+    fn expand<I: Iterator<Item = usize> + Clone>(
+        &self,
+        n: usize,
+        weights: Option<&Vector>,
+        candidates: impl Fn(usize) -> I + Sync,
+        within: impl Fn(usize, usize) -> bool + Sync,
+    ) -> Result<DensityPartition> {
         let core: Vec<bool> = (0..n)
             .into_par_iter()
             .map(|i| {
