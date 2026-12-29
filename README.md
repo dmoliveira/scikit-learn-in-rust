@@ -1258,7 +1258,16 @@ for `KNNImputer` and `IterativeImputer`. `SimpleImputer` takes a third
 argument to request indicators: `rule.fit_with_marker(&rows, -99., true)`.
 The default marker is NaN. With a finite marker all readings must be finite.
 
-`SimpleImputer` learns means or medians from training rows.
+`SimpleImputer` learns means, medians or the most frequent number in
+each column. With `Strategy::MostFrequent` (`strategy="most_frequent"`),
+the smallest value wins a tie. For example, `[-2, 0, 0, -2]` gives `-2`,
+even if CSR omits both zeros. To use a fixed value, choose
+`Strategy::Constant(-3.)` in Rust or `strategy="constant", fill_value=-3`
+in Python. The constant must be finite. Python defaults to zero.
+For `most_frequent`, Python `SimpleImputer` rejects observed integers
+that would round on conversion to `f64`. This keeps distinct readings
+from being counted as a single value.
+
 `KNNImputer` uses a different donor set for each missing column. It compares the
 coordinates both rows observed, falling back to the training mean if none
 overlap. Each worker keeps at most twice `k` candidates per missing column.
@@ -1290,7 +1299,8 @@ empty, `KNNImputer(add_indicator=True)` maps `["age", "height"]` to
 `age` stays first. Unlike scikit-learn 1.10, the wrapper names that retained
 zero column too. [Column order checks →](tests/test_imputation.py)
 
-`IterativeImputer` starts with means or medians. Each round estimates one
+`IterativeImputer` accepts the same four choices for `initial_strategy`.
+`fill_value` sets the constant in Python. Each round estimates one
 column at a time from the current values of the others, using Bayesian ridge
 on rows with an observed target. A fitted chain stores the linear predictors
 in order and replays them on new rows. Use `fit_with_linear` to supply a

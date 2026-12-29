@@ -50,7 +50,7 @@ def test_nested_cancellation_preserves_column_means_and_predictions(restore):
 
 
 @pytest.mark.parametrize("container", [sparse.csr_matrix, sparse.csc_matrix, sparse.csr_array, sparse.csc_array])
-@pytest.mark.parametrize("strategy", ["mean", "median"])
+@pytest.mark.parametrize("strategy", ["mean", "median", "most_frequent", "constant"])
 @pytest.mark.parametrize("add,keep", [(True, False), (True, True), (False, False), (False, True)])
 def test_storage_follows_the_query_but_the_schema_follows_training(container, strategy, add, keep):
     options = dict(strategy=strategy, add_indicator=add, keep_empty_features=keep)
@@ -160,6 +160,27 @@ def test_indicator_sparse_equality_and_duplicate_reduction_leave_input_intact():
         assert x.nnz == 4
 
 
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_array, sparse.csc_matrix])
+def test_modes_and_constant_fills_include_blank_coordinates(make, restore):
+    x = np.array([[-2, 2, -9], [0, 0, -9], [0, 0, -9], [-2, 2, -9]], dtype=np.int16)
+    q = np.array([[-9, -9, -9], [0, 0, 12]], dtype=np.int16)
+    for strategy, value, stats in [("most_frequent", None, [-2, 0, 0]),
+                                   ("constant", -5, [-5, -5, -5])]:
+        options = dict(missing_values=-9, strategy=strategy, fill_value=value,
+                       keep_empty_features=True, add_indicator=True)
+        model = clone(rust.SimpleImputer(**options)).fit(make(x))
+        ref = impute.SimpleImputer(**options).fit(x)
+        assert_array_equal(model.statistics_, stats)
+        saved = restore(model).set_params(fill_value=99)
+        expected = ref.transform(q)
+        assert_array_equal(saved.transform(q), expected)
+        assert_array_equal(saved.transform(sparse.csr_array(q)).toarray(), expected)
+        assert_array_equal(saved.indicator_.features_, [2])
+    for bad in (2.5, 2., 40000):
+        with pytest.raises(ValueError, match="fill_value"):
+            rust.SimpleImputer(strategy="constant", fill_value=bad, missing_values=-9).fit(make(x))
+
+
 @pytest.mark.parametrize("strategy", ["mean", "median"])
 @pytest.mark.parametrize("keep", [True, False])
 def test_simple_marker_and_mask_follow_fit_across_layout_changes(strategy, keep, restore):
@@ -214,6 +235,19 @@ def test_simple_marker_uses_the_input_dtype_for_equality_and_validates_finite_da
         fit.transform(make([[1., np.nan]]))
 
 
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_array, sparse.coo_matrix])
+def test_modes_do_not_merge_distinct_integers_when_converting_to_double(make):
+    base = 2**63
+    rows = make(np.array([[base], [base + 1]] * 2 + [[4]] * 3 + [[7]], np.uint64))
+    # 4 wins, but converting base + 1 to double first would give base four votes.
+    with pytest.raises(ValueError, match="representable"):
+        rust.SimpleImputer(strategy="most_frequent", missing_values=7).fit(rows)
+    # A marker need not be exactly representable; it never enters the vote.
+    fit = rust.SimpleImputer(strategy="most_frequent", missing_values=base + 1).fit(rows)
+    assert_array_equal(fit.statistics_, [4.])
+    assert_array_equal(fit.transform(np.array([[base + 1]], np.uint64)), [[4.]])
+
+
 def test_simple_marker_combines_duplicate_entries_before_selection():
     data = np.array([2**63, 1, 2**63, 2], dtype=np.uint64)
     x = sparse.coo_array((data, ([0, 0, 1, 1], [1, 1, 1, 1])), shape=(2, 2))
@@ -229,7 +263,7 @@ def test_duplicate_coordinates_are_merged_before_missingness_is_decided():
     # coordinate with 8. Missing counts refer to rows, not stored entries.
     x = sparse.csr_matrix(([0., 5., -7., np.nan, 8., 6., 1.],
                            [2, 0, 0, 1, 1, 0, 1], [0, 5, 7, 7]), shape=(3, 3))
-    for strategy in ("mean", "median"):
+    for strategy in ("mean", "median", "most_frequent", "constant"):
         model = rust.SimpleImputer(strategy=strategy, add_indicator=True)
         expected = impute.SimpleImputer(strategy=strategy, add_indicator=True).fit_transform(x.toarray())
         filled = model.fit_transform(x)

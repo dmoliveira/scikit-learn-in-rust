@@ -1249,8 +1249,10 @@ comparison](../tests/test_sparse_scaling.py) with
 Suppose the first of three sensors never reported a value while training.
 `SimpleImputer` normally drops it. A later reading from that sensor
 cannot change the fitted width. With `keep_empty_features=True`, a
-missing reading gets a zero instead. In a JSON checkpoint, `null` means
-“drop this column” and `0` means “keep it with a zero fill.”
+missing reading gets zero for the mean, median or most frequent strategy,
+or the chosen constant for `strategy="constant"`. A later observed
+reading passes through. In a JSON checkpoint, `null` means “drop this
+column” and a finite number means “keep it with this fill.”
 
 The choice of imputer also affects what travels with the model:
 
@@ -1269,6 +1271,9 @@ The choice of imputer also affects what travels with the model:
   A fully missing row starts with the same fills and runs the same
   predictors whether you submit it alone or with other rows. A model
   trained with `max_iter=0` has no predictors, so it returns the fills.
+  Chains that retain empty features with a nonzero constant also save
+  `empty_fill`. Use a reader with constant-fill support for those records.
+  Earlier chains keep their zero fallback.
 
 ### Which values count as missing after reload?
 

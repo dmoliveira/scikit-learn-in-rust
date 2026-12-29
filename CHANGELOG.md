@@ -9,6 +9,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- `SimpleImputer` and the initial pass of `IterativeImputer` support numeric
+  modes and finite constants. In Python, use `most_frequent` or `constant`
+  with `fill_value`. In Rust, add `Strategy::MostFrequent` and
+  `Strategy::Constant(value)` arms to exhaustive matches
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Standalone `MissingIndicator` supports finite missing markers in Rust
   and Python. Python also accepts strings or `None` on object arrays and
   can force dense or CSC Boolean output. [Examples](docs/fitted-state.md#what-does-a-blank-sparse-reading-mean)
