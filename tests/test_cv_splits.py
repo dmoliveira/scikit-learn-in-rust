@@ -503,6 +503,32 @@ def test_threshold_scores_only_the_single_holdout(refit):
     assert_array_equal(actual.predict(x), expected.predict(x))
 
 
+@pytest.mark.parametrize("dtype", [np.float16, np.float32, np.float64])
+@pytest.mark.parametrize("method", ["predict_proba", "decision_function"])
+@pytest.mark.parametrize("cutoff", [.5, .50000001])
+def test_prefit_threshold_replays_the_scored_cutoff_without_rounding(dtype, method, cutoff):
+    class Prefit:
+        classes_ = np.array([0, 1])
+
+        def predict_proba(self, x):
+            return np.column_stack((1 - x[:, 0], x[:, 0]))
+
+        def decision_function(self, x):
+            return x[:, 0]
+
+    x = np.array([[.25], [.5], [.75]], dtype=dtype)
+    y = np.array([0, int(cutoff == .5), 1])
+    model = rust.TunedThresholdClassifierCV(
+        Prefit(), cv="prefit", refit=False, scoring="accuracy", response_method=method,
+        thresholds=[cutoff, .9], store_cv_results=True,
+    ).fit(x, y)
+    assert model.best_threshold_ == cutoff
+    assert model.best_score_ == model.cv_results_["scores"][0] == 1.
+    assert_array_equal(model.predict(x), y)
+    fixed = rust.FixedThresholdClassifier(Prefit(), threshold=cutoff, response_method=method)
+    assert_array_equal(fixed.predict(x), y)
+
+
 def test_threshold_averages_overlapping_folds_with_equal_weight():
     x = np.array([-2., -1., 1., 2., -1.5, 1.5, 1.1])[:, None]
     y = np.array([0, 0, 1, 1, 0, 1, 0])

@@ -393,32 +393,32 @@ def _private_search_copy(value: Any) -> Any:
 
 
 def _fit_score(est, x, y, train, test, routed, scorer, return_train, error_score, *, isolate=False):
+    def partition(features, rows, params):
+        block = _take_rows(x, features), _take_rows(y, rows), params
+        return _private_search_copy(block) if isolate else block
+
     start = perf_counter()
     fit_idx, score_idx = _fold_indices(est, x, train, test)
-    x_train, y_train, fit_params = _take_rows(x, fit_idx), _take_rows(y, train), routed.fit(train)
-    if isolate:
-        x_train, y_train, fit_params = _private_search_copy((x_train, y_train, fit_params))
+    fit_data = partition(fit_idx, train, routed.fit(train))
     try:
-        _with_target(est.fit, x_train, y_train, fit_params)
+        _with_target(est.fit, *fit_data)
     except Exception:
         if error_score == "raise":
             raise
         failed = float(error_score)
         return failed, failed if return_train else None, perf_counter() - start, 0., traceback.format_exc()
-    if not return_train:
-        del x_train, y_train  # By default the two feature copies need not coexist.
-    x_test, y_test, score_params = _take_rows(x, score_idx), _take_rows(y, test), routed.score(test)
-    if isolate:
-        x_test, y_test, score_params = _private_search_copy((x_test, y_test, score_params))
+    del fit_data
+    test_data = partition(score_idx, test, routed.score(test))
     fitted = perf_counter()
-    score = _score_value(scorer, est, x_test, y_test, score_params, error_score=error_score)
+    score = _score_value(scorer, est, *test_data, error_score=error_score)
     elapsed = perf_counter() - fitted
     # Match the reference: score_time covers only the held-out score.
-    train_params = routed.score(train) if return_train else None
-    if isolate and train_params is not None:
-        train_params = _private_search_copy(train_params)
-    training = (_score_value(scorer, est, x_train, y_train, train_params, error_score=error_score)
-                if return_train else None)
+    training = None
+    if return_train:
+        del test_data
+        # Fit can transform its block in place. Score fresh rows in the original units.
+        train_data = partition(fit_idx, train, routed.score(train))
+        training = _score_value(scorer, est, *train_data, error_score=error_score)
     return score, training, fitted - start, elapsed, None
 
 
@@ -986,6 +986,14 @@ class _ThresholdClassifier(_Classifier):
         margin = model.decision_function(X)
         return margin if pos == 1 else -margin
 
+    def _cutoff_scores(self, model, X, method, pos=1):
+        # A Python float cutoff can round down to a float16/32 response.
+        # Widen once per fold so tuning and prediction use the same boundary.
+        scores = np.asarray(self._scores(model, X, method, pos))
+        if scores.dtype.kind == "f" and scores.dtype.itemsize < 8:
+            return scores.astype(np.float64)
+        return scores
+
 
 class FixedThresholdClassifier(_ThresholdClassifier):
     """Threshold a binary probability (default 0.5) or signed margin (default 0)."""
@@ -1036,7 +1044,7 @@ class FixedThresholdClassifier(_ThresholdClassifier):
             raise _not_fitted()
         pos = self._positive(self.classes_)
         method, threshold = self._rule(self._delegate)
-        scores = self._scores(self._delegate, X, method, pos)
+        scores = self._cutoff_scores(self._delegate, X, method, pos)
         return np.where(scores >= threshold, self.classes_[pos], self.classes_[1 - pos])
 
 
@@ -1176,7 +1184,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 if len(m.classes_) != 2:
                     raise ValueError("Each training fold must contain both classes")
                 held_x = _take_rows(x, score_idx)
-            response = self._scores(m, held_x, method)
+            response = self._cutoff_scores(m, held_x, method)
             if automatic:
                 grid = _cutoff_grid(response.min(), response.max(), count)
             held_out = y_arr[test]
@@ -1220,5 +1228,5 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
         return self
 
     def predict(self, X):
-        pos_score = self._scores(self._delegate, X, self._fitted_response)
+        pos_score = self._cutoff_scores(self._delegate, X, self._fitted_response)
         return np.where(pos_score >= self.best_threshold_, self.classes_[1], self.classes_[0])
