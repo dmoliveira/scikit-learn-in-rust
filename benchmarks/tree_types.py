@@ -9,6 +9,7 @@ from sklearn_rust import (
     DecisionTreeClassifier, DecisionTreeRegressor, ExtraTreeClassifier, ExtraTreeRegressor,
     ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor,
     RandomTreesEmbedding,
+    GradientBoostingClassifier, GradientBoostingRegressor,
 )
 from sklearn_rust._row_types import _DenseOrCSR, _SparseRows
 
@@ -25,6 +26,10 @@ class Regressor(ExtraTreesRegressor):
     pass
 
 
+class Boost(GradientBoostingClassifier):
+    pass
+
+
 def sparse_check(x: _SparseRows, labels: NDArray[np.int64], weights: NDArray[np.float64]) -> None:
     tree = assert_type(ClassTree().fit(x, labels, weights), ClassTree)
     assert_type(tree.apply(x), NDArray[np.intp])
@@ -35,6 +40,14 @@ def sparse_check(x: _SparseRows, labels: NDArray[np.int64], weights: NDArray[np.
     assert_type(forest.predict(x), NDArray[np.float64])
     assert_type(forest.apply(x), NDArray[np.intp])
     assert_type(forest.score(x, weights), float)
+    boost = assert_type(Boost().fit(x, labels, weights), Boost)
+    assert_type(boost.apply(x), NDArray[np.intp])
+    assert_type(boost.score(x, labels), float)
+    assert_type(boost.predict_log_proba(x), NDArray[np.float64])
+    assert_type(next(boost.staged_decision_function(x)), NDArray[np.float64])
+    reg = assert_type(GradientBoostingRegressor().fit(x, weights), GradientBoostingRegressor)
+    assert_type(next(reg.staged_predict(x)), NDArray[np.float64])
+    assert_type(reg.score(x, weights), float)
 
 
 def check() -> None:
@@ -81,6 +94,15 @@ def check() -> None:
     assert_type(forest.score(x, target, sample_weight=weights), float)
     assert_type(forest.feature_importances_, NDArray[np.float64])
     assert forest.apply(query).shape == (len(query), 7)
+
+    boost = assert_type(Boost(n_estimators=4, random_state=1).fit(x, labels), Boost)
+    assert_type(boost.n_trees_per_iteration_, int)
+    assert_type(boost.train_score_, NDArray[np.float64])
+    assert_type(next(boost.staged_predict(query)), NDArray[Any])
+    assert_type(next(boost.staged_predict_proba(query)), NDArray[np.float64])
+    assert boost.apply(query).shape == (7, 4, 3)
+    reg = GradientBoostingRegressor(n_estimators=2, random_state=0).fit(x, target, weights)
+    assert_type(next(reg.staged_predict(query)), NDArray[np.float64])
 
     assert_type(DecisionTreeRegressor(random_state=5).fit(x, target).predict(query), NDArray[np.float64])
     assert_type(ExtraTreeRegressor(random_state=5).fit(x, target).apply(query), NDArray[np.intp])
