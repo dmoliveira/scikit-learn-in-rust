@@ -16,14 +16,8 @@ from .linear_model import _linear_labels
 _SVC = TypeVar("_SVC", bound="LinearSVC")
 _SVR = TypeVar("_SVR", bound="LinearSVR")
 _OneClass = TypeVar("_OneClass", bound="OneClassSVM")
-_KernelSVC = TypeVar("_KernelSVC", bound="SVC")
+_KernelSVC = TypeVar("_KernelSVC", bound="_KernelClassifier")
 _KernelSVR = TypeVar("_KernelSVR", bound="_KernelRegressor")
-
-
-def _gamma_args(gamma):
-    if isinstance(gamma, str):
-        return None, gamma
-    return float(gamma), "scale"
 
 
 def _one_vs_one_coef(dual_coef, n_support, support_vectors):
@@ -99,9 +93,6 @@ class _ClassificationSvm(_Classifier, _KernelSvm):
         if not self._probability_enabled():
             raise AttributeError("predict_proba is not available when probability=False")
         return self._predict_proba
-
-    def decision_function(self, X):
-        return self._fitted().decision_function(_array(X))
 
     @property
     def coef_(self) -> NDArray[np.float64] | _SparseRows:
@@ -286,42 +277,6 @@ class LinearSVR(_Regressor, _Estimator):
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
 
-class NuSVC(_ClassificationSvm):
-    """Nu-Support Vector Classification."""
-    _params = ("nu", "kernel", "degree", "gamma", "coef0", "probability", "tol", "class_weight",
-               "max_iter", "decision_function_shape", "break_ties")
-
-    def __init__(self, *, nu=0.5, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
-                 probability="deprecated", tol=1e-3, class_weight=None, max_iter=-1,
-                 decision_function_shape="ovr", break_ties=False):
-        self.nu, self.kernel, self.degree, self.gamma, self.coef0 = nu, kernel, degree, gamma, coef0
-        self.probability, self.tol, self.max_iter = probability, tol, max_iter
-        self.class_weight = class_weight
-        self.decision_function_shape, self.break_ties = decision_function_shape, break_ties
-
-    def fit(self, X, y):
-        _require_full("NuSVC")
-        x = _array(X)
-        classes, codes = self._labels(y)
-        # As in libsvm, NU_SVC exposes the validated multipliers but has
-        # fixed per-class mass constraints, not C-SVC's weighted penalties.
-        weights = _class_multipliers(classes, codes, self.class_weight)
-        g_val, g_mode = _gamma_args(self.gamma)
-        model = _native.FerroNuSvc(
-            x, codes, self.kernel, float(self.nu), _integer(self.degree, "degree", 1),
-            g_val, g_mode, float(self.coef0), self._probability_enabled(),
-            float(self.tol), 0 if self.max_iter < 0 else _integer(self.max_iter, "max_iter", 0),
-            *self._voting(),
-        )
-        self.classes_, self.class_weight_ = classes, weights
-        self.support_ = model.support()
-        self.support_vectors_ = model.support_vectors()
-        self.dual_coef_ = model.dual_coef()
-        self.intercept_ = model.intercept()
-        self.n_support_ = model.n_support()
-        return self._store(model, x)
-
-
 def _kernel_gamma(x, kernel, gamma):
     if isinstance(gamma, Real) and 0. <= float(gamma) < np.inf:
         return float(gamma)
@@ -400,27 +355,13 @@ class _KernelRows(_KernelSvm):
         return _features(x)
 
 
-class SVC(_ClassificationSvm, _KernelRows):
-    """Weighted pairwise classification on dense, sparse or precomputed rows.
-
-    ``cache_size`` is in MiB. ``max_iter=-1`` allows 100,000 updates per
-    class pair. Optional probability calibration requires dense features
-    and the ``full`` build and does not support ``sample_weight``.
-    """
-    _params = _KernelSvm._params + ("probability", "cache_size", "class_weight",
-                                   "decision_function_shape", "break_ties")
+class _KernelClassifier(_ClassificationSvm, _KernelRows):
+    _constraint: str
+    class_weight: str | dict[Any, float] | None
     classes_: NDArray[Any]
     class_weight_: NDArray[np.float64]
     n_iter_: NDArray[np.intp]
     violation_: NDArray[np.float64]
-
-    def __init__(self, *, C=1.0, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
-                 shrinking=True, probability="deprecated", tol=1e-3, cache_size=200,
-                 class_weight=None, max_iter=-1, decision_function_shape="ovr", break_ties=False):
-        self.C, self.kernel, self.degree, self.gamma, self.coef0 = C, kernel, degree, gamma, coef0
-        self.shrinking, self.probability, self.tol, self.max_iter = shrinking, probability, tol, max_iter
-        self.cache_size, self.class_weight = cache_size, class_weight
-        self.decision_function_shape, self.break_ties = decision_function_shape, break_ties
 
     @property
     def _sparse_input(self):
@@ -432,21 +373,22 @@ class SVC(_ClassificationSvm, _KernelRows):
         voting = self._voting()
         probability = self._probability_enabled()
         if probability:
-            _require_full("SVC with probability=True")
+            _require_full(f"{type(self).__name__} with probability=True")
             if self._pairwise_input or hasattr(X, "tocsr") or sample_weight is not None:
                 raise ValueError("Probability calibration requires dense features without sample_weight")
             if self.max_iter == 0:
                 raise ValueError("Probability calibration requires max_iter=-1 or a positive limit")
-        x, kernel, solver, weights = self._prepare(X, sample_weight, "C")
+        x, kernel, solver, weights = self._prepare(X, sample_weight, self._constraint)
+        parameter = float(getattr(self, self._constraint))
         classes, codes = _linear_labels(y)
         if len(codes) != x.shape[0]:
             raise ValueError("Expected one label per row")
         if len(classes) < 2:
-            raise ValueError("SVC needs at least 2 classes, but got only one class")
+            raise ValueError(f"{type(self).__name__} needs at least 2 classes, but got only one class")
         # Unlike LinearSVC, balanced penalties use class frequencies,
         # including rows whose sample weight is zero.
         factors = _class_multipliers(classes, codes, self.class_weight)
-        if np.any(factors <= 0.):
+        if self._constraint == "C" and np.any(factors <= 0.):
             raise ValueError("Expected a positive class_weight for every class")
         sparse = hasattr(x, "tocsr")
         # Retain the reference's full-precision diagonal for dense data
@@ -459,8 +401,13 @@ class SVC(_ClassificationSvm, _KernelRows):
                 # A finite, unused row can overflow its self dot. Like
                 # CSR, only require a diagonal for rows in the solver.
                 norms[weights == 0.] = 0.
-        fit = _native.KernelSvc.fit(_features(x), codes, kernel, solver,
-                                    (float(self.C), factors, weights), norms)
+        if self._constraint == "nu":
+            # LIBSVM reports class_weight_ for NuSVC but fixes both class
+            # masses using nu and the row weights alone.
+            fit = _native.KernelSvc.nu(_features(x), codes, kernel, solver, (parameter, weights), norms)
+        else:
+            fit = _native.KernelSvc.fit(_features(x), codes, kernel, solver,
+                                        (parameter, factors, weights), norms)
         model, support, counts, dual, bias, steps, gaps, converged = fit
         limited = not converged or bool(np.any(steps == self.max_iter))
         if limited:
@@ -469,11 +416,13 @@ class SVC(_ClassificationSvm, _KernelRows):
         backend = None
         if probability:
             # Bound the optional calibrator even for coincident opponents.
-            backend = _native.FerroSvc(
-                x, codes, self.kernel, float(self.C), kernel[2], kernel[1], "scale",
-                kernel[3], solver[2], True, solver[0], solver[1] or 100_000,
-                *voting, factors if self.class_weight is not None else None,
-            )
+            inputs = (x, codes, self.kernel, parameter, kernel[2], kernel[1], "scale", kernel[3])
+            settings = (True, solver[0], solver[1] or 100_000, *voting)
+            if self._constraint == "nu":
+                backend = _native.FerroNuSvc(*inputs, *settings)
+            else:
+                backend = _native.FerroSvc(*inputs, solver[2], *settings,
+                                           factors if self.class_weight is not None else None)
         support = support.view(np.intp)
         vectors = np.empty((0, 0)) if self._pairwise_input else x[support]
         self.dual_coef_ = type(x)(dual) if sparse else dual
@@ -497,6 +446,48 @@ class SVC(_ClassificationSvm, _KernelRows):
 
     if TYPE_CHECKING:
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
+
+class SVC(_KernelClassifier):
+    """Weighted pairwise classification on dense, sparse or precomputed rows.
+
+    ``cache_size`` is in MiB. ``max_iter=-1`` allows 100,000 updates per
+    class pair. Optional probability calibration requires dense features
+    and the ``full`` build and does not support ``sample_weight``.
+    """
+    _constraint = "C"
+    _params = _KernelSvm._params + ("probability", "cache_size", "class_weight",
+                                   "decision_function_shape", "break_ties")
+
+    def __init__(self, *, C=1.0, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
+                 shrinking=True, probability="deprecated", tol=1e-3, cache_size=200,
+                 class_weight=None, max_iter=-1, decision_function_shape="ovr", break_ties=False):
+        self.C, self.kernel, self.degree, self.gamma, self.coef0 = C, kernel, degree, gamma, coef0
+        self.shrinking, self.probability, self.tol, self.max_iter = shrinking, probability, tol, max_iter
+        self.cache_size, self.class_weight = cache_size, class_weight
+        self.decision_function_shape, self.break_ties = decision_function_shape, break_ties
+
+
+class NuSVC(_KernelClassifier):
+    """Nu classification on dense, sparse or precomputed rows.
+
+    ``nu`` in (0, 1] sets each class's share of the pair's total sample
+    weight. ``class_weight_`` reports the requested multipliers but leaves
+    the constrained masses unchanged. ``cache_size`` is in MiB. ``max_iter=-1``
+    allows 100,000 updates per pair. Optional probability calibration
+    requires dense, unweighted features and the ``full`` build.
+    """
+    _constraint = "nu"
+    _params = ("nu", "kernel", "degree", "gamma", "coef0", "shrinking", "probability", "tol",
+               "cache_size", "class_weight", "max_iter", "decision_function_shape", "break_ties")
+
+    def __init__(self, *, nu=0.5, kernel="rbf", degree=3, gamma="scale", coef0=0.0,
+                 shrinking=True, probability="deprecated", tol=1e-3, cache_size=200,
+                 class_weight=None, max_iter=-1, decision_function_shape="ovr", break_ties=False):
+        self.nu, self.kernel, self.degree, self.gamma, self.coef0 = nu, kernel, degree, gamma, coef0
+        self.shrinking, self.probability, self.tol, self.max_iter = shrinking, probability, tol, max_iter
+        self.cache_size, self.class_weight = cache_size, class_weight
+        self.decision_function_shape, self.break_ties = decision_function_shape, break_ties
 
 
 class _SupportExpansion(_KernelRows):

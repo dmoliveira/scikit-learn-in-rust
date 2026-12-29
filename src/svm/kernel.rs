@@ -1,6 +1,6 @@
 use super::{
     ClassWeight, Kernel, SolverStatus, classification, penalties, regression,
-    smo::{Solution, Variable, fill, solve, solve_nu_reference, solve_reference},
+    smo::{NuProblem, Solution, Variable, fill, solve, solve_nu_reference, solve_reference},
     stopping,
 };
 use crate::{
@@ -17,7 +17,7 @@ pub struct KernelOptions {
     /// None selects RBF with gamma = 1 / (n_features * variance(X)).
     /// Also accepts linear, RBF, Laplacian and nonnegative polynomial
     /// kernels, or a caller-supplied positive semidefinite Gram matrix.
-    /// OneClassSVM and reference-update SVC, SVR and NuSVR also accept sigmoid.
+    /// OneClassSVM and reference-update SVC, NuSVC, SVR and NuSVR also accept sigmoid.
     pub kernel: Option<Kernel>,
     /// Maximum cached kernel values in bytes, excluding linear workspace.
     /// A budget smaller than a row streams entries without caching.
@@ -349,9 +349,10 @@ pub struct SVCFit {
 
 pub(super) enum Classification<'a> {
     C,
-    ReferenceC {
+    Reference {
         shrinking: bool,
         diagonal: Option<&'a Vector>,
+        nu: Option<f64>,
     },
     Nu(f64),
 }
@@ -405,16 +406,14 @@ impl SVC {
         shrinking: bool,
         diagonal: Option<&Vector>,
     ) -> Result<SVCFit> {
-        if diagonal.is_some_and(|d| d.len() != y.len() || d.iter().any(|v| !v.is_finite())) {
-            return Err("expected one finite kernel diagonal value per training row");
-        }
         self.train(
             x.into(),
             y,
             weights,
-            Classification::ReferenceC {
+            Classification::Reference {
                 shrinking,
                 diagonal,
+                nu: None,
             },
         )
     }
@@ -435,14 +434,21 @@ impl SVC {
         w: Option<&Vector>,
         problem: Classification<'_>,
     ) -> Result<SVCFit> {
-        let reference = matches!(problem, Classification::ReferenceC { .. });
+        let reference = matches!(problem, Classification::Reference { .. });
         let nu = match problem {
-            Classification::Nu(nu) => {
-                validate_nu(nu)?;
-                Some(nu)
+            Classification::C => None,
+            Classification::Nu(nu) => Some(nu),
+            Classification::Reference { diagonal, nu, .. } => {
+                if diagonal.is_some_and(|d| d.len() != y.len() || d.iter().any(|v| !v.is_finite()))
+                {
+                    return Err("expected one finite kernel diagonal value per training row");
+                }
+                nu
             }
-            _ => None,
         };
+        if let Some(value) = nu {
+            validate_nu(value)?;
+        }
         let (before, after) = if reference { (None, w) } else { (w, None) };
         let costs = penalties(x, self.c, before)?;
         let (classes, costs) = classification(costs, y, &self.class_weight, after)?;
@@ -469,13 +475,25 @@ impl SVC {
                     })
                     .collect();
                 let mass = nu.map(|v| v * ids.iter().map(|&i| costs[i]).sum::<f64>() / 2.);
-                let solution = if let Classification::ReferenceC {
+                let solution = if let Classification::Reference {
                     shrinking,
                     diagonal,
+                    ..
                 } = problem
                 {
-                    let mut fit =
-                        solve_reference(x, &ids, kernel, self.options, vars, shrinking, diagonal)?;
+                    let mut fit = if let Some(mass) = mass {
+                        solve_nu_reference(
+                            x,
+                            &ids,
+                            kernel,
+                            self.options,
+                            vars,
+                            shrinking,
+                            NuProblem::Classification { mass, diagonal },
+                        )?
+                    } else {
+                        solve_reference(x, &ids, kernel, self.options, vars, shrinking, diagonal)?
+                    };
                     fit.intercept = -fit.intercept;
                     fit.coef = -fit.coef;
                     fit
@@ -681,9 +699,15 @@ impl SVR {
                 Regression::Epsilon => {
                     solve_reference(x, &ids, kernel, self.options, vars, shrinking, None)?
                 }
-                Regression::Nu(nu) => {
-                    solve_nu_reference(x, &ids, kernel, self.options, vars, shrinking, nu)?
-                }
+                Regression::Nu(nu) => solve_nu_reference(
+                    x,
+                    &ids,
+                    kernel,
+                    self.options,
+                    vars,
+                    shrinking,
+                    NuProblem::Regression(nu),
+                )?,
             }
         } else {
             kernel = self.options.resolve(x)?;

@@ -1,12 +1,10 @@
-//! The native C-SVC solver recovers a KKT interval even when every
-//! support vector is at its class bound. Averaging their residuals does
-//! not give a valid intercept in general.
+//! Native C-SVC and nu-SVC share the same support expansion and voting.
 use super::{Classes, Y, features::Input, invalid, kernels, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::{
-    Axis, Labels, Matrix,
-    svm::{ClassWeight, Kernel, SVC, SVCFit},
+    Axis, Labels, Matrix, Vector,
+    svm::{ClassWeight, Kernel, NuSVC, SVC, SVCFit},
 };
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
@@ -72,6 +70,24 @@ fn parameters<'py>(py: Python<'py>, model: SVCFit, y: &Labels) -> PyResult<Fit<'
     ))
 }
 
+fn kernel_diagonal(kernel: Option<Kernel>, norms: &mut Option<Vector>) -> sklearn_rust::Result<()> {
+    if let Some(d) = norms {
+        match kernel {
+            Some(Kernel::Linear) => {}
+            Some(Kernel::Polynomial {
+                gamma,
+                degree,
+                coef0,
+            }) => d.mapv_inplace(|v| (gamma * v + coef0).powi(degree as i32)),
+            Some(Kernel::Sigmoid { gamma, coef0 }) => {
+                d.mapv_inplace(|v| (gamma * v + coef0).tanh())
+            }
+            _ => return Err("unexpected norms for kernel"),
+        }
+    }
+    Ok(())
+}
+
 #[pymethods]
 impl KernelSvc {
     fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
@@ -103,21 +119,42 @@ impl KernelSvc {
         let mut diagonal = squared_norms.map(|a| a.as_array().to_owned());
         let model = py
             .detach(|| {
-                if let Some(d) = &mut diagonal {
-                    match cfg.options.kernel {
-                        Some(Kernel::Linear) => {}
-                        Some(Kernel::Polynomial {
-                            gamma,
-                            degree,
-                            coef0,
-                        }) => d.mapv_inplace(|v| (gamma * v + coef0).powi(degree as i32)),
-                        Some(Kernel::Sigmoid { gamma, coef0 }) => {
-                            d.mapv_inplace(|v| (gamma * v + coef0).tanh())
-                        }
-                        _ => return Err("unexpected norms for kernel"),
-                    }
-                }
+                kernel_diagonal(cfg.options.kernel, &mut diagonal)?;
                 cfg.fit_with_weighted_reference_updates(
+                    x.view(),
+                    &y,
+                    w.as_ref(),
+                    solver.2,
+                    diagonal.as_ref(),
+                )
+            })
+            .map_err(invalid)?;
+        parameters(py, model, &y)
+    }
+
+    #[staticmethod]
+    fn nu<'py>(
+        py: Python<'py>,
+        x: &Input,
+        y: Classes<'_>,
+        kernel: kernels::Options,
+        solver: kernels::Solver,
+        mass: (f64, Option<Y<'_>>),
+        squared_norms: Option<Y<'_>>,
+    ) -> PyResult<Fit<'py>> {
+        let (nu, weights) = mass;
+        let cfg = NuSVC {
+            nu,
+            class_weight: ClassWeight::Uniform,
+            options: kernels::solver_options(x, kernel, solver)?,
+        };
+        let y = y.as_array().to_owned();
+        let w = weights.map(|v| v.as_array().to_owned());
+        let mut diagonal = squared_norms.map(|a| a.as_array().to_owned());
+        let model = py
+            .detach(|| {
+                kernel_diagonal(cfg.options.kernel, &mut diagonal)?;
+                cfg.fit_with_reference_updates(
                     x.view(),
                     &y,
                     w.as_ref(),

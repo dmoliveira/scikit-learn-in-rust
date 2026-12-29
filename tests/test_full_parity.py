@@ -19,7 +19,6 @@ import sklearn_rust as sr
 _HAS_FULL = hasattr(sr._native, "FerroSvc")
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 def test_svc_and_nusvc_parity():
     X, y = datasets.make_classification(
         n_samples=60, n_features=6, n_informative=4, n_redundant=0, random_state=7
@@ -49,10 +48,6 @@ def test_class_penalties_shift_the_boundary_only_for_c_solvers(name, options, we
     model = clone(getattr(sr, name)(**opts))
     for key, value in opts.items():
         assert model.get_params()[key] == value
-    if not _HAS_FULL and name == "NuSVC":
-        with pytest.raises(RuntimeError, match="requires the 'full' feature"):
-            model.fit(X, y)
-        return
     ref = getattr(sk_svm, name)(**opts).fit(X, y)
     model.fit(X, y)
     assert_allclose(model.intercept_, ref.intercept_, atol=1e-5)
@@ -67,8 +62,6 @@ def test_class_penalties_shift_the_boundary_only_for_c_solvers(name, options, we
 @pytest.mark.parametrize("name", ["SVC", "LinearSVC", "NuSVC"])
 @pytest.mark.parametrize("weights", ["balanced", {"third": 2.5, "rare": 1.75}])
 def test_svm_weights_use_global_frequencies_and_original_labels(name, weights):
-    if name == "NuSVC" and not _HAS_FULL:
-        pytest.skip("NuSVC requires 'full' feature")
     rng = np.random.default_rng(136)
     X, query = rng.normal(size=(68, 5)), rng.normal(size=(24, 5))
     y = np.repeat(["rare", "main", "third"], [9, 40, 19])
@@ -158,7 +151,6 @@ def test_svc_calibration_preserves_bounded_margins_and_refits():
     assert_allclose(model.predict_proba(X), refit.predict_proba(X))
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 def test_nusvc_four_class_votes_and_confidence_ties():
     rng = np.random.default_rng(340)
     X, query = rng.normal(size=(70, 3)), rng.normal(size=(80, 3))
@@ -345,8 +337,14 @@ def test_regression_fixes_1_to_3():
     assert svc_lin3.coef_.shape == (3, 6)
     assert_allclose(svc_lin3.coef_, sk_svc_lin3.coef_, atol=1e-3)
 
-    nusvc_lin3 = sr.NuSVC(kernel="linear", nu=0.2, tol=1e-6).fit(X3, y3)
+    # At nu=.2 the first two pairs can achieve zero separation. Dividing
+    # by the rounding residual can reverse a pair's signs. Use a positive
+    # margin to test all three coefficient rows on these overlapping data.
+    nusvc_lin3 = sr.NuSVC(kernel="linear", nu=0.7, tol=1e-6).fit(X3, y3)
+    sk_nusvc_lin3 = sk_svm.NuSVC(kernel="linear", nu=0.7, tol=1e-6).fit(X3, y3)
     assert nusvc_lin3.coef_.shape == (3, 6)
+    assert_allclose(nusvc_lin3.coef_, sk_nusvc_lin3.coef_, atol=1e-3)
+    assert_array_equal(nusvc_lin3.predict(X3), sk_nusvc_lin3.predict(X3))
     X3_sep, y3_sep = datasets.make_blobs(
         n_samples=60, n_features=6, centers=3, cluster_std=0.8, random_state=19
     )

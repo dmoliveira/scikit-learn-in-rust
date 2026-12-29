@@ -174,9 +174,7 @@ impl<'de> Deserialize<'de> for SVCFit {
         let pairs = (0..k).flat_map(|a| (a + 1..k).map(move |b| (a, b)));
         for (model, (a, b)) in models.iter().zip(pairs) {
             if model.nu_scale.is_some() != nu
-                || model
-                    .nu_scale
-                    .is_some_and(|s| reference_votes || !s.is_finite() || s <= 0.)
+                || model.nu_scale.is_some_and(|s| !s.is_finite() || s <= 0.)
             {
                 return Err(D::Error::custom("invalid classifier scale"));
             }

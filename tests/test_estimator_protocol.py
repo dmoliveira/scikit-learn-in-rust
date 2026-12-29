@@ -173,7 +173,7 @@ PORT_GAPS = {
         AdaBoostClassifier AdaBoostRegressor BaggingClassifier BaggingRegressor
         DecisionTreeClassifier DecisionTreeRegressor ExtraTreeClassifier ExtraTreeRegressor
         ExtraTreesClassifier ExtraTreesRegressor GradientBoostingClassifier GradientBoostingRegressor
-        NuSVC RandomForestClassifier RandomForestRegressor RandomTreesEmbedding
+        RandomForestClassifier RandomForestRegressor RandomTreesEmbedding
     """.split()),
 }
 

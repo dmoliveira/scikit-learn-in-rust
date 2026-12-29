@@ -114,7 +114,7 @@ semi_supervised.LabelSpreading n_jobs
 semi_supervised.SelfTrainingClassifier verbose
 svm.LinearSVC random_state verbose
 svm.LinearSVR dual random_state verbose
-svm.NuSVC cache_size random_state shrinking verbose
+svm.NuSVC random_state verbose
 svm.NuSVR verbose
 svm.OneClassSVM verbose
 svm.SVC random_state verbose

@@ -47,6 +47,53 @@ impl NuSVC {
         self.train(x.into(), y, Some(w))
     }
 
+    /// Use LIBSVM's two working sets, rounded training kernel and vote
+    /// convention. At a zero margin the higher label wins a binary vote.
+    /// `shrinking` periodically sets aside bound variables. An optional
+    /// kernel diagonal keeps the caller's dot-product rounding in row order.
+    ///
+    /// The Rust `class_weight` multipliers and sample weights determine
+    /// each row's cap. Each class must supply `nu` times half of the
+    /// pair's total cap. Use [`ClassWeight::Uniform`] to follow Python's
+    /// NuSVC convention. Saturated classes use the finite KKT bound.
+    /// A nonpositive normalization margin is an error. For indefinite
+    /// kernels, convergence need not imply a global minimum.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, svm::{Kernel, NuSVC}};
+    /// let x = array![[0.], [6.], [1.], [5.]];
+    /// let fit = NuSVC::new(0.25).with_kernel(Kernel::Linear)
+    ///     .fit_with_reference_updates(&x, &array![4, 9, 4, 9], None, true, None)?;
+    /// assert_eq!(fit.models[0].support, [2, 3]);
+    /// assert_eq!(fit.models[0].nu_scale, Some(4.));
+    /// assert_eq!(fit.predict(&array![[2.], [3.]])?, array![4, 9]);
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_with_reference_updates<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        weights: Option<&Vector>,
+        shrinking: bool,
+        diagonal: Option<&Vector>,
+    ) -> Result<SVCFit> {
+        SVC {
+            c: 1.,
+            class_weight: self.class_weight.clone(),
+            options: self.options,
+        }
+        .train(
+            x.into(),
+            y,
+            weights,
+            super::kernel::Classification::Reference {
+                shrinking,
+                diagonal,
+                nu: Some(self.nu),
+            },
+        )
+    }
+
     fn train(&self, x: Features<'_>, y: &Labels, w: Option<&Vector>) -> Result<SVCFit> {
         SVC {
             c: 1.,
