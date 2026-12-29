@@ -68,6 +68,12 @@ array of shape `(0, n_features)`, as in scikit-learn 1.10.0. In Rust,
 `partition` returns indices without copying core features. The existing
 dense `fit` and `fit_with_sample_weight` methods also return their coordinates.
 
+When addition could round a neighborhood's signed mass across `min_samples`,
+DBSCAN repeats that comparison using the exact binary values of the weights.
+For three coincident rows with weights `[1., 0.4, -0.4]`, the mass is exactly
+one in every order. Replacing `1.` with the next smaller float leaves all
+three rows below `min_samples=1`.
+
 **When can the dtype change?** Numeric rows keep their dtype unless
 repeated sparse coordinates need summing. Two `int8` entries of 100 in
 one position mean **200**. Converting COO to CSR in `int8` first gives

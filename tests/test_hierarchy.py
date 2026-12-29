@@ -10,6 +10,22 @@ from sklearn.metrics import pairwise_distances
 import sklearn_rust as rust
 
 
+def test_average_linkage_strict_cut_and_translated_birch_radius():
+    x = np.array([[0.], [0.], [0.], [7.]])
+    tree = rust.AgglomerativeClustering(
+        n_clusters=None, distance_threshold=7., linkage="average"
+    ).fit(x)
+    assert_array_equal(tree.distances_, [0., 0., 7.])
+    assert tree.n_clusters_ == 2
+    assert_array_equal(tree.cut(distance_threshold=np.nextafter(7., np.inf)), [0] * 4)
+
+    x = np.array([[4.], [4.], [5.], [5.]])
+    stream = rust.Birch(n_clusters=None).partial_fit(x[:3]).partial_fit(x[3:])
+    assert_array_equal(stream.subcluster_sizes_, [4])
+    assert_array_equal(stream.subcluster_centers_, [[4.5]])
+    assert_array_equal(stream.predict(x), [0] * 4)
+
+
 @pytest.mark.parametrize("unit,rows", [(1e200, [0, 1, 3]), (1e-200, [0, 3, 4])])
 def test_sparse_linkage_matches_dendrogram_in_safe_units(unit, rows):
     x = np.asarray(rows, dtype=float)[:, None]

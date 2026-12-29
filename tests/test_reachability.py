@@ -55,6 +55,13 @@ def test_optics_ordering_and_multiple_extractions(options):
     assert_array_equal(intervals, spans)
 
 
+def test_optics_unlimited_cut_starts_at_the_root():
+    model = rust.OPTICS(min_samples=2, cluster_method="dbscan").fit([[0.], [1.], [3.]])
+    assert_array_equal(model.labels_, [0, 0, 0])
+    assert_array_equal(model.dbscan_clustering(1.), [0, 0, -1])
+    assert_array_equal(model.dbscan_clustering(np.inf), model.labels_)
+
+
 def test_sparse_optics_duplicate_boundaries_and_noise():
     x = np.array([[0., 1], [0., 1], [1., 2], [4., 0], [4., 0], [6., 1], [0., 1]])
     opts = dict(min_samples=2, cluster_method="dbscan", eps=0., metric="manhattan")
@@ -71,6 +78,15 @@ def same_groups(labels, expected):
     assert_array_equal(labels < 0, expected < 0)
     assert_array_equal(labels[labels < 0], expected[expected < 0])
     assert_array_equal(labels[:, None] == labels, expected[:, None] == expected)
+
+
+def test_hdbscan_merges_only_above_the_recorded_height():
+    x = np.array([[0.], [1.], [94.], [96.], [500.], [503.]])
+    for eps in [np.nextafter(93., 0.), 93., np.nextafter(93., np.inf)]:
+        model = rust.HDBSCAN(min_cluster_size=2, cluster_selection_method="leaf",
+                             cluster_selection_epsilon=eps)
+        expected = [0, 0, 1, 1, 2, 2] if eps <= 93 else [0, 0, 0, 0, 1, 1]
+        same_groups(model.fit_predict(x), np.array(expected))
 
 
 def stable_reference(x, ref):

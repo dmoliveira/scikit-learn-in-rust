@@ -191,6 +191,9 @@ fn chain(distances: &Distances<'_>, linkage: Linkage) -> Result<Vec<Edge>> {
             let (u, v) = (table[i.max(x)][i.min(x)], table[i.max(y)][i.min(y)]);
             let updated = match linkage {
                 Linkage::Complete => u.max(v),
+                // Weighting equal heights by two rounded fractions can
+                // move the result across a strict distance cut.
+                Linkage::Average if u == v => u,
                 Linkage::Average => u * (a / (a + b)) + v * (b / (a + b)),
                 Linkage::Ward => {
                     // Lance–Williams recurrence. Normalize before squaring

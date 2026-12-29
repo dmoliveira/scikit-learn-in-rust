@@ -15,6 +15,24 @@ import sklearn_rust as rust
 from sklearn_rust import cluster as native
 
 
+def test_coincident_modes_at_zero_automatic_bandwidth():
+    x = np.array([[.1], [.1], [.1], [2.]])
+    model = rust.MeanShift().fit(x)
+    assert_array_equal(model.predict(x), model.labels_)
+    assert_array_equal(model.cluster_centers_[model.labels_], x)
+
+
+def test_dbscan_signed_mass_distinguishes_exact_cancellation_from_a_deficit():
+    x = np.zeros((3, 1))
+    for rows in [x, sparse.csr_matrix(x)]:
+        model = rust.DBSCAN(eps=1, min_samples=1)
+        for v, label in [(1., 0), (np.nextafter(1., 0.), -1)]:
+            for w in [[v, .4, -.4], [.4, -.4, v]]:
+                model.fit(rows, sample_weight=w)
+                assert_array_equal(model.labels_, [label] * 3)
+                assert_array_equal(model.core_sample_indices_, [0, 1, 2] if label == 0 else [])
+
+
 @pytest.mark.parametrize("weighted", [True, False])
 def test_dbscan_nonconvex_partition_and_outliers(weighted):
     x, _ = make_moons(n_samples=900, noise=0.045, random_state=201)
