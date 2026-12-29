@@ -41,8 +41,10 @@ impl QuantileMethod {
             Self::AveragedInvertedCdf => return quantiles::landmark(values, 0, q),
             Self::ClosestObservation => (n * q).round_ties_even() - 1.,
             Self::InterpolatedInvertedCdf => n * q - 1.,
-            Self::Hazen => n * q - 0.5,
-            Self::Weibull => (n + 1.) * q - 1.,
+            // Match NumPy's virtual index arithmetic. Reassociating these
+            // terms can put an observed value on the other side of an edge.
+            Self::Hazen => n * q + 0.5 - 1.,
+            Self::Weibull => n * q + q - 1.,
             Self::Linear => (n - 1.) * q,
             Self::MedianUnbiased => n * q + (1. / 3. + q / 3.) - 1.,
             Self::NormalUnbiased => n * q + (3. / 8. + q / 4.) - 1.,
@@ -208,14 +210,12 @@ impl KBinsDiscretizer {
         let mut edges = match self.strategy {
             BinStrategy::Uniform => return Ok(grid(lo, hi, k)),
             BinStrategy::Quantile => {
-                let ranks = grid(0., 100., k).into_iter().map(|v| v / 100.);
                 if let Some(w) = weights {
-                    let cdf = quantiles::weighted_cdf(col, w);
                     let average = self.quantile_method == QuantileMethod::AveragedInvertedCdf;
-                    ranks
-                        .map(|q| quantiles::weighted(&cdf, q, average))
-                        .collect()
+                    quantiles::weighted_grid(col, w, k + 1, average)
+                        .ok_or("zero training weight")?
                 } else {
+                    let ranks = grid(0., 100., k).into_iter().map(|v| v / 100.);
                     let mut values = col.to_vec();
                     values.sort_unstable_by(f64::total_cmp);
                     ranks.map(|q| self.quantile_method.at(&values, q)).collect()

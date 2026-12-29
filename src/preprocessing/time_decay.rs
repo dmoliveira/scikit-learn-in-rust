@@ -52,20 +52,35 @@ impl GroupTimeDecay {
                 return Err("times must increase strictly within each group");
             }
             let gap = time.abs_diff(*last) as f64 / self.half_life;
-            let keep = (-gap).exp2();
-            // Avoid cancellation when the gap is small relative to a half-life.
-            let gain = -(-std::f64::consts::LN_2 * gap).exp_m1();
-            Vector::from_iter(previous.iter().zip(values).map(|(&old, &v)| {
-                if old.is_sign_negative() == v.is_sign_negative() {
-                    if gap <= 1. {
-                        old + gain * (v - old)
+            if gap > 1022. {
+                // Multiplying by a subnormal (or zero) retention factor
+                // discards bits even when the retained reading is normal.
+                // At this scale the gain rounds to one. Apply the power of
+                // two to the reading last, including for opposite signs.
+                let shift = gap.min(2099.) as i32;
+                let fraction = (f64::from(shift) - gap).exp2();
+                Vector::from_iter(
+                    previous
+                        .iter()
+                        .zip(values)
+                        .map(|(&old, &v)| v + libm::scalbn(old * fraction, -shift)),
+                )
+            } else {
+                let keep = (-gap).exp2();
+                // Avoid cancellation when the gap is small relative to a half-life.
+                let gain = -(-std::f64::consts::LN_2 * gap).exp_m1();
+                Vector::from_iter(previous.iter().zip(values).map(|(&old, &v)| {
+                    if old.is_sign_negative() == v.is_sign_negative() {
+                        if gap <= 1. {
+                            old + gain * (v - old)
+                        } else {
+                            v + keep * (old - v)
+                        }
                     } else {
-                        v + keep * (old - v)
+                        keep * old + gain * v
                     }
-                } else {
-                    keep * old + gain * v
-                }
-            }))
+                }))
+            }
         } else {
             Vector::from_vec(values.to_vec())
         };

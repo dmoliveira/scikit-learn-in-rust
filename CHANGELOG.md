@@ -279,6 +279,16 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - `OutputCodeClassifier` can distinguish the nearest code word even when
   a large shared margin hides a difference in the other bits
   ([#853](https://github.com/dmoliveira/scikit-learn-in-rust/issues/853)).
+- Rust `GroupTimeDecay` keeps the contribution of a large reading across
+  gaps where the retention factor alone would round to zero
+  ([#844](https://github.com/dmoliveira/scikit-learn-in-rust/issues/844)).
+- `KBinsDiscretizer` follows NumPy's order of operations for Hazen and Weibull
+  percentiles so values at the edge enter the intended bin
+  ([#842](https://github.com/dmoliveira/scikit-learn-in-rust/issues/842)).
+- Weighted quantile landmarks, bin edges and spline knots compare cumulative
+  weights at exact grid fractions. Without resampling, equal positive weights
+  retain the median and endpoints even where scikit-learn 1.10.0 rounds the
+  boundary differently ([#843](https://github.com/dmoliveira/scikit-learn-in-rust/issues/843)).
 
 **Checkpoint migration:** Older JSON summaries load directly. For binary
 `RegressionStats` and positional binary `RidgeStats` saved with 0.14.0,

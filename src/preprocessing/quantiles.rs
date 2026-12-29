@@ -1,6 +1,7 @@
 //! Empirical marginal distributions, with a counted run for implicit CSR zeros.
 use crate::{
     Axis, Matrix, Result, Vector,
+    binary_units::{common_unit, integer},
     csr::{CsrMatrix, Features},
     mt19937::Mt19937,
     reduction::column_sums,
@@ -20,6 +21,8 @@ pub enum QuantileOutput {
 /// Fit per-feature quantile landmarks using the averaged inverse CDF.
 /// Dense sampling draws whole rows with replacement. A sparse fit samples
 /// stored values by column, accounting for missing entries analytically.
+/// Without subsampling, explicit weights use exact cumulative mass at each
+/// grid fraction. This can differ from rounded floating-point CDF searches.
 ///
 /// ```
 /// use sklearn_rust::{array, preprocessing::QuantileTransformer};
@@ -160,17 +163,77 @@ pub(crate) fn landmark(values: &[f64], zeros: usize, f: f64) -> f64 {
     }
 }
 
-pub(super) fn weighted_cdf(col: ArrayView1<'_, f64>, w: &Vector) -> Vec<(f64, f64)> {
+/// Compare `(count - 1) * cumulative_mass` with `j * total_mass` using
+/// integer units of the supplied binary weights. Advance through observations
+/// and requested ranks together; only the running sums need extra precision.
+pub(super) fn weighted_grid(
+    col: ArrayView1<'_, f64>,
+    w: &Vector,
+    count: usize,
+    average: bool,
+) -> Option<Vec<f64>> {
     let mut pairs: Vec<_> = col
         .iter()
         .copied()
         .zip(w.iter().copied())
         .filter(|(v, m)| !v.is_nan() && *m > 0.)
         .collect();
-    sort_cdf(&mut pairs);
-    pairs
+    let &(_, first) = pairs.first()?;
+    pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    if pairs.iter().all(|&(_, m)| m == first) {
+        return Some(select_grid(&pairs, count, average, |_| 1_u128));
+    }
+    let unit = common_unit(pairs.iter().map(|p| p.1))?;
+    // The product of two u64 factors fits u128. Ordinary integer and
+    // fractional weights usually need only this fixed-size accumulator.
+    let max = pairs.iter().map(|p| p.1).fold(0., f64::max);
+    if pairs.len().checked_mul(count).is_some() && libm::scalbn(max, -unit) < 2_f64.powi(64) {
+        Some(select_grid(&pairs, count, average, |m| {
+            libm::scalbn(m, -unit) as u128
+        }))
+    } else {
+        Some(select_grid(&pairs, count, average, |m| integer(m, unit)))
+    }
 }
 
+fn select_grid<T>(
+    pairs: &[(f64, f64)],
+    count: usize,
+    average: bool,
+    units: impl Fn(f64) -> T,
+) -> Vec<f64>
+where
+    T: Default
+        + Clone
+        + Ord
+        + std::iter::Sum
+        + std::ops::AddAssign
+        + std::ops::Mul<u128, Output = T>,
+{
+    let total: T = pairs.iter().map(|p| units(p.1)).sum();
+    let (mut prefix, mut target) = (T::default(), T::default());
+    let mut out = Vec::with_capacity(count);
+    for (i, &(value, mass)) in pairs.iter().enumerate() {
+        prefix += units(mass) * (count - 1) as u128;
+        while target <= prefix {
+            out.push(
+                if average && target == prefix && i + 1 < pairs.len() && count > 1 {
+                    value.midpoint(pairs[i + 1].0)
+                } else {
+                    value
+                },
+            );
+            if out.len() == count {
+                return out;
+            }
+            target += total.clone();
+        }
+    }
+    unreachable!("last cumulative mass equals the final rank")
+}
+
+// Histogram cuts and arbitrary residual percentiles follow the reference's
+// floating rank convention, independent of the preprocessing grid above.
 pub(crate) fn sort_cdf(pairs: &mut [(f64, f64)]) {
     pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     let mut mass = 0.;
@@ -291,9 +354,10 @@ impl QuantileTransformer {
                     .for_each(|(j, mut dst)| {
                         let col = a.column(j);
                         if let Some(w) = weights.filter(|_| ids.is_none()) {
-                            let pairs = weighted_cdf(col, w);
-                            for (out, &f) in dst.iter_mut().zip(&fractions) {
-                                *out = weighted(&pairs, f, true);
+                            if let Some(values) = weighted_grid(col, w, k, true) {
+                                dst.as_slice_mut().unwrap().copy_from_slice(&values);
+                            } else {
+                                dst.fill(f64::NAN);
                             }
                         } else {
                             let mut values: Vec<_> = match &ids {
