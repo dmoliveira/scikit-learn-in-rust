@@ -1,10 +1,31 @@
 """Independent checks for weighted target aggregation and bias handling."""
+import warnings
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from sklearn import metrics
 
 from sklearn_rust import metrics as rust
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128, object])
+def test_regression_and_tweedie_reject_complex_inputs_before_casting(dtype):
+    y = np.array([1., 2.])
+    bad = np.array([1., 2. + 3j], dtype=dtype)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for score in [rust.mean_squared_error, rust.r2_score,
+                      rust.mean_tweedie_deviance, rust.d2_tweedie_score]:
+            for a, b, w in [(bad, y, None), (y, bad, None), (y, y, bad)]:
+                with pytest.raises(ValueError, match="Complex"):
+                    score(a, b, sample_weight=w)
+        for score in [rust.mean_squared_error, rust.r2_score]:
+            with pytest.raises(ValueError, match="Complex"):
+                score([y, y], [y, y], multioutput=bad)
+    assert rust.mean_squared_error(y[:, None], y) == 0.
+    assert rust.r2_score(y, y[:, None], force_finite=False) == 1.
+    assert rust.mean_tweedie_deviance(y, y) == 0.
 
 
 def test_low_weight_outlier_preserves_the_heavier_pair():

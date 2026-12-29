@@ -736,20 +736,20 @@ def det_curve(y_true, y_score, *, pos_label=None, sample_weight=None, drop_inter
 
 
 def _regression(metric, y_true, y_pred, sample_weight, multioutput, force_finite=True, quantile=.5):
-    from ._base import _array
+    from ._base import _real_array
     def matrix(values):
-        values = _array(values)
+        values = _real_array(values)
         if values.ndim not in (1, 2):
             raise ValueError("Expected vector or matrix targets")
         return values[:, None] if values.ndim == 1 else values
 
     a, b = matrix(y_true), matrix(y_pred)
-    w = None if sample_weight is None else _array(sample_weight)
+    w = None if sample_weight is None else _real_array(sample_weight)
     if w is not None and w.ndim != 1:
         raise ValueError("Expected one weight per observation")
     outputs = None
     if not isinstance(multioutput, str):
-        outputs = _array(multioutput)
+        outputs = _real_array(multioutput)
         if outputs.ndim != 1 or a.shape[1] == 1:
             raise ValueError("Output weights require multiple targets")
         multioutput = "weighted"
@@ -795,9 +795,9 @@ def explained_variance_score(y_true, y_pred, *, sample_weight=None, multioutput=
 
 
 def _tweedie(y_true, y_pred, power, score, sample_weight):
-    from ._base import _array
-    a, b = _vectors(_array(y_true), _array(y_pred))
-    w = None if sample_weight is None else _array(sample_weight)
+    from ._base import _real_array
+    a, b = _vectors(_real_array(y_true), _real_array(y_pred))
+    w = None if sample_weight is None else _real_array(sample_weight)
     if w is not None and w.ndim != 1:
         raise ValueError("Expected one weight per observation")
     return _native.tweedie(a, b, power, score, w)
