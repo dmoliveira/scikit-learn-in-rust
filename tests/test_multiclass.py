@@ -3,13 +3,73 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from sklearn.linear_model import RidgeClassifier
-from sklearn.multiclass import OneVsOneClassifier, OutputCodeClassifier
+from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier
 
 import sklearn_rust as sr
 
 
 X = np.array([[1, 3], [1, 2], [-1, 3], [-2, 0], [0, 2], [3, -2]])
 Y = np.array([10, 10, 20, 20, 30, 30])
+
+
+@pytest.mark.parametrize("jobs", [None, 2])
+@pytest.mark.parametrize("constant", [0, 1, None])
+def test_binary_rest_uses_one_member_and_complement_probabilities(constant, jobs, capsys):
+    base = (sr.DummyClassifier(strategy="prior") if constant is None else
+            sr.DummyClassifier(strategy="constant", constant=constant))
+    q = X[::2]
+    model = sr.OneVsRestClassifier(base, n_jobs=jobs, verbose=True).fit(X[:4], Y[:4])
+    assert capsys.readouterr().err.count("fitted class 1 of 1") == 1
+    ref = OneVsRestClassifier(base).fit(X[:4], Y[:4])
+    assert len(model.estimators_) == len(ref.estimators_) == 1
+    assert_array_equal(model.predict_proba(q), ref.predict_proba(q))
+    assert_array_equal(model.predict_proba(q).sum(axis=1), np.ones(len(q)))
+    assert_array_equal(model.predict(q), ref.predict(q))
+    assert_array_equal(model.predict(q), np.full(len(q), 20 if constant == 1 else 10))
+
+
+def test_rest_retains_first_maximum_and_sorted_margin_columns():
+    tied = sr.OneVsRestClassifier(sr.DummyClassifier(strategy="prior")).fit(X, Y)
+    assert_array_equal(tied.predict(X), np.full(len(X), 10))
+    assert_allclose(tied.predict_proba(X), np.full((len(X), 3), 1/3))
+    for rows in (4, 6):
+        model = sr.OneVsRestClassifier(sr.RidgeClassifier(), n_jobs=2)
+        assert hasattr(model, "decision_function") and not hasattr(model, "predict_proba")
+        model.fit(X[:rows], Y[:rows])
+        ref = OneVsRestClassifier(sr.RidgeClassifier()).fit(X[:rows], Y[:rows])
+        assert_array_equal(model.classes_, ref.classes_)
+        assert_allclose(model.decision_function(X), ref.decision_function(X))
+        assert model.decision_function(X).shape == ((6,) if rows == 4 else (6, 3))
+        assert model.decision_function.__name__ == "decision_function"
+        model.set_params(estimator=sr.KNeighborsClassifier(1))
+        assert hasattr(model, "decision_function") and not hasattr(model, "predict_proba")
+        model.fit(X, Y)
+        assert hasattr(model, "predict_proba") and not hasattr(model, "decision_function")
+
+
+@pytest.mark.parametrize("search", [sr.GridSearchCV, sr.RandomizedSearchCV])
+@pytest.mark.parametrize("metric", ["roc_auc", "average_precision"])
+@pytest.mark.parametrize("errors", [{}, {"error_score": "raise"}])
+@pytest.mark.parametrize("margin", [True, False])
+def test_rest_ranking_search_uses_available_response(search, metric, errors, margin):
+    # Average precision uses label 1 even when it is the smaller of the two.
+    x, y = np.array([[-1.], [-1.], [1.], [1.]]), [1, 1, 20, 20]
+    wrapper = sr.OneVsRestClassifier(sr.RidgeClassifier() if margin else sr.KNeighborsClassifier(1))
+    options = dict(n_iter=1, random_state=42) if search is sr.RandomizedSearchCV else {}
+    fitted = search(wrapper, {}, cv=2, scoring=metric, **errors, **options).fit(x, y)
+    assert fitted.best_score_ == 1.
+    for model in (wrapper, fitted.best_estimator_):
+        assert hasattr(model, "decision_function") == margin
+        assert hasattr(model, "predict_proba") != margin
+
+
+def test_rest_constant_fold_and_binary_zero_margin():
+    model = sr.OneVsRestClassifier(sr.RidgeClassifier()).fit(X, np.full(len(Y), 42))
+    assert_array_equal(model.predict(X[:1]), [42])
+    assert_array_equal(model.predict_proba(X[:1]), [[1.]])
+    model.fit([[-1.], [1.]], [10, 30])
+    assert_array_equal(model.decision_function([[0.]]), [0.])
+    assert_array_equal(model.predict([[0.]]), [10])
 
 
 @pytest.mark.parametrize("base", [sr.RidgeClassifier, RidgeClassifier])
