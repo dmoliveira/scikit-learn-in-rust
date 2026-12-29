@@ -1,6 +1,55 @@
 use sklearn_rust::{neighbors::*, *};
 
 #[test]
+fn equal_reachability_keeps_unit_density_ratios_at_the_finite_limit() -> Result<()> {
+    let cfg = LocalOutlierFactor::new()
+        .with_n_neighbors(3)
+        .with_contamination(0.25);
+    for distance in [1., f64::MAX] {
+        // With k = 3 every neighbor's third distance equals `distance`.
+        let x = array![[0.], [0.], [0.], [distance]];
+        let rows = csr::Features::from(&x).to_csr()?;
+        let dense = cfg.fit(&x)?;
+        let sparse = cfg.fit_sparse(&rows)?;
+        let expected = Vector::from_elem(4, -1.);
+        assert_eq!(dense.negative_outlier_factor, expected);
+        assert_eq!(sparse.negative_outlier_factor, expected);
+        assert_eq!(dense.offset, -1.);
+        assert_eq!(sparse.offset, -1.);
+        assert_eq!(dense.score_rows((&rows).into())?, expected);
+        assert_eq!(sparse.score_samples(&x)?, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn average_neighbor_density_before_an_overflowing_ratio() -> Result<()> {
+    let cfg = LocalOutlierFactor::new().with_n_neighbors(3);
+    let x = array![[0.], [0.], [0.], [0.], [1e298]];
+    let fit = cfg.fit(&x)?;
+    let near = |a: f64, b: f64| assert!((a / b - 1.).abs() < 1e-14, "{a:e} vs {b:e}");
+    near(fit.negative_outlier_factor[4], -1e308);
+    near(fit.score_samples(&array![[-1e298]])?[0], -1e308);
+
+    // Each ratio involving a duplicate at zero exceeds f64::MAX. Two of
+    // the three neighbors in training and one at query time are duplicates.
+    let x = array![[0.], [0.], [0.], [0.], [2e298], [2e298]];
+    let rows = csr::Features::from(&x).to_csr()?;
+    let sparse = cfg.fit_sparse(&rows)?;
+    near(sparse.negative_outlier_factor[4], -(4. / 3.) * 1e308);
+    near(
+        sparse.score_samples(&array![[2e298]])?[0],
+        -(2. / 3.) * 1e308,
+    );
+
+    // A genuinely out-of-range average should never become fitted state.
+    let x = array![[0.], [0.], [0.], [0.], [2e298]];
+    assert!(cfg.fit(&x).is_err());
+    assert!(fit.score_samples(&array![[-2e298]]).is_err());
+    Ok(())
+}
+
+#[test]
 fn neighbor_averages_survive_cancellation_subnormals_and_overflow() -> Result<()> {
     let a = 2f64.powi(60);
     let tiny = f64::from_bits(1);

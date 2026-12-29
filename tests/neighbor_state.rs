@@ -155,6 +155,26 @@ fn supervised_tables_must_match_the_index_and_its_mode() -> Result<(), Box<dyn s
 }
 
 #[test]
+fn finite_extreme_outlier_statistics_survive_reload() -> Result<(), Box<dyn std::error::Error>> {
+    use sklearn_rust::csr::Features;
+    let cfg = LocalOutlierFactor::new().with_n_neighbors(3);
+    for x in [
+        array![[0.], [0.], [0.], [f64::MAX]],
+        array![[0.], [0.], [0.], [0.], [1e298]],
+    ] {
+        let rows = Features::from(&x).to_csr()?;
+        let fit = cfg.fit(&x)?;
+        let dense: FittedLocalOutlierFactor = from_value(to_value(&fit)?)?;
+        let sparse: FittedLocalOutlierFactor<SparseIndex> =
+            from_value(to_value(cfg.fit_sparse(&rows)?)?)?;
+        assert_eq!(dense.negative_outlier_factor, fit.negative_outlier_factor);
+        assert_eq!(sparse.negative_outlier_factor, fit.negative_outlier_factor);
+        assert_eq!(dense.score_samples(&x)?, sparse.score_samples(&x)?);
+    }
+    Ok(())
+}
+
+#[test]
 fn outlier_statistics_have_one_entry_per_training_row() -> Result<(), Box<dyn std::error::Error>> {
     let x = array![[0.], [1.], [1.], [3.]];
     let fit = LocalOutlierFactor::new().with_n_neighbors(2).fit(&x)?;
