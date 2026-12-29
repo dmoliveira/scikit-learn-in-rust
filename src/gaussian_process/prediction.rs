@@ -11,7 +11,11 @@ impl GaussianProcessFit {
     }
 
     fn mean(&self, cross: &Matrix) -> Matrix {
-        cross.dot(&self.alpha) * &self.y_std + &self.y_mean
+        let mut mean = cross.dot(&self.alpha);
+        for (mut column, units) in mean.columns_mut().into_iter().zip(&self.units) {
+            column.mapv_inplace(|v| v.mul_add(units.std, units.residual) + units.center);
+        }
+        mean
     }
 
     // Each row of cross is a contiguous column of the transposed right-hand
@@ -50,8 +54,7 @@ impl GaussianProcessFit {
         let var = Vector::from_shape_fn(x.nrows(), |i| {
             (prior[i] - v.row(i).iter().map(|e| e * e).sum::<f64>()).max(0.)
         });
-        let std =
-            Matrix::from_shape_fn(mean.dim(), |(i, j)| (var[i] * self.y_std[j].powi(2)).sqrt());
+        let std = Matrix::from_shape_fn(mean.dim(), |(i, j)| var[i].sqrt() * self.units[j].std);
         Ok((mean, std))
     }
 
@@ -70,12 +73,14 @@ impl GaussianProcessFit {
         let (mean, v) = self.mean_and_solve(x)?;
         let (prior, _) = self.kernel.gram(x, false);
         let cov = prior - v.dot(&v.t());
-        let scales = self.y_std.mapv(|s| s * s);
-        let cov = if scales.len() == 1 {
-            (cov * scales[0]).insert_axis(Axis(2))
+        // Apply one factor at a time: std² can overflow before multiplication
+        // by a small posterior variance brings it back into range.
+        let cov = if self.units.len() == 1 {
+            let scale = self.units[0].std;
+            (cov * scale * scale).insert_axis(Axis(2))
         } else {
-            Array3::from_shape_fn((x.nrows(), x.nrows(), scales.len()), |(i, j, t)| {
-                cov[[i, j]] * scales[t]
+            Array3::from_shape_fn((x.nrows(), x.nrows(), self.units.len()), |(i, j, t)| {
+                cov[[i, j]] * self.units[t].std * self.units[t].std
             })
         };
         Ok((mean, cov))

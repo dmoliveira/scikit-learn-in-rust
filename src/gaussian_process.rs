@@ -4,7 +4,7 @@
 //! log marginal likelihood with L-BFGS kept inside the log bounds, from the
 //! initial kernel and from seeded restarts drawn uniformly within the bounds.
 //! Starts whose training kernel is not positive definite are skipped.
-use crate::{Axis, Matrix, Result, Vector, check, mt19937::Mt19937};
+use crate::{Axis, Matrix, Result, Vector, check, impute::Mean, mt19937::Mt19937};
 use nalgebra::DMatrix;
 use ndarray::ArrayView2;
 use std::ops::{Add, Mul};
@@ -413,8 +413,54 @@ pub struct GaussianProcessFit {
     y_train: Matrix,
     noise: Vector,
     chol_l: DMatrix<f64>,
-    y_mean: Vector,
-    y_std: Vector,
+    units: Vec<TargetUnits>,
+}
+
+struct TargetUnits {
+    center: f64,
+    residual: f64,
+    std: f64,
+}
+
+impl TargetUnits {
+    fn normalize(mut values: ndarray::ArrayViewMut1<'_, f64>) -> Self {
+        let n = values.len();
+        let mut sum = Mean::EMPTY;
+        let mut peak = 0_f64;
+        for &value in &values {
+            sum.observe(value);
+            peak = peak.max(value.abs());
+        }
+        let center = sum.finish(n);
+        // The mean can fall between two adjacent readings. Subtract n
+        // copies from the exact sum without rounding the product n * center.
+        for _ in 0..n {
+            sum.observe(-center);
+        }
+        let residual = sum.finish(n);
+
+        // Work in power-of-two units so subtraction and the sum of squares
+        // stay finite. Use the same deviations for the scale and the solve.
+        let unit = libm::scalbn(1., (libm::frexp(peak).1 - 1).max(0));
+        let base = center / unit;
+        let tail = residual / unit;
+        values.mapv_inplace(|v| (v / unit - base) - tail);
+        let rms = (values.dot(&values) / n as f64).sqrt();
+        // The population standard deviation cannot exceed max |y|.
+        let std = (rms * unit).min(peak);
+        let std = if std < 10. * f64::EPSILON {
+            values *= unit;
+            1.
+        } else {
+            values /= rms;
+            std
+        };
+        Self {
+            center,
+            residual,
+            std,
+        }
+    }
 }
 
 impl GaussianProcessRegressor {
@@ -447,16 +493,22 @@ impl GaussianProcessRegressor {
         };
         let kernel = self.kernel.clone().unwrap_or_default();
         kernel.validate(x.ncols())?;
-        let (y_mean, y_std) = if self.normalize_y {
-            let mean = y.mean_axis(Axis(0)).unwrap();
-            let std = y
-                .std_axis(Axis(0), 0.)
-                .mapv(|s| if s < 10. * f64::EPSILON { 1. } else { s });
-            (mean, std)
-        } else {
-            (Vector::zeros(y.ncols()), Vector::ones(y.ncols()))
-        };
-        let y_train = (y - &y_mean) / &y_std;
+        let mut y_train = y.clone();
+        let units = y_train
+            .columns_mut()
+            .into_iter()
+            .map(|column| {
+                if self.normalize_y {
+                    TargetUnits::normalize(column)
+                } else {
+                    TargetUnits {
+                        center: 0.,
+                        residual: 0.,
+                        std: 1.,
+                    }
+                }
+            })
+            .collect();
         let theta0 = kernel.theta();
         let posterior = if self.optimize && !theta0.is_empty() {
             let bounds = kernel.bounds();
@@ -494,8 +546,7 @@ impl GaussianProcessRegressor {
             y_train,
             noise,
             chol_l: posterior.chol.unpack(),
-            y_mean,
-            y_std,
+            units,
         })
     }
 

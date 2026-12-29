@@ -228,6 +228,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `GaussianProcessRegressor` with `normalize_y` preserves uncertainty
+  when closely spaced readings share a large offset. The
+  [repeated sensor example](https://github.com/dmoliveira/scikit-learn-in-rust/issues/955)
+  gives the same variance after swapping readings. When the mean falls
+  between adjacent floats, results can differ from scikit-learn's rounded mean.
 - Native `GaussianNB` and the CSV CLI retain class odds when a varying
   sensor has identical fitted means and variances across classes
   ([#952](https://github.com/dmoliveira/scikit-learn-in-rust/issues/952)).
