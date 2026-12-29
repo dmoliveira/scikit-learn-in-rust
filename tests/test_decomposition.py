@@ -85,6 +85,17 @@ def test_pca_held_out_digits(k, whiten):
         assert_allclose(np.cov(pca.transform(train).T), np.eye(k), atol=1e-10)
 
 
+def test_constant_pca_has_no_explained_variance_or_whitened_signal(restore):
+    x = np.tile([1.1, -.1], (10, 1))
+    with pytest.raises(ValueError, match="constant"):
+        rust.PCA(.9).fit(x)
+    pca = restore(rust.PCA(1, whiten=True).fit(x))
+    assert_allclose(pca.mean_, x[0], rtol=0, atol=0)
+    assert_allclose(pca.explained_variance_, [0.], rtol=0, atol=0)
+    assert np.isnan(pca.explained_variance_ratio_[0])
+    assert_allclose(pca.transform(x), 0., rtol=0, atol=0)
+
+
 def test_pca_wide_low_rank_matrix_and_invalid_fit():
     rng = np.random.default_rng(12)
     x = rng.normal(size=(10, 4)) @ rng.normal(size=(4, 51))

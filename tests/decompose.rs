@@ -1,6 +1,22 @@
 use sklearn_rust::{cluster::*, decomposition::*, manifold::ClassicalMDS, *};
 
 #[test]
+fn identical_decimal_rows_have_zero_pca_variance() -> Result<()> {
+    let x = Matrix::from_shape_fn((10, 2), |(_, j)| [1.1, -0.1][j]);
+    let sparse = csr::Features::from(&x).to_csr()?;
+    assert!(PCA::with_variance_ratio(0.9).fit_matrix(&x).is_err());
+    let pca = PCA::new(1).with_whiten(true);
+    for fit in [pca.fit_matrix(&x)?, pca.fit_matrix(&sparse)?] {
+        assert_eq!(fit.mean(), &x.row(0));
+        assert_eq!(fit.explained_variance()[0], 0.);
+        assert!(fit.explained_variance_ratio()[0].is_nan());
+        assert_eq!(fit.transform(&x)?, Matrix::zeros((10, 1)));
+        assert_eq!(fit.transform(&sparse)?, Matrix::zeros((10, 1)));
+    }
+    Ok(())
+}
+
+#[test]
 fn pca_variance_selection_and_whitening() -> Result<()> {
     let train = array![[7., 0.], [13., 0.], [10., 1.], [10., -1.]];
     let fit = PCA::with_variance_ratio(0.85)
