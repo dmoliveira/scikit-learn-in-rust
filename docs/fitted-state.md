@@ -803,8 +803,24 @@ training rows warns. In Rust, `fit_owned_with_algorithm` takes a
 `SearchAlgorithm`, and `effective_algorithm()` reports the dense route
 after [reload](../tests/neighbor_state.rs). Rust also supports direct
 squared sums on compressed rows. The Python `sqeuclidean` option requires
-dense operands and `auto` or `brute`. Ball trees, `leaf_size` and `n_jobs`
-are unsupported.
+dense operands and `auto` or `brute`. Ball trees and `n_jobs` are unsupported.
+
+### How many rows does a leaf scan?
+
+`NearestNeighbors::fit_owned_with_leaf_size` sets a positive upper limit
+on the rows in each KD-tree leaf. A smaller limit lets the search prune
+smaller groups, at the cost of visiting more split nodes. Try limits of
+1 and 100 for the same 100-row training set. The second tree scans every
+row in one leaf. [Both must keep the same ties](../tests/neighbors.rs)
+and include neighbors exactly on the radius. A brute-force scan ignores
+this setting, as do queries with a sparse operand.
+
+The existing Rust fitting methods keep a limit of 32. Older records
+without a `leaf_size` field use 32 when they rebuild the tree. In Python,
+the constructor default is 30 for search, graph transformers, k and radius
+classifiers and regressors, and `LocalOutlierFactor`. Calling `set_params`
+on a fitted estimator changes the next fit. A reload keeps the fitted
+limit, even if that next fit would use a different one.
 
 ### Why does one neighbor give two edges?
 

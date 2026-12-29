@@ -1,6 +1,46 @@
 use sklearn_rust::{neighbors::*, *};
 
 #[test]
+fn kd_leaf_size_preserves_ties_closed_balls_and_excluded_training_ids() -> Result<()> {
+    use DistanceMetric::{Euclidean, Manhattan};
+    use SearchAlgorithm::{Auto, Brute, KdTree};
+    let cfg = NearestNeighbors::new().with_n_neighbors(7).with_radius(1.);
+    let q = array![[0., 1.], [2., 0.], [1.5, 1.5]];
+    let sparse_q = csr::Features::from(&q).to_csr()?;
+    for n in [64, 65, 133] {
+        let x = Matrix::from_shape_fn((n, 2), |(i, j)| ((i * (j + 3) + i / 7) % 5) as f64);
+        for metric in [Euclidean, Manhattan] {
+            let scan = cfg.fit_owned_with_algorithm(x.clone(), metric, Brute)?;
+            assert_eq!(scan.leaf_size(), 32);
+            let neighbors = scan.kneighbors(Some(&q), None)?;
+            let own = scan.kneighbors(None, None)?;
+            let radius = scan.radius_neighbors(Some(&q), None)?;
+            for algorithm in [Auto, KdTree, Brute] {
+                assert!(
+                    cfg.fit_owned_with_leaf_size(x.clone(), metric, algorithm, 0)
+                        .is_err()
+                );
+                for size in [1, 2, 13, 30, 32, n - 1, n, usize::MAX] {
+                    let index = cfg.fit_owned_with_leaf_size(x.clone(), metric, algorithm, size)?;
+                    assert_eq!(index.leaf_size(), size);
+                    let expected = match algorithm {
+                        Auto if n <= 64 => Brute,
+                        Auto => KdTree,
+                        explicit => explicit,
+                    };
+                    assert_eq!(index.effective_algorithm(), expected);
+                    assert_eq!(index.kneighbors(Some(&q), None)?, neighbors);
+                    assert_eq!(index.kneighbors(None, None)?, own);
+                    assert_eq!(index.radius_neighbors(Some(&q), None)?, radius);
+                    assert_eq!(index.kneighbors_sparse(&sparse_q, None)?, neighbors);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn equal_reachability_keeps_unit_density_ratios_at_the_finite_limit() -> Result<()> {
     let cfg = LocalOutlierFactor::new()
         .with_n_neighbors(3)

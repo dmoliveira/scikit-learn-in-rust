@@ -4,6 +4,35 @@ use serde_json::{Value, from_value, json, to_value};
 use sklearn_rust::{Matrix, array, neighbors::*};
 
 #[test]
+fn custom_leaf_size_rebuilds_the_same_partitions_across_reload()
+-> Result<(), Box<dyn std::error::Error>> {
+    let train = Matrix::from_shape_fn((137, 3), |(i, j)| ((i * (j + 5)) % 17) as f64);
+    let rule = NearestNeighbors::new().with_n_neighbors(3);
+    let index = rule.fit(&train)?;
+    assert!(to_value(&index)?.get("leaf_size").is_none());
+    let expected = index.kneighbors(None, None)?;
+    for size in [1, 7, 30, 32, 205, usize::MAX] {
+        let fitted = rule.fit_owned_with_leaf_size(
+            train.clone(),
+            DistanceMetric::Euclidean,
+            SearchAlgorithm::KdTree,
+            size,
+        )?;
+        let mut record = to_value(&fitted)?;
+        assert_eq!(record.get("leaf_size").is_none(), size == 32);
+        assert!(record.get("order").is_none());
+        let saved: Index = from_value(record.clone())?;
+        assert_eq!(saved.leaf_size(), size);
+        assert_eq!(saved.kneighbors(None, None)?, expected);
+        for bad in [json!(0), json!(-1), json!(1.5), Value::Null] {
+            record["leaf_size"] = bad;
+            assert!(from_value::<Index>(record.clone()).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn reload_rebuilds_the_requested_route_without_serializing_pivots()
 -> Result<(), Box<dyn std::error::Error>> {
     use DistanceMetric::{Euclidean, Manhattan, SquaredEuclidean};
@@ -60,6 +89,7 @@ fn version_one_rows_load_with_or_without_a_length_hint() -> Result<(), Box<dyn s
         serde_json::from_slice(&serde_json::to_vec(&record)?)?,
     ] {
         assert_eq!(to_value(&saved)?, record);
+        assert_eq!(saved.leaf_size(), 32);
         assert!(saved.kneighbors(Some(&q), None).is_err());
         assert_eq!(saved.kneighbors(Some(&q), Some(2))?[0], [(0, 1.), (1, 1.)]);
     }

@@ -157,11 +157,15 @@ struct Search {
     rule: NearestNeighbors,
     distance: DistanceMetric,
     algorithm: SearchAlgorithm,
+    leaf_size: usize,
 }
 
 impl Search {
-    fn new(options: Option<(&str, &str)>) -> PyResult<Self> {
-        let (distance, algorithm) = options.unwrap_or(("euclidean", "auto"));
+    fn new(options: Option<(&str, &str, usize)>) -> PyResult<Self> {
+        let (distance, algorithm, leaf_size) = options.unwrap_or(("euclidean", "auto", 30));
+        if leaf_size == 0 {
+            return Err(invalid("leaf_size must be positive"));
+        }
         let distance = match distance {
             "sqeuclidean" => DistanceMetric::SquaredEuclidean,
             name => metric(name)?,
@@ -176,12 +180,13 @@ impl Search {
             rule: NearestNeighbors::new(),
             distance,
             algorithm,
+            leaf_size,
         })
     }
 
     fn dense(&self, x: Matrix) -> sklearn_rust::Result<Index> {
         self.rule
-            .fit_owned_with_algorithm(x, self.distance, self.algorithm)
+            .fit_owned_with_leaf_size(x, self.distance, self.algorithm, self.leaf_size)
     }
 
     fn sparse(&self, x: &CsrMatrix) -> sklearn_rust::Result<SparseIndex> {
@@ -304,7 +309,7 @@ impl NeighborIndex {
     }
 
     #[new]
-    #[pyo3(signature = (x, k, radius, distance="euclidean", algorithm="auto"))]
+    #[pyo3(signature = (x, k, radius, distance="euclidean", algorithm="auto", leaf_size=30))]
     fn new(
         py: Python<'_>,
         x: Rows<'_>,
@@ -312,8 +317,9 @@ impl NeighborIndex {
         radius: f64,
         distance: &str,
         algorithm: &str,
+        leaf_size: usize,
     ) -> PyResult<Self> {
-        let mut search = Search::new(Some((distance, algorithm)))?;
+        let mut search = Search::new(Some((distance, algorithm, leaf_size)))?;
         search.rule = NearestNeighbors {
             n_neighbors: k,
             radius,
@@ -334,7 +340,7 @@ impl NeighborIndex {
         settings: (Option<usize>, f64),
         weights: &str,
         outlier_label: Option<usize>,
-        search: Option<(&str, &str)>,
+        search: Option<(&str, &str, usize)>,
     ) -> PyResult<Self> {
         let search = Search::new(search)?;
         let weights = weighting(weights)?;
@@ -380,7 +386,7 @@ impl NeighborIndex {
         settings: (Option<usize>, f64),
         weights: &str,
         outliers: Option<Vec<usize>>,
-        search: Option<(&str, &str)>,
+        search: Option<(&str, &str, usize)>,
     ) -> PyResult<Self> {
         let search = Search::new(search)?;
         let weights = weighting(weights)?;
@@ -438,7 +444,7 @@ impl NeighborIndex {
         y: Y<'_>,
         settings: (Option<usize>, f64),
         weights: &str,
-        search: Option<(&str, &str)>,
+        search: Option<(&str, &str, usize)>,
     ) -> PyResult<Self> {
         let search = Search::new(search)?;
         let weights = weighting(weights)?;
@@ -479,7 +485,7 @@ impl NeighborIndex {
         y: X<'_>,
         settings: (Option<usize>, f64),
         weights: &str,
-        search: Option<(&str, &str)>,
+        search: Option<(&str, &str, usize)>,
     ) -> PyResult<Self> {
         let search = Search::new(search)?;
         let weights = weighting(weights)?;
@@ -523,7 +529,7 @@ impl NeighborIndex {
         x: Rows<'_>,
         n_neighbors: usize,
         contamination: Option<f64>,
-        search: Option<(&str, &str)>,
+        search: Option<(&str, &str, usize)>,
     ) -> PyResult<Self> {
         let search = Search::new(search)?;
         let rule = LocalOutlierFactor {

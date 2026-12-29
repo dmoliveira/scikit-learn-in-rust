@@ -178,8 +178,9 @@ class _Search(_Neighbors):
     _sparse_input = True
 
     def __init__(self, algorithm: _Algorithm, metric: str, p: _Radius | None,
-                 metric_params: dict[str, Any] | None) -> None:
+                 metric_params: dict[str, Any] | None, leaf_size: _Count) -> None:
         self.algorithm = algorithm
+        self.leaf_size = leaf_size
         self.metric = metric
         self.p = p
         self.metric_params = metric_params
@@ -188,6 +189,7 @@ class _Search(_Neighbors):
         # Pickles from the Euclidean-only wrapper predate these constructor keys.
         self.__dict__.update(state)
         self.__dict__.setdefault("algorithm", "auto")
+        self.__dict__.setdefault("leaf_size", 30)
         self.__dict__.setdefault("metric", "minkowski")
         self.__dict__.setdefault("p", 2)
         self.__dict__.setdefault("metric_params", None)
@@ -221,18 +223,19 @@ class _Search(_Neighbors):
 
     def _search_options(self, X):
         metric = self._distance()
+        leaf_size = _integer(self.leaf_size, "leaf_size", 1)
         algorithm = self.algorithm
         if not isinstance(algorithm, str) or algorithm not in ("auto", "brute", "kd_tree"):
             raise ValueError("Expected algorithm='auto', 'brute' or 'kd_tree'")
         if algorithm == "kd_tree" and hasattr(X, "tocsr"):
             warnings.warn("cannot use tree with sparse input: using brute force", stacklevel=3)
             algorithm = "brute"
-        return metric, algorithm
+        return metric, algorithm, leaf_size
 
     def _fit_index(self, X, *, k=5, radius=1.):
-        metric, algorithm = self._search_options(X)
+        metric, algorithm, leaf_size = self._search_options(X)
         x = _search_rows(X, self._sparse_input)
-        model = _native.NeighborIndex(x, k, radius, metric, algorithm)
+        model = _native.NeighborIndex(x, k, radius, metric, algorithm, leaf_size)
         return self._store(model, x, metric)
 
 
@@ -245,11 +248,14 @@ class NearestNeighbors(_KQuery, _RadiusQuery, _Search):
     Dense sqeuclidean uses squared units for both results and radius.
     Choose brute for a scan, kd_tree for a dense Euclidean or Manhattan
     tree, or auto to let Rust choose based on the training shape.
+    A KD-tree leaf contains at most leaf_size rows. Brute force ignores this limit.
     """
 
-    def __init__(self, *, n_neighbors=5, radius=1., algorithm: _Algorithm = "auto",
-                 metric="minkowski", p=2, metric_params=None):
-        super().__init__(algorithm, metric, p, metric_params)
+    def __init__(self, *, n_neighbors: _Count = 5, radius: _Radius = 1.,
+                 algorithm: _Algorithm = "auto", leaf_size: _Count = 30,
+                 metric: str = "minkowski", p: _Radius | None = 2,
+                 metric_params: dict[str, Any] | None = None) -> None:
+        super().__init__(algorithm, metric, p, metric_params, leaf_size)
         self.n_neighbors = n_neighbors
         self.radius = radius
 
@@ -279,9 +285,10 @@ class KNeighborsTransformer(_KQuery, _GraphTransformer):
     """
 
     def __init__(self, *, mode: _Mode = "distance", n_neighbors: _Count = 5,
-                 algorithm: _Algorithm = "auto", metric: str = "minkowski", p: _Radius | None = 2,
-                 metric_params: dict[str, Any] | None = None):
-        super().__init__(algorithm, metric, p, metric_params)
+                 algorithm: _Algorithm = "auto", leaf_size: _Count = 30,
+                 metric: str = "minkowski", p: _Radius | None = 2,
+                 metric_params: dict[str, Any] | None = None) -> None:
+        super().__init__(algorithm, metric, p, metric_params, leaf_size)
         self.n_neighbors = n_neighbors
         self.mode = mode
 
@@ -297,9 +304,10 @@ class RadiusNeighborsTransformer(_RadiusQuery, _GraphTransformer):
     """Build a closed-radius CSR graph. Stored zero distances are edges."""
 
     def __init__(self, *, mode: _Mode = "distance", radius: _Radius = 1.,
-                 algorithm: _Algorithm = "auto", metric: str = "minkowski", p: _Radius | None = 2,
-                 metric_params: dict[str, Any] | None = None):
-        super().__init__(algorithm, metric, p, metric_params)
+                 algorithm: _Algorithm = "auto", leaf_size: _Count = 30,
+                 metric: str = "minkowski", p: _Radius | None = 2,
+                 metric_params: dict[str, Any] | None = None) -> None:
+        super().__init__(algorithm, metric, p, metric_params, leaf_size)
         self.radius = radius
         self.mode = mode
 
@@ -313,9 +321,9 @@ class RadiusNeighborsTransformer(_RadiusQuery, _GraphTransformer):
 
 class _KNeighbors(_KQuery, _Search):
     def __init__(self, n_neighbors: _Count = 5, *, weights: str = "uniform",
-                 algorithm: _Algorithm = "auto", p: _Radius | None = 2,
+                 algorithm: _Algorithm = "auto", leaf_size: _Count = 30, p: _Radius | None = 2,
                  metric: str = "minkowski", metric_params: dict[str, Any] | None = None) -> None:
-        super().__init__(algorithm, metric, p, metric_params)
+        super().__init__(algorithm, metric, p, metric_params, leaf_size)
         self.n_neighbors = n_neighbors
         self.weights = weights
 
@@ -325,9 +333,9 @@ class _KNeighbors(_KQuery, _Search):
 
 class _RadiusNeighbors(_RadiusQuery, _Search):
     def __init__(self, radius: _Radius = 1., *, weights: str = "uniform",
-                 algorithm: _Algorithm = "auto", p: _Radius | None = 2,
+                 algorithm: _Algorithm = "auto", leaf_size: _Count = 30, p: _Radius | None = 2,
                  metric: str = "minkowski", metric_params: dict[str, Any] | None = None) -> None:
-        super().__init__(algorithm, metric, p, metric_params)
+        super().__init__(algorithm, metric, p, metric_params, leaf_size)
         self.radius = radius
         self.weights = weights
 
@@ -473,10 +481,10 @@ class RadiusNeighborsClassifier(_Votes, _RadiusNeighbors):
     """For empty balls, raise or use a label, one label per output or 'most_frequent'."""
 
     def __init__(self, radius: _Radius = 1., *, weights: str = "uniform",
-                 algorithm: _Algorithm = "auto", p: _Radius | None = 2,
+                 algorithm: _Algorithm = "auto", leaf_size: _Count = 30, p: _Radius | None = 2,
                  metric: str = "minkowski", metric_params: dict[str, Any] | None = None,
                  outlier_label: Any = None) -> None:
-        super().__init__(radius, weights=weights, algorithm=algorithm, p=p,
+        super().__init__(radius, weights=weights, algorithm=algorithm, leaf_size=leaf_size, p=p,
                          metric=metric, metric_params=metric_params)
         self.outlier_label = outlier_label
 
@@ -514,10 +522,10 @@ class LocalOutlierFactor(_KQuery, _Search):
     negative_outlier_factor_: NDArray[np.float64]
 
     def __init__(self, n_neighbors: _Count = 20, *, algorithm: _Algorithm = "auto",
-                 metric: str = "minkowski", p: _Radius | None = 2,
+                 leaf_size: _Count = 30, metric: str = "minkowski", p: _Radius | None = 2,
                  metric_params: dict[str, Any] | None = None,
                  contamination: _Radius | Literal["auto"] = "auto", novelty: bool | np.bool_ = False) -> None:
-        super().__init__(algorithm, metric, p, metric_params)
+        super().__init__(algorithm, metric, p, metric_params, leaf_size)
         self.n_neighbors = n_neighbors
         self.contamination = contamination
         self.novelty = novelty

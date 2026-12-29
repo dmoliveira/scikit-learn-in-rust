@@ -22,15 +22,52 @@ def test_old_euclidean_wrapper_and_v1_index_still_clone_and_refit():
     # A pre-metric pickle has neither a native distance field nor the new
     # constructor keys. Simulate its Python state, preserving the v1 payload.
     x, q = [[3., 0.], [2., 2.]], [[0., 0.]]
-    old = rust.NearestNeighbors(n_neighbors=1).fit(x)
-    for name in ("metric", "metric_params", "p", "effective_metric_params_"):
+    old = rust.NearestNeighbors(n_neighbors=1, leaf_size=32).fit(x)
+    for name in ("metric", "metric_params", "p", "effective_metric_params_", "leaf_size"):
         delattr(old, name)
     assert b"metric" not in old._model.__reduce__()[1][2]
+    assert b"leaf_size" not in old._model.__reduce__()[1][2]
     loaded = pickle.loads(pickle.dumps(old))
     assert clone(loaded).get_params() == rust.NearestNeighbors(n_neighbors=1).get_params()
     assert loaded.effective_metric_params_ == {}
     assert_array_equal(loaded.kneighbors(q, return_distance=False), [[1]])
     assert_array_equal(loaded.set_params(p=1).fit(x).kneighbors(q, return_distance=False), [[0]])
+
+
+@pytest.mark.parametrize("name", [
+    "NearestNeighbors", "KNeighborsTransformer", "RadiusNeighborsTransformer",
+    "KNeighborsClassifier", "KNeighborsRegressor", "RadiusNeighborsClassifier",
+    "RadiusNeighborsRegressor", "LocalOutlierFactor",
+])
+def test_leaf_size_survives_reload_and_invalid_refits_preserve_the_index(name):
+    from scipy.sparse import csr_matrix
+
+    x = np.arange(137.)[:, None] % 13
+    q = np.array([[0.], [1.5], [7.]])
+    y = np.arange(len(x)) % 3
+    cls = getattr(rust, name)
+    assert cls().leaf_size == getattr(reference, name)().leaf_size == 30
+    model = cls(leaf_size=np.int64(1), algorithm="kd_tree").fit(x, y)
+    assert clone(model).get_params() == model.get_params()
+
+    def graph(est, query):
+        if name.startswith("Radius"):
+            return est.radius_neighbors_graph(query, mode="distance", sort_results=True)
+        return est.kneighbors_graph(query, mode="distance")
+
+    expected = graph(cls(algorithm="brute").fit(x, y), q)
+    # Changing the constructor affects the next successful fit only.
+    model.set_params(leaf_size=32)
+    saved = pickle.loads(pickle.dumps(model))
+    assert b"leaf_size" in saved._model.__reduce__()[1][2]
+    _same_graph(graph(saved, q), expected)
+    _same_graph(graph(saved, csr_matrix(q)), expected)
+    saved.fit(x, y)
+    assert b"leaf_size" not in saved._model.__reduce__()[1][2]
+    for bad in [0, -1, 2.5, "3", None, True]:
+        with pytest.raises(ValueError, match="leaf_size"):
+            saved.set_params(leaf_size=bad, algorithm="brute").fit(csr_matrix(x), y)
+    _same_graph(graph(saved, q), expected)
 
 
 def test_reloaded_search_uses_fitted_power_until_refit(restore):
