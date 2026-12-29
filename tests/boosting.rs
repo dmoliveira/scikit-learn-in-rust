@@ -112,6 +112,23 @@ fn newton_updates_use_the_same_pre_stage_probabilities() -> Result<()> {
 }
 
 #[test]
+fn leaf_weight_uses_each_stages_in_bag_population() -> Result<()> {
+    let x = Matrix::from_shape_fn((8, 1), |(i, _)| i as f64);
+    let csr = Features::from(&x).to_csr()?;
+    let y = x.column(0).to_owned();
+    let cfg = GradientBoostingRegressor::new()
+        .with_n_estimators(1)
+        .with_min_weight_fraction_leaf(0.5);
+    // Two distinct rows always split at half their total. With three
+    // rows, no pair of children can have the same weight.
+    for (fraction, count) in [(0.25, 2), (0.375, 1)] {
+        let fit = cfg.with_subsample(fraction).fit(&csr, &y)?;
+        assert_eq!(fit.trees()[0].n_leaves(), count);
+    }
+    Ok(())
+}
+
+#[test]
 fn subsampling_reproducibly_holds_out_rows_and_tracks_loss() -> Result<()> {
     let x = Matrix::from_shape_fn((80, 1), |(i, _)| i as f64);
     let y = x.column(0).mapv(|v| (v / 10.).sin());

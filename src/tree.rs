@@ -56,11 +56,29 @@ impl MaxFeatures {
     }
 }
 
+/// Shared settings for individual trees and the trees inside ensembles.
+///
+/// ```
+/// use sklearn_rust::{array, tree::DecisionTreeRegressor};
+/// let x = array![[0.], [1.], [2.], [3.]];
+/// let y = array![0., 8., 8., 8.];
+/// let w = array![1., 3., 2., 2.];
+/// // Each leaf needs at least 2 of the 8 weight units. The first row
+/// // cannot stand alone, so it shares the weighted mean (0 + 3*8)/4.
+/// let fit = DecisionTreeRegressor::new()
+///     .with_min_weight_fraction_leaf(0.25)
+///     .fit_with_sample_weight(&x, &y, &w)?;
+/// assert_eq!(fit.predict(&x)?, array![6., 6., 8., 8.]);
+/// # Ok::<(), sklearn_rust::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct TreeOptions {
     pub max_depth: Option<usize>,
     pub min_samples_split: usize,
     pub min_samples_leaf: usize,
+    /// Minimum fraction of the tree's total training weight in each leaf,
+    /// inclusive. Must be in `[0, 0.5]`. Independent of `min_samples_leaf`.
+    pub min_weight_fraction_leaf: f64,
     pub min_impurity_decrease: f64,
     pub max_features: MaxFeatures,
     pub random_state: u64,
@@ -72,6 +90,7 @@ impl Default for TreeOptions {
             max_depth: None,
             min_samples_split: 2,
             min_samples_leaf: 1,
+            min_weight_fraction_leaf: 0.,
             min_impurity_decrease: 0.,
             max_features: MaxFeatures::All,
             random_state: 0,
@@ -346,6 +365,11 @@ macro_rules! options {
             }
             pub fn with_min_samples_leaf(mut self, v: usize) -> Self {
                 self.options.min_samples_leaf = v;
+                self
+            }
+            /// Require this fraction of the root weight in each child.
+            pub fn with_min_weight_fraction_leaf(mut self, fraction: f64) -> Self {
+                self.options.min_weight_fraction_leaf = fraction;
                 self
             }
             pub fn with_min_impurity_decrease(mut self, v: f64) -> Self {
