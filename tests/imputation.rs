@@ -56,6 +56,35 @@ fn median_preserves_tiny_readings_and_avoids_overflow() -> Result<()> {
 }
 
 #[test]
+fn chained_initial_fills_use_original_gaps_and_keep_observed_queries() -> Result<()> {
+    let train = array![[2., -9., 4.], [2., -9., 3.], [3., -9., -9.]];
+    let query = array![[-9., -9., -9.], [3., 8., 4.]];
+    for (initial_strategy, expected) in [
+        (Strategy::MostFrequent, [2., 0., 3.]),
+        (Strategy::Constant(-1.5), [-1.5; 3]),
+        (Strategy::Constant(-9.), [-9.; 3]),
+    ] {
+        let cfg = IterativeImputer {
+            initial_strategy,
+            max_iter: 0,
+            keep_empty_features: true,
+            add_indicator: true,
+            ..Default::default()
+        };
+        let (model, filled) = cfg.fit_transform_with_marker(&train, -9.)?;
+        assert_eq!(model.initial_statistics().as_slice().unwrap(), expected);
+        assert_eq!(model.transform(&train)?, filled);
+        assert_eq!(model.indicator_features(), [1, 2]);
+        let [a, b, c] = expected;
+        assert_eq!(
+            model.transform(&query)?,
+            array![[a, b, c, 1., 1.], [3., 8., 4., 0., 0.]]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn simple_flags_refer_to_input_columns_before_dropping_values() -> Result<()> {
     let x = array![[1., NA, NA], [3., NA, 7.]];
     let q = array![[NA, 8., NA], [5., NA, 4.]];

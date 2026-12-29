@@ -20,7 +20,7 @@ pub enum ImputationOrder {
 }
 
 /// Predict each column from the others, using only observed targets.
-/// Initial fills are training means or medians. Bounds apply only to
+/// The initial pass uses [`Strategy`]. Bounds apply only to
 /// predictions; observed values are never clipped.
 #[derive(Clone, Copy, Debug)]
 pub struct IterativeImputer {
@@ -78,6 +78,9 @@ pub struct ChainedImputation {
     max_value: f64,
     initial: Imputation,
     empty: Vec<bool>,
+    // Older chains could keep empty features only with a zero fill.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    empty_fill: Option<f64>,
     indicators: Option<MissingIndicator>,
     sequence: Vec<ImputationStep>,
     pub n_iter: usize,
@@ -200,7 +203,9 @@ impl IterativeImputer {
             .iter()
             .map(|&c| x.column(c).iter().filter(|&&v| marker.missing(v)).count())
             .collect();
-        let empty = counts.iter().map(|&m| m == n).collect();
+        let empty: Vec<_> = counts.iter().map(|&m| m == n).collect();
+        let fallback = self.initial_strategy.empty_fill();
+        let empty_fill = (fallback != 0. && empty.contains(&true)).then_some(fallback);
         // Kept all-missing columns use the initial fill as a fixed observation.
         for m in &mut counts {
             if *m == n {
@@ -212,6 +217,7 @@ impl IterativeImputer {
             max_value: self.max_value,
             initial,
             empty,
+            empty_fill,
             indicators,
             sequence: vec![],
             n_iter: 0,

@@ -318,6 +318,47 @@ fn reload_donors_in_logical_order_with_ties_and_no_overlap() -> Result {
 }
 
 #[test]
+fn a_retained_empty_feature_keeps_its_initial_fill_on_reload() -> Result {
+    let x = array![[1., NA, 5.], [2., NA, 5.], [3., NA, 7.], [4., NA, NA]];
+    let q = array![[1., NA, NA], [2., 12., 5.]];
+    for strategy in [
+        Strategy::MostFrequent,
+        Strategy::Constant(0.),
+        Strategy::Constant(1.5),
+    ] {
+        let cfg = IterativeImputer {
+            initial_strategy: strategy,
+            keep_empty_features: true,
+            add_indicator: true,
+            max_iter: 2,
+            ..Default::default()
+        };
+        let model = cfg.fit(&x)?;
+        let mut saved = to_value(&model)?;
+        let restored: ChainedImputation = from_value(saved.clone())?;
+        let predicted = restored.transform(&q)?;
+        assert_eq!(predicted, model.transform(&q)?);
+        assert_eq!(predicted[[1, 1]], 12.);
+        if let Strategy::Constant(1.5) = strategy {
+            assert_eq!(predicted[[0, 1]], 1.5);
+            assert_eq!(saved["empty_fill"], json!(1.5));
+            let mut old = saved.clone();
+            old.as_object_mut().unwrap().remove("empty_fill");
+            assert!(from_value::<ChainedImputation>(old).is_err());
+            let mut bad = saved.clone();
+            bad["initial"]["statistics"][0] = json!(4.);
+            assert!(from_value::<ChainedImputation>(bad).is_err());
+        } else {
+            assert_eq!(predicted[[0, 1]], 0.);
+            assert!(saved.get("empty_fill").is_none());
+        }
+        saved["empty_fill"] = json!(-8.);
+        assert!(from_value::<ChainedImputation>(saved).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn check_every_step_on_the_retained_axis() -> Result {
     let x = array![
         [0., NA, 1., 2.],
