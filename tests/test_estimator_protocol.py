@@ -172,6 +172,9 @@ def _capabilities(estimator):
     return {
         "estimator_type": tags.estimator_type,
         "target_required": tags.target_tags.required,
+        "positive_target": tags.target_tags.positive_only,
+        "one_d_labels": tags.target_tags.one_d_labels,
+        "two_d_labels": tags.target_tags.two_d_labels,
         "single_output": tags.target_tags.single_output,
         "multi_output": tags.target_tags.multi_output,
         "transformer": tags.transformer_tags is not None,
@@ -179,6 +182,14 @@ def _capabilities(estimator):
         "multi_label": tags.classifier_tags.multi_label if tags.classifier_tags else None,
         "multi_class": tags.classifier_tags.multi_class if tags.classifier_tags else None,
         "regressor": tags.regressor_tags is not None,
+        "requires_fit": tags.requires_fit,
+        "one_d_array": tags.input_tags.one_d_array,
+        "two_d_array": tags.input_tags.two_d_array,
+        "three_d_array": tags.input_tags.three_d_array,
+        "positive_input": tags.input_tags.positive_only,
+        "string": tags.input_tags.string,
+        "categorical": tags.input_tags.categorical,
+        "dict": tags.input_tags.dict,
         "sparse": tags.input_tags.sparse,
         "pairwise": tags.input_tags.pairwise,
         "allow_nan": tags.input_tags.allow_nan,
@@ -196,6 +207,60 @@ def test_tags_match_reference(name):
         else:
             expected = _capabilities(_build(REFERENCE[name], getattr(linear_model, inner), preprocessing.StandardScaler))
         assert ours == expected, inner
+
+
+@pytest.mark.parametrize("name", [
+    "CategoricalNB", "MultinomialNB", "ComplementNB", "NMF", "MiniBatchNMF", "LatentDirichletAllocation",
+])
+def test_positive_input_tags_match_zero_and_negative_observations(name):
+    from scipy import sparse
+
+    cls = getattr(rust, name)
+    classifier = name.endswith("NB")
+    model = cls() if classifier else cls(n_components=2, max_iter=3, random_state=7)
+    tags = get_tags(model)
+    assert tags.input_tags.positive_only and not tags.target_tags.positive_only
+    x = np.array([[1., 2.], [2., 1.], [3., 4.], [0., 4.], [1., 0.]])
+    y = [-1, -1, 3, 3, 3] if classifier else None
+    for make in (np.asarray, sparse.csr_array) if tags.input_tags.sparse else (np.asarray,):
+        fit = model.fit(make(x), y)
+        respond = fit.predict if classifier else fit.transform
+        assert np.isfinite(respond(make(x))).all()
+        bad = x.copy()
+        bad[0, 1] = -1.
+        with pytest.raises(ValueError):
+            respond(make(bad))
+        with pytest.raises(ValueError):
+            model.fit(make(bad), y)
+
+
+def test_label_and_feature_tags_match_the_inputs_consumed():
+    for cls in (rust.LabelEncoder, rust.LabelBinarizer):
+        labels = ["b", "a", "b"]
+        enc = cls()
+        tags = get_tags(enc)
+        assert tags.target_tags.one_d_labels and not tags.input_tags.two_d_array
+        assert_array_equal(enc.inverse_transform(enc.fit_transform(labels)), labels)
+    iso = rust.IsotonicRegression().fit([0., 1., 2.], [0., 1., 4.])
+    inputs = get_tags(iso).input_tags
+    assert inputs.one_d_array and not inputs.two_d_array
+    assert_allclose(iso.transform([0.5, 1.5]), [0.5, 2.5])
+    with pytest.raises(ValueError):
+        iso.predict([[1., 2.]])
+    means = rust.TargetEncoder(smooth=0., target_type="continuous")
+    assert get_tags(means).input_tags.categorical
+    means.fit([["a"], ["b"], ["b"]], [0., 1., 3.])
+    assert_allclose(means.transform([["b"], ["a"]]), [[2.], [0.]])
+
+
+def test_fixed_dictionary_supports_inference_before_fit():
+    x = np.array([[3., 1.], [1., 2.]])
+    model = rust.SparseCoder(dictionary=np.eye(2), transform_n_nonzero_coefs=2)
+    assert not get_tags(model).requires_fit
+    check_is_fitted(model)
+    assert_allclose(model.inverse_transform(model.transform(x)), x)
+    with pytest.raises(NotFittedError):
+        check_is_fitted(rust.DictionaryLearning())
 
 
 @pytest.mark.parametrize("name", [

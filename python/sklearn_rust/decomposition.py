@@ -218,6 +218,7 @@ class _Coding(_Transformer):
 
 class SparseCoder(_Coding):
     """Encode rows against a fixed dictionary; no fitting is required."""
+    _requires_fit = False
     _params = ("dictionary",) + _Coding._params
     n_components_: int
 
@@ -381,6 +382,7 @@ class MiniBatchSparsePCA(_Components):
 
 class LatentDirichletAllocation(_ComponentNames):
     """Variational Bayes topics for dense and sparse document counts."""
+    _positive_input = True
     _sparse_input = True
     _params = ("n_components", "doc_topic_prior", "topic_word_prior", "learning_method",
                "learning_decay", "learning_offset", "max_iter", "batch_size", "evaluate_every",
@@ -441,6 +443,7 @@ class LatentDirichletAllocation(_ComponentNames):
 
 
 class _Nmf(_Components):
+    _positive_input = True
     _params: tuple[str, ...] = (
         "n_components", "init", "beta_loss", "tol", "max_iter", "alpha_W",
         "alpha_H", "l1_ratio", "random_state",

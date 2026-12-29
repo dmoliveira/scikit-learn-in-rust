@@ -437,6 +437,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   the combined batches fails. Rust callers can use
   `RidgeStats::partial_fit_and_solve` for the same guarantee
   ([#904](https://github.com/dmoliveira/scikit-learn-in-rust/issues/904)).
+- Python estimator tags now distinguish nonnegative features from positive
+  targets and describe categorical inputs, one-dimensional features and
+  label vectors. `SparseCoder` reports that its fixed dictionary allows
+  transformation before fitting
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Batch and streaming `Ridge` split a slope evenly across identical
   centered features even if the penalty rounds away on the diagonal.
   `RidgeStats` reports an error for unresolved pivots in the reduced system

@@ -659,6 +659,11 @@ class TargetEncoder(_Transformer):
         self.categories, self.target_type, self.smooth = categories, target_type, smooth
         self.cv, self.shuffle, self.random_state = cv, shuffle, random_state
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.categorical = True
+        return tags
+
     def _fit(self, X, y, training, groups=None):
         raw = np.asarray(X) if hasattr(X, "dtype") else np.asarray(X, dtype=object)
         vocab = tables = categories = None
@@ -853,7 +858,15 @@ def _to_table_list(X):
     return rows
 
 
-class LabelEncoder(_Transformer):
+class _LabelTransformer(_Transformer):
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.two_d_array = False
+        tags.target_tags.one_d_labels = True
+        return tags
+
+
+class LabelEncoder(_LabelTransformer):
     """Encode one-dimensional targets, including single-pass iterators."""
 
     def _fit(self, y, transform):
@@ -881,7 +894,7 @@ class LabelEncoder(_Transformer):
         return np.asarray(out, dtype=self.classes_.dtype)
 
 
-class LabelBinarizer(_Transformer):
+class LabelBinarizer(_LabelTransformer):
     """Binarize one-dimensional targets, including single-pass iterators."""
     _params = ("neg_label", "pos_label", "sparse_output")
 
