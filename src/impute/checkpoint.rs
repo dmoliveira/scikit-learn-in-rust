@@ -1,5 +1,15 @@
-use super::{Imputation, MissingIndicator, Vector};
+use super::{Imputation, Marker, MissingIndicator, Vector};
 use serde::{Deserialize, Deserializer, de::Error};
+
+impl<'de> Deserialize<'de> for Marker {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let marker = Option::<f64>::deserialize(d)?;
+        if marker.is_some_and(|v| !v.is_finite()) {
+            return Err(D::Error::custom("invalid missing-value marker"));
+        }
+        Ok(Self(marker))
+    }
+}
 
 impl<'de> Deserialize<'de> for Imputation {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -10,10 +20,13 @@ impl<'de> Deserialize<'de> for Imputation {
             statistics: Vector,
             #[serde(default)]
             indicator: Option<MissingIndicator>,
+            #[serde(default)]
+            marker: Marker,
         }
         let Snapshot {
             statistics,
             indicator,
+            marker,
         } = Snapshot::deserialize(d)?;
         if statistics.is_empty() {
             return Err(D::Error::custom("empty imputation statistics"));
@@ -22,7 +35,7 @@ impl<'de> Deserialize<'de> for Imputation {
         if let Some(flags) = &indicator
             && (flags.width != statistics.len()
                 || flags.error_on_new
-                || flags.marker.is_some()
+                || flags.marker != marker
                 || statistics
                     .iter()
                     .enumerate()
@@ -41,6 +54,7 @@ impl<'de> Deserialize<'de> for Imputation {
             statistics,
             retained,
             indicator,
+            marker,
         })
     }
 }
@@ -54,7 +68,7 @@ impl<'de> Deserialize<'de> for MissingIndicator {
             columns: Vec<usize>,
             error_on_new: bool,
             #[serde(default)]
-            marker: Option<f64>,
+            marker: Marker,
         }
         let Snapshot {
             width,
@@ -63,7 +77,6 @@ impl<'de> Deserialize<'de> for MissingIndicator {
             marker,
         } = Snapshot::deserialize(d)?;
         if width == 0
-            || marker.is_some_and(|v| !v.is_finite())
             || columns.last().is_some_and(|&j| j >= width)
             || columns.windows(2).any(|w| w[0] >= w[1])
         {

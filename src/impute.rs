@@ -1,5 +1,5 @@
 //! Impute NaNs using training statistics, neighboring observations or chained regressions.
-//! Standalone indicators can also flag a finite missing-value marker.
+//! Simple imputers and standalone indicators also accept finite missing markers.
 use crate::{
     Matrix, Result, Vector, array_all,
     binary_units::{integer, rounded_ratio},
@@ -22,7 +22,7 @@ pub enum Strategy {
     Median,
 }
 
-/// Numeric imputation for NaNs. Fit only on training data. All-missing columns
+/// Numeric imputation for NaNs or a finite marker. Fit only on training data. All-missing columns
 /// are dropped unless `keep_empty_features` requests a zero fallback.
 pub struct SimpleImputer {
     pub strategy: Strategy,
@@ -38,6 +38,52 @@ pub struct Imputation {
     retained: Vec<usize>,
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     indicator: Option<MissingIndicator>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Marker::is_nan"))]
+    marker: Marker,
+}
+
+// None is the original NaN convention. Keep a finite sentinel alongside
+// the fitted statistics even if the caller did not request flags.
+#[derive(Clone, Copy, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(transparent))]
+struct Marker(Option<f64>);
+
+impl Marker {
+    fn new(value: f64) -> Result<Self> {
+        if value.is_infinite() {
+            return Err("expected a finite missing marker or NaN");
+        }
+        Ok(Self(value.is_finite().then_some(value)))
+    }
+
+    #[cfg(feature = "serde")]
+    fn is_nan(&self) -> bool {
+        self.0.is_none()
+    }
+
+    fn check_dense(self, x: &Matrix, width: usize) -> Result<()> {
+        if self.0.is_some() {
+            crate::check(x, width)
+        } else {
+            validate(x)?;
+            crate::check_shape(x, width)
+        }
+    }
+
+    #[inline]
+    fn missing(self, value: f64) -> bool {
+        self.0.map_or_else(|| value.is_nan(), |v| value == v)
+    }
+
+    // The shared mean accumulator already counts NaNs as gaps.
+    #[inline]
+    fn reading(self, value: f64) -> f64 {
+        if self.0 == Some(value) {
+            f64::NAN
+        } else {
+            value
+        }
+    }
 }
 
 fn validate(x: &Matrix) -> Result<()> {
@@ -147,8 +193,30 @@ impl SimpleImputer {
     /// Optionally append flags for training columns with missing values,
     /// even when their imputed values are dropped.
     pub fn fit_with_options(&self, x: &Matrix, add_indicator: bool) -> Result<Imputation> {
-        validate(x)?;
+        self.fit_with_marker(x, f64::NAN, add_indicator)
+    }
+
+    /// Fit a mean or median using `marker` for missing observations. With
+    /// a finite marker, all readings must be finite. The model uses the same
+    /// marker on new rows and when appending training-gap indicators.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, impute::{SimpleImputer, Strategy}};
+    /// let x = array![[-99., 2.], [4., 6.]];
+    /// let fit = SimpleImputer::new(Strategy::Mean).fit_with_marker(&x, -99., true)?;
+    /// assert_eq!(fit.statistics(), &array![4., 4.]);
+    /// assert_eq!(fit.transform(&array![[-99., -99.]])?, array![[4., 4., 1.]]);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_with_marker(
+        &self,
+        x: &Matrix,
+        marker: f64,
+        add_indicator: bool,
+    ) -> Result<Imputation> {
         let (rows, width) = x.dim();
+        let marker = Marker::new(marker)?;
+        marker.check_dense(x, width)?;
         if matches!(self.strategy, Strategy::Mean) {
             // Scan packed rows once instead of revisiting a cache line for
             // each feature. Strided inputs need only one accumulator at a time.
@@ -156,25 +224,26 @@ impl SimpleImputer {
                 let mut means = vec![Mean::EMPTY; width];
                 for row in data.chunks_exact(width) {
                     for (mean, &value) in means.iter_mut().zip(row) {
-                        mean.observe(value);
+                        mean.observe(marker.reading(value));
                     }
                 }
-                return self.fit_columns(x.dim(), add_indicator, |j| means[j].statistic(rows));
+                return self
+                    .fit_columns(x.dim(), marker, add_indicator, |j| means[j].statistic(rows));
             }
-            return self.fit_columns(x.dim(), add_indicator, |j| {
+            return self.fit_columns(x.dim(), marker, add_indicator, |j| {
                 let mut mean = Mean::EMPTY;
                 for &value in x.column(j) {
-                    mean.observe(value);
+                    mean.observe(marker.reading(value));
                 }
                 mean.statistic(rows)
             });
         }
-        self.fit_columns(x.dim(), add_indicator, |j| {
+        self.fit_columns(x.dim(), marker, add_indicator, |j| {
             let mut values: Vec<_> = x
                 .column(j)
                 .iter()
                 .copied()
-                .filter(|v| !v.is_nan())
+                .filter(|&v| !marker.missing(v))
                 .collect();
             values.sort_unstable_by(f64::total_cmp);
             // The median is the middle value or the midpoint of the two
@@ -189,6 +258,7 @@ impl SimpleImputer {
     fn fit_columns(
         &self,
         (rows, width): (usize, usize),
+        marker: Marker,
         add_indicator: bool,
         mut statistic: impl FnMut(usize) -> (usize, Option<f64>),
     ) -> Result<Imputation> {
@@ -198,7 +268,7 @@ impl SimpleImputer {
             width,
             columns: Vec::new(),
             error_on_new: false,
-            marker: None,
+            marker,
         });
         for j in 0..width {
             let (count, value) = statistic(j);
@@ -219,11 +289,17 @@ impl SimpleImputer {
             statistics,
             retained,
             indicator,
+            marker,
         })
     }
 }
 
 impl Imputation {
+    /// The fitted finite marker, or NaN for the default convention.
+    pub fn missing_value(&self) -> f64 {
+        self.marker.0.unwrap_or(f64::NAN)
+    }
+
     /// Input column indices of the imputed values, before any indicators.
     pub fn retained_features(&self) -> &[usize] {
         &self.retained
@@ -240,21 +316,22 @@ impl Imputation {
         &self.statistics
     }
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        validate(x)?;
-        if x.ncols() != self.statistics.len() {
-            return Err("feature count mismatch");
-        }
+        self.marker.check_dense(x, self.statistics.len())?;
         let flags = self.indicator_features();
         let width = self.retained.len();
         Ok(Matrix::from_shape_fn(
             (x.nrows(), width + flags.len()),
             |(i, j)| {
                 if j >= width {
-                    return f64::from(x[[i, flags[j - width]]].is_nan());
+                    return f64::from(self.marker.missing(x[[i, flags[j - width]]]));
                 }
                 let c = self.retained[j];
                 let v = x[[i, c]];
-                if v.is_nan() { self.statistics[c] } else { v }
+                if self.marker.missing(v) {
+                    self.statistics[c]
+                } else {
+                    v
+                }
             },
         ))
     }
@@ -269,35 +346,18 @@ pub struct MissingIndicator {
     columns: Vec<usize>,
     error_on_new: bool,
     // The original checkpoint omits the marker and always flags NaN.
-    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
-    marker: Option<f64>,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Marker::is_nan"))]
+    marker: Marker,
 }
 
 impl MissingIndicator {
     fn new(width: usize, marker: f64, error_on_new: bool) -> Result<Self> {
-        if marker.is_infinite() {
-            return Err("expected a finite missing marker or NaN");
-        }
         Ok(Self {
             width,
             columns: Vec::new(),
             error_on_new,
-            marker: marker.is_finite().then_some(marker),
+            marker: Marker::new(marker)?,
         })
-    }
-
-    fn missing(&self, value: f64) -> bool {
-        self.marker
-            .map_or_else(|| value.is_nan(), |marker| value == marker)
-    }
-
-    fn check_dense(&self, x: &Matrix) -> Result<()> {
-        if self.marker.is_some() {
-            crate::check(x, self.width)
-        } else {
-            validate(x)?;
-            crate::check_shape(x, self.width)
-        }
     }
 
     pub fn fit(x: &Matrix) -> Result<Self> {
@@ -326,33 +386,33 @@ impl MissingIndicator {
         error_on_new: bool,
     ) -> Result<Self> {
         let mut model = Self::new(x.ncols(), marker, error_on_new)?;
-        model.check_dense(x)?;
+        model.marker.check_dense(x, model.width)?;
         model.columns = (0..x.ncols())
-            .filter(|&j| all_features || x.column(j).iter().any(|&v| model.missing(v)))
+            .filter(|&j| all_features || x.column(j).iter().any(|&v| model.marker.missing(v)))
             .collect();
         Ok(model)
     }
     /// The fitted finite marker, or NaN for the default indicator.
     pub fn missing_value(&self) -> f64 {
-        self.marker.unwrap_or(f64::NAN)
+        self.marker.0.unwrap_or(f64::NAN)
     }
     pub fn features(&self) -> &[usize] {
         &self.columns
     }
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        self.check_dense(x)?;
+        self.marker.check_dense(x, self.width)?;
         if self.error_on_new
             && self.columns.len() != self.width
             && (0..self.width).any(|j| {
                 self.columns.binary_search(&j).is_err()
-                    && x.column(j).iter().any(|&v| self.missing(v))
+                    && x.column(j).iter().any(|&v| self.marker.missing(v))
             })
         {
             return Err("unexpected columns or new missing values");
         }
         Ok(Matrix::from_shape_fn(
             (x.nrows(), self.columns.len()),
-            |(i, j)| f64::from(self.missing(x[[i, self.columns[j]]])),
+            |(i, j)| f64::from(self.marker.missing(x[[i, self.columns[j]]])),
         ))
     }
 }

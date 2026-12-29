@@ -208,6 +208,32 @@ fn standalone_marker_survives_reload_and_old_indicators_still_flag_nan() -> Resu
 }
 
 #[test]
+fn simple_fit_and_optional_flags_must_agree_on_the_missing_marker() -> Result {
+    let rule = SimpleImputer::new(Strategy::Median);
+    let x = array![[1., -99.], [3., 4.]];
+    for flags in [false, true] {
+        let fit = rule.fit_with_marker(&x, -99., flags)?;
+        let state = to_value(&fit)?;
+        let restored: Imputation = from_value(state.clone())?;
+        assert_eq!(restored.missing_value(), -99.);
+        assert_eq!(restored.transform(&x)?, fit.transform(&x)?);
+        assert!(restored.transform(&array![[NA, 1.]]).is_err());
+        if flags {
+            for key in ["marker", "indicator"] {
+                let mut invalid = state.clone();
+                if key == "marker" {
+                    invalid.as_object_mut().unwrap().remove(key);
+                } else {
+                    invalid[key]["marker"] = json!(-10.);
+                }
+                assert!(from_value::<Imputation>(invalid).is_err());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn simple_indicators_survive_reload_in_the_original_feature_space() -> Result {
     let x = array![[1., NA, 4.], [3., NA, NA]];
     let q = array![[NA, 8., NA]];
@@ -295,6 +321,9 @@ fn check_every_step_on_the_retained_axis() -> Result {
     assert!(from_value::<ChainedImputation>(invalid).is_err());
     let mut invalid = state.clone();
     invalid["indicators"]["marker"] = json!(-9.);
+    assert!(from_value::<ChainedImputation>(invalid).is_err());
+    let mut invalid = state.clone();
+    invalid["initial"]["marker"] = json!(-9.);
     assert!(from_value::<ChainedImputation>(invalid).is_err());
     let mut invalid = state.clone();
     invalid.as_object_mut().unwrap().remove("max_value");

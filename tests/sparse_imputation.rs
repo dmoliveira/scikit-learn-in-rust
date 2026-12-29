@@ -8,6 +8,78 @@ use sklearn_rust::{
 const NA: f64 = f64::NAN;
 
 #[test]
+fn simple_marker_ignores_gaps_but_counts_implicit_and_explicit_zeros() -> Result<()> {
+    let train = CsrMatrix::new(
+        (4, 4),
+        vec![0, 4, 7, 10, 13],
+        vec![0, 1, 2, 3, 1, 2, 3, 0, 2, 3, 1, 2, 3],
+        vec![0., -9., -9., 1., 2., -9., -9., 3., -9., 4., 7., -9., -9.],
+    )?;
+    let query = CsrMatrix::new(
+        (2, 4),
+        vec![0, 4, 5],
+        vec![0, 1, 2, 3, 2],
+        vec![-9., -9., 33., -9., -9.],
+    )?;
+    let x = train.to_dense();
+    let strided = x.t().as_standard_layout().into_owned().reversed_axes();
+    assert!(strided.as_slice().is_none());
+    for (strategy, a, b) in [(Strategy::Mean, 0.75, 3.), (Strategy::Median, 0., 2.)] {
+        for keep_empty_features in [false, true] {
+            let rule = SimpleImputer {
+                strategy,
+                keep_empty_features,
+            };
+            for fit in [
+                rule.fit_with_marker(&x, -9., true)?,
+                rule.fit_with_marker(&strided, -9., true)?,
+                rule.fit_sparse_with_marker(&train, -9., true)?,
+            ] {
+                assert_eq!(fit.missing_value(), -9.);
+                assert_eq!(fit.indicator_features(), [1, 2, 3]);
+                let flags = fit.indicator().unwrap();
+                assert_eq!(flags.missing_value(), -9.);
+                assert_eq!(
+                    flags.transform_sparse(&query)?.to_dense(),
+                    array![[1., 0., 1.], [0., 1., 0.]]
+                );
+                let expected = if keep_empty_features {
+                    assert_eq!(fit.statistics()[2], 0.);
+                    array![[a, b, 33., 2.5, 1., 0., 1.], [0., 0., 0., 0., 0., 1., 0.]]
+                } else {
+                    assert!(fit.statistics()[2].is_nan());
+                    array![[a, b, 2.5, 1., 0., 1.], [0., 0., 0., 0., 1., 0.]]
+                };
+                assert_eq!(fit.transform_sparse(&query)?.to_dense(), expected);
+                assert_eq!(fit.transform(&query.to_dense())?, expected);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn simple_marker_validates_dense_and_sparse_data_even_when_no_values_survive() -> Result<()> {
+    let rule = SimpleImputer::new(Strategy::Mean);
+    let train = CsrMatrix::new((2, 1), vec![0, 1, 2], vec![0, 0], vec![-2., -2.])?;
+    let fit = rule.fit_sparse_with_marker(&train, -2., false)?;
+    assert_eq!(fit.sparse_parts(&train)?, (vec![0, 0, 0], vec![], vec![]));
+    assert_eq!(fit.transform(&train.to_dense())?.dim(), (2, 0));
+    let bad = CsrMatrix::with_missing((1, 1), vec![0, 1], vec![0], vec![NA])?;
+    assert!(fit.sparse_parts(&bad).is_err());
+    assert!(fit.transform(&bad.to_dense()).is_err());
+    assert!(rule.fit_sparse_with_marker(&bad, -2., true).is_err());
+    assert!(rule.fit_with_marker(&bad.to_dense(), -2., true).is_err());
+    for marker in [0., -0., f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(rule.fit_sparse_with_marker(&train, marker, false).is_err());
+    }
+    let zero = rule.fit_with_marker(&array![[0.], [2.]], -0., false)?;
+    assert_eq!(zero.transform(&array![[0.], [1.]])?, array![[2.], [1.]]);
+    assert!(zero.transform_sparse(&train).is_err());
+    Ok(())
+}
+
+#[test]
 fn standalone_marker_keeps_implicit_and_stored_zeros_observed() -> Result<()> {
     let train = CsrMatrix::new(
         (3, 4),
