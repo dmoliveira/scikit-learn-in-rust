@@ -410,6 +410,100 @@ fn two_targets_share_one_kernel() -> Result<()> {
 }
 
 #[test]
+fn repeated_sensor_uncertainty_is_independent_of_epoch_and_row_order() -> Result<()> {
+    let rule = GaussianProcessRegressor {
+        alpha: 1.,
+        optimize: false,
+        normalize_y: true,
+        ..Default::default()
+    };
+    let x = Matrix::zeros((3, 1));
+    let q = array![[0.]];
+    let epoch = 1_200_000_000_f64;
+    let tick = epoch.next_up() - epoch;
+    for y in [
+        array![0., tick, 2. * tick],
+        array![epoch, epoch + tick, epoch + 2. * tick],
+        array![epoch, epoch + 2. * tick, epoch + tick],
+    ] {
+        let fit = rule.fit(&x, &y)?;
+        let z = fit.training_targets().column(0);
+        let (mean, std) = fit.predict_std(&q)?;
+        let (same, cov) = fit.predict_cov(&q)?;
+        assert_eq!(mean, same);
+        close([(mean[0] - y[0]) / tick], &[1.], 1e-12);
+        // Three unit-noise readings give posterior variance 1/4.
+        // Restore the population variance of 2/3 in ticks squared.
+        close(
+            [
+                z.sum(),
+                z.dot(&z) / 3.,
+                std[0] / tick,
+                cov[[0, 0]] / tick.powi(2),
+            ],
+            &[0., 1., 1. / 6_f64.sqrt(), 1. / 6.],
+            1e-12,
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn normalized_columns_retain_a_fractional_tick_and_the_constant_fallback() -> Result<()> {
+    let rule = GaussianProcessRegressor {
+        alpha: 1.,
+        optimize: false,
+        normalize_y: true,
+        ..Default::default()
+    };
+    let t = 1_200_000_000_f64;
+    let h = t.next_up() - t;
+    // The first mean lies halfway between representable timestamps.
+    let y = array![[t, 0.1], [t + h, 0.1]];
+    let fit = rule.fit_targets(&Matrix::zeros((2, 1)), &y, None)?;
+    assert_eq!(fit.training_targets(), &array![[-1., 0.], [1., 0.]]);
+    let (_, std) = fit.predict_std_targets(&array![[0.]])?;
+    close(
+        [std[[0, 0]] / h, std[[0, 1]]],
+        &[0.5 / 3_f64.sqrt(), 1. / 3_f64.sqrt()],
+        1e-12,
+    );
+    // At well-separated sites, halfway shrinkage toward the common mean
+    // gives 1/4 and 3/4 of a tick. Restoring units must round only at the end.
+    let sites = array![[0.], [100.]];
+    let fit = rule.fit_targets(&sites, &y, None)?;
+    assert_eq!(fit.predict_targets(&sites)?, y);
+    Ok(())
+}
+
+#[test]
+fn restore_uncertainty_before_squaring_a_large_target_scale() -> Result<()> {
+    let rule = GaussianProcessRegressor {
+        alpha: 1.,
+        optimize: false,
+        normalize_y: true,
+        ..Default::default()
+    };
+    let large = 2_f64.powi(512);
+    let small = f64::EPSILON;
+    let x = Matrix::zeros((2, 1));
+    let q = array![[0.]];
+    let y = array![[-large, -small], [large, small]];
+    let fit = rule.fit_targets(&x, &y, None)?;
+    assert_eq!(fit.training_targets(), &array![[-1., -small], [1., small]]);
+    let (_, std) = fit.predict_std_targets(&q)?;
+    let (_, cov) = fit.predict_cov_targets(&q)?;
+    for (j, scale) in [large, 1.].into_iter().enumerate() {
+        close(
+            [std[[0, j]] / scale, cov[[0, 0, j]] / scale / scale],
+            &[1. / 3_f64.sqrt(), 1. / 3.],
+            1e-12,
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn each_covariance_uses_its_targets_original_units() -> Result<()> {
     let x = array![[0.], [0.5], [1.], [1.5]];
     let q = array![[-1.], [0.], [0.75]];
