@@ -36,8 +36,8 @@ pub(super) fn sampled<T>(
     groups: usize,
     draws: usize,
     seed: u32,
-    evaluate: impl Fn(&[usize]) -> T,
-) -> impl Iterator<Item = T> {
+    mut evaluate: impl FnMut(&[usize]) -> T,
+) -> impl ExactSizeIterator<Item = T> {
     let mut rng = Mt19937::new(seed);
     let mut counts = vec![0; groups];
     (0..draws).map(move |_| {
@@ -47,6 +47,54 @@ pub(super) fn sampled<T>(
         }
         evaluate(&counts)
     })
+}
+
+/// Evaluate several fixed-prediction metrics on the same whole-group draws.
+///
+/// Pass the distinct ascending keys returned by a plan's `groups()` method.
+/// Check that the keys match across plans. For `G` keys each attempt samples
+/// `G` indices with replacement, in the same order as the plans' `sample`
+/// methods. `evaluate` borrows one reusable slice of multiplicities in key
+/// order. It can return a summary, or `counts.to_vec()` to keep the draw.
+/// The iterator is lazy and never retries an undefined metric. Empty keys,
+/// repeated or unordered keys, and zero attempts are errors.
+///
+/// ```
+/// use sklearn_rust::{array, metrics::{
+///     PairedAucBootstrap, PairedAveragePrecisionBootstrap, group_bootstrap_draws,
+/// }};
+/// let groups = [8, 8, 3, 9, 3, 8];
+/// let y = array![0, 1, 0, 1, 0, 1];
+/// let a = array![1., 1., 1., 4., 2., 0.];
+/// let b = array![1., 4., 4., 0., 0., 4.];
+/// let auc = PairedAucBootstrap::new(&y, &a, &b, &groups)?;
+/// let ap = PairedAveragePrecisionBootstrap::new(&y, &a, &b, &groups)?;
+/// assert_eq!(auc.groups(), ap.groups());
+/// let draws = group_bootstrap_draws(auc.groups(), 50, 42, |counts| {
+///     Ok::<_, sklearn_rust::Error>((auc.difference(counts)?, ap.difference(counts)?))
+/// })?;
+/// let mut wins = 0;
+/// for draw in draws {
+///     if let (Some(u), Some(v)) = draw? {
+///         wins += usize::from(u > 0. && v > 0.);
+///     }
+/// }
+/// assert_eq!(wins, 16);
+/// # Ok::<_, sklearn_rust::Error>(())
+/// ```
+pub fn group_bootstrap_draws<T>(
+    keys: &[usize],
+    draws: usize,
+    seed: u32,
+    evaluate: impl FnMut(&[usize]) -> T,
+) -> Result<impl ExactSizeIterator<Item = T>> {
+    if keys.is_empty() || !keys.is_sorted_by(|a, b| a < b) {
+        return Err("expected nonempty strictly increasing group keys");
+    }
+    if draws == 0 {
+        return Err("expected at least one bootstrap draw");
+    }
+    Ok(sampled(keys.len(), draws, seed, evaluate))
 }
 
 /// Sensitivity of first minus second AUC to sampling whole groups. This

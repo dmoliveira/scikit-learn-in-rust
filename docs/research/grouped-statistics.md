@@ -208,6 +208,17 @@ and are never redrawn. Quantiles interpolate sorted valid differences
 at `(valid - 1) * p`; `None` signals no valid draws. `is_degenerate()`
 distinguishes that case from a constant distribution.
 
+To compare the two metrics on each attempt, check that both plans return
+the same `groups()` and pass those sorted keys to `metrics::group_bootstrap_draws`.
+The callback receives a borrowed count slice. Call each plan's `difference`
+inside the callback and retain the two `Option` results together. The
+sampler reuses a single count vector. An all-positive draw can give a
+defined AP and an undefined AUC, so discarding missing results separately
+can misalign the draws. In the [six-row example](../../tests/group_draws.rs),
+seed 42 gives 21 AUC wins in 46 valid draws and 25 AP wins in 48. Both
+improve together in 16 of the 50 attempts. These comparisons use the
+returned `f64` differences; the separate AP report counts signs exactly.
+
 Treat groups as independent sampling units. The win fraction describes
 sensitivity to group composition with **fixed predictions**. It excludes
 training and model-selection uncertainty and has no significance-test

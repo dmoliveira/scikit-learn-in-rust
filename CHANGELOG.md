@@ -49,6 +49,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Rust `RiskSet::endpoint_rows` yields known cumulative failure labels for
   scoring held-out forecasts, including failures at earlier cuts
   ([#860](https://github.com/dmoliveira/scikit-learn-in-rust/issues/860)).
+- Rust `metrics::group_bootstrap_draws` shares seeded whole-group
+  multiplicities across paired metrics without storing every draw
+  ([#861](https://github.com/dmoliveira/scikit-learn-in-rust/issues/861)).
 - Rust survival concordance reports comparable, concordant, discordant and
   tied pairs within strata, including supported-only and complete-coverage
   summaries. See the [worked example](docs/research/grouped-statistics.md#do-risks-rank-events-within-each-fleet) (#803).
