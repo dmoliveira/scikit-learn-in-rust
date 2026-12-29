@@ -197,6 +197,10 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
         "src/preprocessing/multilabel.rs",
         "src/preprocessing/scaling.rs",
         "src/preprocessing/scaling/robust.rs",
+        "src/preprocessing/standard.rs",
+        "src/preprocessing/standard/moments.rs",
+        "src/preprocessing/standard/matrix.rs",
+        "src/preprocessing/standard/observed.rs",
         "benchmarks/examples/robust/input.rs",
         "benchmarks/tests/preprocessing_reference.rs",
         "benchmarks/tests/preprocessing_reference/multilabel.rs",
@@ -204,6 +208,16 @@ fn focused_solvers_add_benchmarks_even_for_a_single_change() {
     ] {
         route(&[path], &JOBS, &["preprocessing_reference"]);
     }
+    route(
+        &[
+            "src/preprocessing/standard.rs",
+            "src/preprocessing/standard/matrix.rs",
+            "src/preprocessing/standard/moments.rs",
+        ],
+        &JOBS,
+        &["preprocessing_reference"],
+    );
+    route(&["src/preprocessing/standardize.rs"], &JOBS, &[]);
     for path in ["tests/row_transforms.rs", "tests/robust_scaling.rs"] {
         route(
             &[path],
