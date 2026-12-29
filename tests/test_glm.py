@@ -104,6 +104,21 @@ def test_orthant_solver_against_newton_coordinate_descent(power, ratio):
     assert ours.n_iter_ == 0
 
 
+def test_tweedie_baseline_and_power_specific_limits():
+    a = 2.**52
+    y = [a + 2, a + 1, a + 1, a]
+    assert rust.metrics.d2_tweedie_score(y, [a + 1] * 4, power=0.) == 0.
+    e = np.finfo(float).eps
+    y = [1., 1. + e, 1. + 2 * e]
+    p = [1., 1., 1. + 2 * e]
+    loss = rust.metrics.mean_tweedie_deviance(y, p, power=1.5)
+    assert_allclose(loss, e**2 / 3, rtol=2e-14, atol=0)
+    assert_allclose(rust.metrics.d2_tweedie_score(y, p, power=1.5), .5, rtol=0, atol=2e-14)
+    huge = 2.**600
+    loss = rust.metrics.mean_tweedie_deviance([huge], [1.], power=3.)
+    assert_allclose(loss, huge, rtol=2e-14)
+
+
 @pytest.mark.parametrize("power", [-1., 0., 1., 1.2, 1.5, 2., 2.7, 3.])
 @pytest.mark.parametrize("sign", [1, -1])
 def test_scores(power, sign):

@@ -22,10 +22,14 @@ fn positive_mean_half(y: f64, mu: f64, power: f64) -> f64 {
     }
     if power == 1.5 {
         let root = mu.sqrt();
-        return 2. * (root - y.sqrt()).powi(2) / root;
+        // Adjacent inputs can have identical rounded square roots.
+        let difference = delta / (root + y.sqrt());
+        return (2. * difference / root) * difference;
     }
     if power == 3. {
-        return 0.5 * (delta / mu).powi(2) / y;
+        // The square of delta / mu can overflow before division by y.
+        let scaled = (delta / mu) / y.sqrt();
+        return 0.5 * scaled * scaled;
     }
     let (a, b) = (2. - power, 1. - power);
     if y <= 0. {
@@ -92,17 +96,29 @@ impl<'a> Targets<'a> {
         self.weights.map_or(1., |w| w[i]) / self.mass
     }
     pub fn mean(&self) -> f64 {
-        let mut mean = 0.;
+        let (base, offset) = self.center();
+        base + offset
+    }
+    // Accumulate changes in local units, keeping even fractional offsets
+    // for the squared-error baseline. Ignore excluded rows as origins.
+    fn center(&self) -> (f64, f64) {
+        let (mut base, mut offset) = (0., 0.);
         let mut mass = 0.;
         for (i, &y) in self.y.iter().enumerate() {
             let w = self.weight(i);
             if w == 0. {
                 continue;
             }
-            mass += w;
-            mean += (y - mean) * (w / mass);
+            let next = mass + w;
+            if w > mass {
+                offset = ((base - y) + offset) * (mass / next);
+                base = y;
+            } else {
+                offset += ((y - base) - offset) * (w / next);
+            }
+            mass = next;
         }
-        mean
+        (base, offset)
     }
     fn deviance(&self, predicted: &Vector) -> Result<f64> {
         if predicted.len() != self.y.len()
@@ -155,7 +171,8 @@ impl<'a> Targets<'a> {
         if self.y.len() < 2 {
             return Ok(f64::NAN);
         }
-        let mean = self.mean();
+        let (base, offset) = self.center();
+        let mean = base + offset;
         if self.power != 0. && mean <= 0. {
             return Ok(if mean == 0. && self.power > 0. && loss > 0. {
                 f64::NEG_INFINITY
@@ -167,7 +184,12 @@ impl<'a> Targets<'a> {
         for (i, &y) in self.y.iter().enumerate() {
             let w = self.weight(i);
             if w > 0. {
-                baseline += w * half(y, mean, self.power);
+                let term = if self.power == 0. {
+                    half(y - base, offset, 0.)
+                } else {
+                    positive_mean_half(y, mean, self.power)
+                };
+                baseline += w * term;
             }
         }
         Ok(1. - loss / (2. * baseline))

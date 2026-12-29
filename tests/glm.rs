@@ -77,6 +77,90 @@ fn deviance_checks_original_weight_signs_before_division() -> Result<()> {
 }
 
 #[test]
+fn translated_mean_forecast_has_zero_deviance_explained_in_every_order() -> Result<()> {
+    for offset in [0., 2f64.powi(52)] {
+        for low in 0..4 {
+            for high in (0..4).filter(|&i| i != low) {
+                let p = Vector::from_elem(4, offset + 1.);
+                let mut y = p.clone();
+                y[low] -= 1.;
+                y[high] += 1.;
+                let d2 = d2_tweedie_score(&y, &p, 0.)?;
+                assert!(d2.abs() < 1e-14);
+                assert!((d2 - r2_score(&y, &p)?).abs() < 1e-14);
+                let reversed = |v: Vector| v.slice_move(ndarray::s![..;-1]);
+                let extra = |v: &Vector| reversed(array![v[0], v[1], v[2], v[3], 9e100]);
+                for sign in [1., -1.] {
+                    let w = reversed(array![sign, sign, sign, sign, 0.]);
+                    let score =
+                        d2_tweedie_score_with_sample_weight(&extra(&y), &extra(&p), 0., &w)?;
+                    assert!(score.abs() < 1e-14);
+                }
+            }
+        }
+    }
+    let c = array![1., 1., 1.];
+    assert!(d2_tweedie_score(&c, &c, 0.)?.is_nan());
+    assert_eq!(d2_tweedie_score(&c, &(&c + 1.), 0.)?, f64::NEG_INFINITY);
+    let a = 2f64.powi(52);
+    // The exact center a + 1/2 lies between two representable values.
+    assert_eq!(
+        d2_tweedie_score(&array![a, a + 1.], &array![a, a], 0.)?,
+        -1.
+    );
+    Ok(())
+}
+
+#[test]
+fn power_three_halves_resolves_adjacent_targets_and_predictions() -> Result<()> {
+    let e = f64::EPSILON;
+    for k in [-600, -100, 0, 100, 600] {
+        let scale = 2f64.powi(k);
+        let y = array![1., 1. + e, 1. + 2. * e] * scale;
+        // To first order near mu = y, unit deviance is (mu-y)^2/y^1.5.
+        let expected = e * e * scale.sqrt() / 3.;
+        assert_eq!(mean_tweedie_deviance(&y, &y, 1.5)?, 0.);
+        for j in [0, 2] {
+            let mut p = y.clone();
+            p[1] = y[j];
+            let loss = mean_tweedie_deviance(&y, &p, 1.5)?;
+            assert!((loss / expected - 1.).abs() < 2e-14, "{loss} vs {expected}");
+            assert!((d2_tweedie_score(&y, &p, 1.5)? - 0.5).abs() < 2e-14);
+            for sign in [2., -2.] {
+                let w = Vector::from_elem(3, sign);
+                let loss = mean_tweedie_deviance_with_sample_weight(&y, &p, 1.5, &w)?;
+                let score = d2_tweedie_score_with_sample_weight(&y, &p, 1.5, &w)?;
+                assert!((loss / expected - 1.).abs() < 2e-14);
+                assert!((score - 0.5).abs() < 2e-14);
+            }
+        }
+    }
+    assert_eq!(mean_tweedie_deviance(&array![0.], &array![4.], 1.5)?, 8.);
+    Ok(())
+}
+
+#[test]
+fn inverse_gaussian_deviance_scales_before_squaring() -> Result<()> {
+    for k in [500, 600, 1000] {
+        let y = array![2f64.powi(k)];
+        let mu = array![1.];
+        let expected = y[0] - 2. + 1. / y[0];
+        assert_eq!(mean_tweedie_deviance(&y, &y, 3.)?, 0.);
+        let loss = mean_tweedie_deviance(&y, &mu, 3.)?;
+        assert!((loss / expected - 1.).abs() < 2e-14);
+        let weighted = mean_tweedie_deviance_with_sample_weight(&y, &mu, 3., &array![3.])?;
+        assert!((weighted / expected - 1.).abs() < 2e-14);
+    }
+    let e = f64::EPSILON;
+    let near = mean_tweedie_deviance(&array![1. + e], &array![1.], 3.)?;
+    assert!((near / (e * e) - 1.).abs() < 2e-14);
+    assert!(mean_tweedie_deviance(&array![0.], &array![1.], 3.).is_err());
+    assert!(mean_tweedie_deviance(&array![1.], &array![0.], 3.).is_err());
+    assert!(mean_tweedie_deviance(&array![1.], &array![1e-200], 3.).is_err());
+    Ok(())
+}
+
+#[test]
 fn weighted_squared_deviance_preserves_logical_order_and_d2() -> Result<()> {
     // Negative strides and NaN padding distinguish logical order from
     // memory order. Integers and eighths give an exact independent sum.
