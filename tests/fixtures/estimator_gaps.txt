@@ -28,8 +28,8 @@ decomposition.SparsePCA n_jobs verbose
 decomposition.TruncatedSVD algorithm n_oversamples power_iteration_normalizer tol
 ensemble.AdaBoostClassifier estimator
 ensemble.AdaBoostRegressor estimator
-ensemble.BaggingClassifier estimator n_jobs oob_score verbose warm_start
-ensemble.BaggingRegressor estimator n_jobs oob_score verbose warm_start
+ensemble.BaggingClassifier estimator n_jobs verbose warm_start
+ensemble.BaggingRegressor estimator n_jobs verbose warm_start
 ensemble.ExtraTreesClassifier categorical_features ccp_alpha max_leaf_nodes monotonic_cst n_jobs verbose warm_start
 ensemble.ExtraTreesRegressor categorical_features ccp_alpha max_leaf_nodes monotonic_cst n_jobs verbose warm_start
 ensemble.GradientBoostingClassifier ccp_alpha criterion max_leaf_nodes n_iter_no_change tol validation_fraction verbose warm_start

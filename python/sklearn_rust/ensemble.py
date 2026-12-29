@@ -824,13 +824,19 @@ _BagT = TypeVar("_BagT", bound="_Bagging")
 class _Bagging(_Estimator):
     _sparse_input = True
     _allow_nan = True
-    _params = ("n_estimators", "max_samples", "max_features", "bootstrap", "bootstrap_features", "random_state")
+    _params = ("n_estimators", "max_samples", "max_features", "bootstrap", "bootstrap_features",
+               "oob_score", "random_state")
+    oob_score: bool | np.bool_ = False  # Older pickles lack the constructor field.
+    oob_score_: float
+    oob_counts_: NDArray[np.uintp]
 
     def __init__(self, n_estimators: _Count = 10, *, max_samples: _CountOrFraction | None = None,
                  max_features: _CountOrFraction = 1.0, bootstrap: bool | np.bool_ = True,
-                 bootstrap_features: bool | np.bool_ = False, random_state: _Seed = None) -> None:
+                 bootstrap_features: bool | np.bool_ = False, oob_score: bool | np.bool_ = False,
+                 random_state: _Seed = None) -> None:
         self.n_estimators, self.max_samples, self.max_features = n_estimators, max_samples, max_features
         self.bootstrap, self.bootstrap_features, self.random_state = bootstrap, bootstrap_features, random_state
+        self.oob_score = oob_score
 
     @staticmethod
     def _column_count(value: _CountOrFraction, size: int) -> int:
@@ -842,7 +848,7 @@ class _Bagging(_Estimator):
 
     def fit(self: _BagT, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _BagT:
         """Use sample weights as draw probabilities; train on the resulting row counts."""
-        for name in ("bootstrap", "bootstrap_features"):
+        for name in ("bootstrap", "bootstrap_features", "oob_score"):
             if not isinstance(getattr(self, name), (bool, np.bool_)):
                 raise ValueError(f"{name} must be a boolean")
         x = _features(self._checked_matrix(X))
@@ -862,16 +868,29 @@ class _Bagging(_Estimator):
                     bool(self.bootstrap), bool(self.bootstrap_features), _seed(self.random_state), fraction)
         if isinstance(self, BaggingClassifier):
             classes, codes = self._labels(y)
-            model, draws = _native.Bagging.classifier(x, codes, settings, w)
+            model, draws = _native.Bagging.classifier(x, codes, settings, w, bool(self.oob_score))
         else:
             target = _real_array(y)
             if target.ndim != 1:
                 raise ValueError("Expected a single target per row")
-            model, draws = _native.Bagging.regressor(x, target, settings, w)
+            model, draws = _native.Bagging.regressor(x, target, settings, w, bool(self.oob_score))
         if fraction is not None and draws < max(10, n ** (1 / 3)):
             warnings.warn(f"Using max_samples={fraction} results in a low number "
                           f"({draws}) of bootstrap samples. Consider an integer max_samples.",
                           UserWarning, stacklevel=2)
+        held = model.oob()
+        if held is not None and not held[1].all():
+            warnings.warn("Some inputs do not have OOB scores. Increase n_estimators.",
+                          UserWarning, stacklevel=2)
+        for name in ("oob_score_", "oob_counts_", "oob_decision_function_", "oob_prediction_"):
+            self.__dict__.pop(name, None)
+        if held is not None:
+            self.oob_score_, self.oob_counts_, values = held
+            if isinstance(self, BaggingClassifier):
+                values[self.oob_counts_ == 0] = np.nan
+                self.oob_decision_function_ = values
+            else:
+                self.oob_prediction_ = values[:, 0]
         if isinstance(self, BaggingClassifier):
             self.classes_, self.n_classes_ = classes, len(classes)
         return self._store(model, x)
@@ -887,9 +906,14 @@ class _Bagging(_Estimator):
 
 
 class BaggingClassifier(_Classifier, _Bagging):
-    """Average CART leaf probabilities on dense or finite sparse rows."""
+    """Average CART leaf probabilities on dense or finite sparse rows.
+
+    With oob_score=True, oob_counts_ counts trees that omitted each row.
+    Rows with no votes have NaN probabilities and select the first class for scoring.
+    """
     classes_: NDArray[Any]
     n_classes_: int
+    oob_decision_function_: NDArray[np.float64]
 
     if TYPE_CHECKING:
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
@@ -907,7 +931,12 @@ class BaggingClassifier(_Classifier, _Bagging):
 
 
 class BaggingRegressor(_Regressor, _Bagging):
-    """Average bagged least-squares CART predictions on dense or finite sparse rows."""
+    """Average bagged least-squares CART predictions on dense or finite sparse rows.
+
+    With oob_score=True, a zero in oob_counts_ means the row uses zero
+    as its prediction in the out-of-bag R².
+    """
+    oob_prediction_: NDArray[np.float64]
 
     if TYPE_CHECKING:
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...

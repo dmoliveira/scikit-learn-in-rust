@@ -17,6 +17,43 @@ struct ForestState {
     out_of_bag: Option<OutOfBag>,
 }
 
+impl OutOfBag {
+    pub(crate) fn validate(&self, trees: usize, classes: Option<usize>) -> crate::Result<()> {
+        self.validate_with(trees, classes.unwrap_or(1), classes.is_some(), |row| {
+            valid_prediction(row, classes)
+        })
+    }
+
+    fn validate_with(
+        &self,
+        trees: usize,
+        width: usize,
+        classifier: bool,
+        valid: impl Fn(ArrayView1<'_, f64>) -> bool,
+    ) -> crate::Result<()> {
+        let n = self.counts.len();
+        let valid_score = match classifier {
+            true => (0.0..=1.).contains(&self.score),
+            false if n == 1 => self.score.is_nan(),
+            false => self.score.is_finite() && self.score <= 1.,
+        };
+        if n == 0 || self.predictions.dim() != (n, width) || !valid_score {
+            return Err("invalid out-of-bag state");
+        }
+        for (&count, row) in self.counts.iter().zip(self.predictions.rows()) {
+            let valid = if count == 0 {
+                row.iter().all(|&v| v == 0.)
+            } else {
+                valid(row)
+            };
+            if count > trees || !valid {
+                return Err("invalid out-of-bag votes");
+            }
+        }
+        Ok(())
+    }
+}
+
 impl ForestState {
     fn restore(self, classes: Option<usize>) -> crate::Result<Forest> {
         self.restore_with(classes.unwrap_or(1), classes.is_some(), |row| {
@@ -39,25 +76,7 @@ impl ForestState {
             return Err("invalid forest statistics");
         }
         if let Some(oob) = &out_of_bag {
-            let n = oob.counts.len();
-            let valid_score = match classifier {
-                true => (0.0..=1.).contains(&oob.score),
-                false if n == 1 => oob.score.is_nan(),
-                false => oob.score.is_finite() && oob.score <= 1.,
-            };
-            if n == 0 || oob.predictions.dim() != (n, width) || !valid_score {
-                return Err("invalid out-of-bag state");
-            }
-            for (&count, row) in oob.counts.iter().zip(oob.predictions.rows()) {
-                let valid = if count == 0 {
-                    row.iter().all(|&v| v == 0.)
-                } else {
-                    valid(row)
-                };
-                if count > trees.len() || !valid {
-                    return Err("invalid out-of-bag votes");
-                }
-            }
+            oob.validate_with(trees.len(), width, classifier, &valid)?;
         }
         let trees = trees
             .into_iter()

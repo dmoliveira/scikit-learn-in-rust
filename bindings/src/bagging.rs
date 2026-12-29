@@ -1,4 +1,4 @@
-use super::{Classes, Y, features::Input, invalid, state};
+use super::{Classes, Y, features::Input, forest, invalid, state};
 use numpy::{IntoPyArray, PyArray1, PyArray2};
 use pyo3::prelude::*;
 use sklearn_rust::ensemble::{
@@ -37,12 +37,14 @@ pub struct Bagging(Model);
 #[pymethods]
 impl Bagging {
     #[staticmethod]
+    #[pyo3(signature = (x, y, settings, w, oob_score=false))]
     fn classifier(
         py: Python<'_>,
         x: &Input,
         y: Classes<'_>,
         settings: Settings,
         w: Option<Y<'_>>,
+        oob_score: bool,
     ) -> PyResult<(Self, usize)> {
         let (options, fraction) = options(settings);
         let cfg = BaggingClassifier {
@@ -51,18 +53,26 @@ impl Bagging {
         };
         let y = y.as_array().to_owned();
         let w = w.map(|a| a.as_array().to_owned());
-        py.detach(|| cfg.fit_with_sampling(x.view(), &y, w.as_ref(), fraction))
-            .map(|(fit, count)| (Self(Model::Class(fit)), count))
-            .map_err(invalid)
+        py.detach(|| {
+            if oob_score {
+                cfg.fit_with_oob(x.view(), &y, w.as_ref(), fraction)
+            } else {
+                cfg.fit_with_sampling(x.view(), &y, w.as_ref(), fraction)
+            }
+        })
+        .map(|(fit, count)| (Self(Model::Class(fit)), count))
+        .map_err(invalid)
     }
 
     #[staticmethod]
+    #[pyo3(signature = (x, y, settings, w, oob_score=false))]
     fn regressor(
         py: Python<'_>,
         x: &Input,
         y: Y<'_>,
         settings: Settings,
         w: Option<Y<'_>>,
+        oob_score: bool,
     ) -> PyResult<(Self, usize)> {
         let (options, fraction) = options(settings);
         let cfg = BaggingRegressor {
@@ -71,9 +81,23 @@ impl Bagging {
         };
         let y = y.as_array().to_owned();
         let w = w.map(|a| a.as_array().to_owned());
-        py.detach(|| cfg.fit_with_sampling(x.view(), &y, w.as_ref(), fraction))
-            .map(|(fit, count)| (Self(Model::Number(fit)), count))
-            .map_err(invalid)
+        py.detach(|| {
+            if oob_score {
+                cfg.fit_with_oob(x.view(), &y, w.as_ref(), fraction)
+            } else {
+                cfg.fit_with_sampling(x.view(), &y, w.as_ref(), fraction)
+            }
+        })
+        .map(|(fit, count)| (Self(Model::Number(fit)), count))
+        .map_err(invalid)
+    }
+
+    fn oob<'py>(&self, py: Python<'py>) -> Option<forest::Oob<'py>> {
+        let held = match &self.0 {
+            Model::Class(m) => m.out_of_bag.as_ref(),
+            Model::Number(m) => m.out_of_bag.as_ref(),
+        };
+        held.map(|o| forest::oob_arrays(py, o))
     }
 
     fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyAny>> {

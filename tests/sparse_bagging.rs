@@ -5,6 +5,9 @@ use sklearn_rust::{
     tree::{DecisionTreeClassifier, DecisionTreeRegressor},
 };
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 #[test]
 fn local_columns_and_repeated_draws_match_explicit_tree_fits() -> Result<()> {
     let x = array![
@@ -37,6 +40,9 @@ fn local_columns_and_repeated_draws_match_explicit_tree_fits() -> Result<()> {
     ];
     let mut proba = Matrix::zeros((4, 3));
     let mut mean = Vector::zeros(4);
+    let mut held_proba = Matrix::zeros((5, 3));
+    let mut held_mean = Vector::zeros(5);
+    let mut votes = Labels::zeros(5);
     for (ids, counts, seed) in draws {
         let local = x.select(Axis(1), &ids);
         let held = q.select(Axis(1), &ids);
@@ -45,12 +51,26 @@ fn local_columns_and_repeated_draws_match_explicit_tree_fits() -> Result<()> {
             .with_random_state(seed)
             .fit_with_sample_weight(&local, &labels, &w)?;
         proba += &tree.predict_proba(&held)?;
+        let p = tree.predict_proba(&local)?;
         let tree = DecisionTreeRegressor::new()
             .with_random_state(seed)
             .fit_with_sample_weight(&local, &y, &w)?;
         mean.scaled_add(1. / 3., &tree.predict(&held)?);
+        let values = tree.predict(&local)?;
+        for (i, &count) in counts.iter().enumerate() {
+            if count == 0. {
+                votes[i] += 1;
+                held_proba.row_mut(i).scaled_add(1., &p.row(i));
+                held_mean[i] += values[i];
+            }
+        }
     }
     proba /= 3.;
+    assert_eq!(votes, array![2, 0, 0, 2, 1]);
+    for (i, &n) in votes.iter().enumerate() {
+        held_proba.row_mut(i).mapv_inplace(|p| p / n.max(1) as f64);
+        held_mean[i] /= n.max(1) as f64;
+    }
     for rows in [Features::from(&x), Features::from(&csr)] {
         let a = cfg.fit(rows, &labels)?;
         let b = reg.fit(rows, &y)?;
@@ -64,6 +84,76 @@ fn local_columns_and_repeated_draws_match_explicit_tree_fits() -> Result<()> {
         assert_eq!(a.predict_proba(&query)?, proba);
         assert_eq!(b.predict(&q)?, mean);
         assert_eq!(b.predict(&query)?, mean);
+        assert!(a.out_of_bag.is_none() && b.out_of_bag.is_none());
+        let (a, draws) = cfg.fit_with_oob(rows, &labels, None, None)?;
+        let (b, _) = reg.fit_with_oob(rows, &y, None, None)?;
+        assert_eq!(draws, 4);
+        assert_eq!(a.predict_proba(&query)?, proba);
+        assert_eq!(b.predict(&q)?, mean);
+        let a = a.out_of_bag.unwrap();
+        let b = b.out_of_bag.unwrap();
+        assert_eq!(a.counts, votes);
+        assert_eq!(b.counts, votes);
+        assert_eq!(a.predictions, held_proba);
+        assert_eq!(b.predictions.column(0), held_mean);
+    }
+    Ok(())
+}
+
+#[test]
+fn bagging_scores_all_rows_including_zero_weights_and_missing_votes() -> Result<()> {
+    let x = Matrix::zeros((4, 2));
+    let y = array![1, 2, 3, 4];
+    let z = array![1., 2., 3., 4.];
+    let cfg = BaggingClassifier::new().with_n_estimators(1);
+    let reg = BaggingRegressor::new().with_n_estimators(1);
+    let (a, _) = cfg.fit_with_oob(&x, &y, None, None)?;
+    let (b, _) = reg.fit_with_oob(&x, &z, None, None)?;
+    let a = a.out_of_bag.unwrap();
+    let b = b.out_of_bag.unwrap();
+    assert_eq!(a.counts, array![0, 1, 0, 0]);
+    assert_eq!(a.predictions.row(1), array![0.5, 0., 0.25, 0.25]);
+    assert_eq!(a.predictions.row(0), Vector::zeros(4));
+    assert_eq!(a.score, 0.25);
+    assert_eq!(b.counts, a.counts);
+    assert_eq!(b.predictions.column(0), array![0., 2.25, 0., 0.]);
+    assert!((b.score + 4.2125).abs() < 1e-14);
+    assert!(
+        cfg.with_bootstrap(false)
+            .fit_with_oob(&x, &y, None, None)
+            .is_err()
+    );
+    assert!(
+        reg.with_bootstrap(false)
+            .fit_with_oob(&x, &z, None, None)
+            .is_err()
+    );
+    for sign in [1., -1.] {
+        let w = array![0., 0., 8. * sign, 0.];
+        let (fit, draws) = reg
+            .with_n_estimators(5)
+            .fit_with_oob(&x, &z, Some(&w), Some(0.5))?;
+        let held = fit.out_of_bag.unwrap();
+        assert_eq!(draws, if sign > 0. { 4 } else { 1 });
+        assert_eq!(held.counts, array![5, 5, 0, 5]);
+        assert_eq!(held.predictions.column(0), array![3., 3., 0., 3.]);
+        assert_eq!(held.score, -2.);
+    }
+    Ok(())
+}
+
+#[test]
+fn held_bagging_means_do_not_overflow_or_erase_subnormals() -> Result<()> {
+    let x = CsrMatrix::new((8, 2), vec![0; 9], vec![], vec![])?;
+    for target in [f64::from_bits(1), -f64::MAX] {
+        let y = Vector::from_elem(8, target);
+        let (fit, _) = BaggingRegressor::new()
+            .with_n_estimators(64)
+            .fit_with_oob(&x, &y, None, None)?;
+        let held = fit.out_of_bag.unwrap();
+        assert!(held.counts.iter().all(|&n| n >= 2));
+        assert_eq!(held.predictions.column(0), y);
+        assert_eq!(held.score, 1.);
     }
     Ok(())
 }
@@ -243,7 +333,9 @@ fn reload_checks_feature_ids_and_class_columns() -> Result<()> {
         .with_max_features(Some(1))
         .fit(&rows, &array![7, 4, 4])?;
     let state = to_value(&model).unwrap();
+    assert!(state.get("out_of_bag").is_none());
     let restored: FittedBaggingClassifier = from_value(state.clone()).unwrap();
+    assert!(restored.out_of_bag.is_none());
     assert_eq!(restored.predict_proba(&x)?, model.predict_proba(&rows)?);
     for (path, value) in [
         ("/members/0/features/0", json!(2)),
@@ -263,10 +355,58 @@ fn reload_checks_feature_ids_and_class_columns() -> Result<()> {
     }
     let fit = BaggingRegressor::new().fit(&x, &array![2., 4., 6.])?;
     let saved = to_value(&fit).unwrap();
+    assert!(saved.get("out_of_bag").is_none());
     let reg: FittedBaggingRegressor = from_value(saved.clone()).unwrap();
     assert_eq!(reg.predict(&rows)?, fit.predict(&x)?);
     let mut bad = saved;
     bad["width"] = json!(3);
     assert!(from_value::<FittedBaggingRegressor>(bad).is_err());
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn reload_checks_bagging_vote_counts_width_and_score() -> checkpoint::Test {
+    use checkpoint::reject;
+    use serde_json::{from_value, json, to_value};
+    use sklearn_rust::ensemble::{FittedBaggingClassifier, FittedBaggingRegressor};
+    let x = Matrix::zeros((4, 2));
+    let (model, _) = BaggingClassifier::new().with_n_estimators(1).fit_with_oob(
+        &x,
+        &array![1, 2, 3, 4],
+        None,
+        None,
+    )?;
+    let state = to_value(&model)?;
+    let restored: FittedBaggingClassifier = from_value(state.clone())?;
+    assert_eq!(to_value(restored)?, state);
+    reject::<FittedBaggingClassifier>(
+        &state,
+        &[
+            ("/out_of_bag/counts/data/1", json!(2)),
+            ("/out_of_bag/counts/data/1", json!(0)),
+            ("/out_of_bag/counts/data/0", json!(1)),
+            ("/out_of_bag/predictions/data/4", json!(0.1)),
+            ("/out_of_bag/predictions", to_value(&x)?),
+            ("/out_of_bag/score", json!(1.5_f64.to_bits())),
+        ],
+    );
+    let (fit, _) = BaggingRegressor::new().with_n_estimators(1).fit_with_oob(
+        &x,
+        &array![1., 2., 3., 4.],
+        None,
+        None,
+    )?;
+    let state = to_value(&fit)?;
+    let restored: FittedBaggingRegressor = from_value(state.clone())?;
+    assert_eq!(to_value(restored)?, state);
+    reject::<FittedBaggingRegressor>(
+        &state,
+        &[
+            ("/out_of_bag/counts", to_value(Labels::zeros(3))?),
+            ("/out_of_bag/predictions/data/0", json!(1.)),
+            ("/out_of_bag/score", json!(f64::NAN.to_bits())),
+        ],
+    );
     Ok(())
 }
