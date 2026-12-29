@@ -62,6 +62,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   both Python builds. They accept finite CSR rows, dense NaNs and weighted
   sampling. The change from FerroLearn can change seeded predictions.
   [Inspect repeated columns and row counts](tests/test_bagging.py) (#162, #166).
+- `AdaBoostClassifier` (SAMME) and `AdaBoostRegressor` now use the Rust
+  estimators in both Python builds. They accept finite CSR input and
+  sample weights and support [fitted-state reload](tests/sparse_adaboost.rs).
+  Seeded predictions can change. Dense SAMME.R still requires `full` (#162, #166).
 - Rust `CrossedPairedRegressionBootstrap` compares fixed forecasts while
   independently resampling two group axes over observed intersections. See
   the [method and limits](https://dmoliveira.github.io/scikit-learn-in-rust/research/crossed-regression-bootstrap.md)

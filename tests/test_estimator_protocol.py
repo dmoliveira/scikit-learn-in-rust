@@ -167,14 +167,6 @@ def test_import_does_not_load_sklearn():
     assert out.stdout.strip() == "False"
 
 
-# Tracked in #162.
-PORT_GAPS = {
-    "sparse": frozenset("""
-        AdaBoostClassifier AdaBoostRegressor
-    """.split()),
-}
-
-
 def _capabilities(estimator):
     tags = get_tags(estimator)
     return {
@@ -199,10 +191,6 @@ def test_tags_match_reference(name):
             expected = _capabilities(REFERENCE[name]())
         else:
             expected = _capabilities(_build(REFERENCE[name], getattr(linear_model, inner), preprocessing.StandardScaler))
-        for field, names in PORT_GAPS.items():
-            if name in names:
-                assert expected[field], f"scikit-learn no longer declares {field} for {name}"
-                expected[field] = False
         assert ours == expected, inner
 
 

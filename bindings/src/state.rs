@@ -4,6 +4,7 @@
 //! Python's copy module memoizes each returned object, including shared steps.
 use super::{
     BatchBayes, Bayes, Density, Linear, NormalEquations, Scale,
+    adaboost::Ada,
     bagging::Bagging,
     centroid::Centroids,
     covariance::{Covariance, Moments},
@@ -155,7 +156,8 @@ pub(super) fn _restore_fitted<'py>(
         GaussianRule,
         Isotonic,
         Grove,
-        Bagging
+        Bagging,
+        Ada
     );
     Err(invalid("unknown fitted model type"))
 }

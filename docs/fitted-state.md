@@ -122,6 +122,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
   fitted thresholds, predictions and transforms are typed, and `fit`
   preserves subclasses. The [downstream caller](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/benchmarks/isotonic_types.py)
   checks Python 3.10 and 3.12 types.
+- Native SAMME and AdaBoost.R2 store the retained trees and their
+  weights and errors. The reader checks tree widths, class columns,
+  early stopping and the [first R2 tree](../tests/sparse_adaboost.rs)
+  retained with zero weight when its normalized error reaches one half.
 - `BaggingClassifier` and `BaggingRegressor` save each tree's column
   selection in draw order. A repeated column is valid. The reader checks
   every index against the original width and each tree against the width

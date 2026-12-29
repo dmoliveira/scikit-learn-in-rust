@@ -1,6 +1,6 @@
 """Parallel forests with deterministic prediction order and optional out-of-bag scores."""
 import warnings
-from typing import TYPE_CHECKING, Any, Iterator, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Iterator, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -660,43 +660,129 @@ class RandomTreesEmbedding(_Estimator):
                           dtype=object)
 
 
-class AdaBoostClassifier(_Classifier, _Estimator):
-    """An AdaBoost classifier."""
+_AdaT = TypeVar("_AdaT", bound="_AdaBoost")
+
+
+class _AdaBoost(_Estimator):
+    _sparse_input = True
+    n_estimators: _Count
+    learning_rate: float
+    random_state: _Seed
+    estimator_weights_: NDArray[np.float64]
+    estimator_errors_: NDArray[np.float64]
+
+    def fit(self: _AdaT, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _AdaT:
+        """Start with finite nonnegative weights. Rows with zero weight stay excluded."""
+        data = self._checked_matrix(X)
+        count = _integer(self.n_estimators, "n_estimators", 1)
+        if sample_weight is not None and np.iscomplexobj(sample_weight):
+            raise ValueError("Expected real sample weights")
+        w = _weight_vector(sample_weight, data.shape[0])
+        settings = (count, float(self.learning_rate), _seed(self.random_state))
+        if isinstance(self, AdaBoostClassifier):
+            classes, codes = self._labels(y)
+            if self.algorithm in ("SAMME.R", "samme.r"):
+                _require_full("SAMME.R")
+                if hasattr(data, "tocsr") or sample_weight is not None:
+                    raise ValueError("SAMME.R requires dense rows without sample weights")
+                model = _native.FerroAdaBoostClassifier(_array(data), codes, *settings)
+                self.__dict__.pop("estimator_weights_", None)
+                self.__dict__.pop("estimator_errors_", None)
+                self.classes_, self.n_classes_ = classes, len(classes)
+                return self._store(model, data)
+            if self.algorithm not in ("SAMME", "samme"):
+                raise ValueError("Expected 'SAMME' or 'SAMME.R'")
+            model = _native.Ada.classifier(_features(data), codes, settings, w)
+        else:
+            assert isinstance(self, AdaBoostRegressor)
+            target = _real_array(y)
+            if target.ndim != 1:
+                raise ValueError("Expected a single target per row")
+            model = _native.Ada.regressor(_features(data), target, settings, self.loss, w)
+        weights, errors = model.stats()
+        padded_weights = np.zeros(count)
+        padded_errors = np.ones(count)
+        # A rejected first R2 tree still predicts. The reference leaves
+        # its diagnostic slot at the unused values (0, 1).
+        if weights[0] != 0.:
+            padded_weights[:len(weights)] = weights
+            padded_errors[:len(errors)] = errors
+        if isinstance(self, AdaBoostClassifier):
+            self.classes_, self.n_classes_ = classes, len(classes)
+        self.estimator_weights_ = padded_weights
+        self.estimator_errors_ = padded_errors
+        return self._store(model, data)
+
+    def _query(self, X: _Rows) -> Any:
+        rows = self._checked_matrix(X, self.n_features_in_)
+        if isinstance(self._model, _native.Ada):
+            return _features(rows)
+        if hasattr(rows, "tocsr"):
+            raise ValueError("SAMME.R requires dense rows")
+        return _array(rows)
+
+
+class AdaBoostClassifier(_Classifier, _AdaBoost):
+    """Discrete SAMME over weighted CART stumps, with dense SAMME.R available in full builds."""
     _params = ("n_estimators", "learning_rate", "algorithm", "random_state")
+    classes_: NDArray[Any]
+    n_classes_: int
 
-    def __init__(self, *, n_estimators=50, learning_rate=1.0, algorithm="SAMME", random_state=None):
-        self.n_estimators, self.learning_rate, self.algorithm, self.random_state = n_estimators, learning_rate, algorithm, random_state
+    def __init__(self, *, n_estimators: _Count = 50, learning_rate: float = 1.,
+                 algorithm: str = "SAMME", random_state: _Seed = None) -> None:
+        self.n_estimators, self.learning_rate = n_estimators, learning_rate
+        self.algorithm, self.random_state = algorithm, random_state
 
-    def fit(self, X, y):
-        _require_full("AdaBoostClassifier")
-        x = _array(X)
-        classes, codes = self._labels(y)
-        model = _native.FerroAdaBoostClassifier(
-            x, codes, _integer(self.n_estimators, "n_estimators", 1),
-            float(self.learning_rate), self.algorithm, _seed(self.random_state),
-        )
-        self.classes_ = classes
-        return self._store(model, x)
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
-    def predict_proba(self, X):
-        return self._fitted().predict_proba(_array(X))
+    def __sklearn_tags__(self) -> Any:
+        tags = super().__sklearn_tags__()
+        tags.input_tags.sparse = self.algorithm in ("SAMME", "samme")
+        return tags
+
+    def predict(self, X: _Rows) -> NDArray[Any]:
+        codes = self._fitted().predict(self._query(X))
+        return self.classes_[codes]
+
+    def predict_proba(self, X: _Rows) -> NDArray[np.float64]:
+        model = self._fitted()
+        x = self._query(X)
+        return model.scores(x, True) if isinstance(model, _native.Ada) else model.predict_proba(x)
+
+    def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]:
+        with np.errstate(divide="ignore"):
+            return np.log(self.predict_proba(X))
+
+    @_Classifier._response_name("decision_function")
+    def _decision_function(self, X: _Rows) -> NDArray[np.float64]:
+        scores = self._fitted().scores(self._query(X), False)
+        return scores[:, 0] if self.n_classes_ == 2 else scores
+
+    @property
+    def decision_function(self) -> Callable[[_Rows], NDArray[np.float64]]:
+        model = getattr(self, "_model", None)
+        if (self.algorithm in ("SAMME.R", "samme.r") if model is None
+                else not isinstance(model, _native.Ada)):
+            raise AttributeError("SAMME.R has no decision_function")
+        return self._decision_function
 
 
-class AdaBoostRegressor(_Regressor, _Estimator):
-    """An AdaBoost regressor."""
+class AdaBoostRegressor(_Regressor, _AdaBoost):
+    """AdaBoost.R2 over resampled CART trees with weighted median prediction."""
+    loss: str
     _params = ("n_estimators", "learning_rate", "loss", "random_state")
 
-    def __init__(self, *, n_estimators=50, learning_rate=1.0, loss="linear", random_state=None):
-        self.n_estimators, self.learning_rate, self.loss, self.random_state = n_estimators, learning_rate, loss, random_state
+    def __init__(self, *, n_estimators: _Count = 50, learning_rate: float = 1.,
+                 loss: str = "linear", random_state: _Seed = None) -> None:
+        self.n_estimators, self.learning_rate = n_estimators, learning_rate
+        self.loss, self.random_state = loss, random_state
 
-    def fit(self, X, y):
-        _require_full("AdaBoostRegressor")
-        x = _array(X)
-        model = _native.FerroAdaBoostRegressor(
-            x, _array(y), _integer(self.n_estimators, "n_estimators", 1),
-            float(self.learning_rate), self.loss, _seed(self.random_state),
-        )
-        return self._store(model, x)
+    if TYPE_CHECKING:
+        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+
+    def predict(self, X: _Rows) -> NDArray[np.float64]:
+        return self._fitted().predict(self._query(X))
 
 
 _BagT = TypeVar("_BagT", bound="_Bagging")

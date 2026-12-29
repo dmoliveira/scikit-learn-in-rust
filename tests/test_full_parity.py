@@ -254,7 +254,6 @@ def test_preprocessing_parity():
     assert_array_equal(lb_rust.transform(labels), lb_sk.transform(labels))
 
 
-@pytest.mark.skipif(not _HAS_FULL, reason="requires 'full' feature")
 def test_boosting_and_adaboost_accuracy_parity():
     X, y = datasets.make_classification(
         n_samples=80, n_features=6, n_informative=4, n_redundant=0, random_state=21

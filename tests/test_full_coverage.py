@@ -306,8 +306,7 @@ def test_neural_default_solvers():
     assert rbm.transform(np.clip(X / 10.0, 0, 1)).shape == (6, 3)
 
 
-@pytest.mark.skipif(not hasattr(sr._native, "FerroSvc"), reason="requires 'full' feature")
-def test_ferro_trees_and_ensembles():
+def test_native_trees_and_ensembles():
     rng = np.random.default_rng(7)
     X = rng.normal(size=(40, 4))
     y = (X[:, 0] + X[:, 1] > 0).astype(int)
