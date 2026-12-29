@@ -107,6 +107,42 @@ fn anova_and_chi_square_use_distinct_evidence() -> Result<()> {
 }
 
 #[test]
+fn shifts_preserve_correlations_and_class_variance() -> Result<()> {
+    // All increments are exact even at a microsecond timestamp.
+    for offset in [0., 1_700_000_000_000_000., -1_700_000_000_000_000.] {
+        let y = array![0., 0., 0., 0.5] + offset;
+        let flag = array![
+            [0., offset],
+            [0., offset],
+            [1., offset + 1.],
+            [1., offset + 1.]
+        ];
+        let sparse = Features::from(&flag).to_csr()?;
+        for x in [Features::from(&flag), Features::from(&sparse)] {
+            let r = 1. / 3_f64.sqrt();
+            let selected = SelectFpr(0.05).fit(x, &y, f_regression)?;
+            assert!(selected.indices.is_empty());
+            for j in 0..2 {
+                assert!((r_regression(x, &y)?[j] - r).abs() < 1e-13);
+                assert!((selected.scores[j] - 1.).abs() < 1e-13);
+                assert!((selected.pvalues[j] - (1. - r)).abs() < 1e-13);
+            }
+        }
+        let values = array![[0.], [0.], [0.25], [0.25], [0.5], [1.]] + offset;
+        let sparse = Features::from(&values).to_csr()?;
+        let labels = array![0, 0, 0, 1, 1, 1];
+        for x in [Features::from(&values), Features::from(&sparse)] {
+            let selected = SelectFpr(0.05).fit(x, &labels, f_classif)?;
+            assert!(selected.indices.is_empty());
+            let t = (4.5_f64 / 8.5).sqrt();
+            assert!((selected.scores[0] - 4.5).abs() < 1e-13);
+            assert!((selected.pvalues[0] - (1. - 1.5 * t + 0.5 * t.powi(3))).abs() < 1e-13);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn sparse_regression_includes_implicit_zeros_and_intercept() -> Result<()> {
     let y = array![0., 1., 2., 3., 4.];
     let x = array![
