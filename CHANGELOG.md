@@ -8,11 +8,15 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 ## Unreleased
 
 **Rust migration:** if you initialize every field of `TreeOptions`, add
-`min_weight_fraction_leaf: 0.0`. Builders and `..Default::default()` keep
-the existing behavior.
+`min_weight_fraction_leaf: 0.0` and `ccp_alpha: 0.0`. Builders and
+`..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Use `with_ccp_alpha` in Rust or `ccp_alpha` in Python to
+  [prune branches](docs/sample-weights.md#when-is-a-branch-worth-keeping)
+  in decision trees, extra trees, forests and gradient boosting
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - `BaggingClassifier` and `BaggingRegressor` report [out-of-bag votes and
   scores](docs/fitted-state.md#when-does-zero-mean-no-votes) with
   `fit_with_oob` in Rust or `oob_score=True` in Python

@@ -596,6 +596,11 @@ macro_rules! builders {
                 self.options.tree.min_weight_fraction_leaf = fraction;
                 self
             }
+            /// Prune each tree using its own total weight after sampling and balancing.
+            pub fn with_ccp_alpha(mut self, alpha: f64) -> Self {
+                self.options.tree.ccp_alpha = alpha;
+                self
+            }
             pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &$target) -> Result<$fitted> {
                 self.fit_with_sample_weight(x, y, &Vector::ones(y.len()))
             }
