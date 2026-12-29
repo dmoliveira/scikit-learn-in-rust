@@ -17,7 +17,8 @@ pub(crate) use exact::neighbor_mean;
 pub use exact::{
     FittedKNeighborsClassifier, FittedKNeighborsRegressor, FittedRadiusNeighborsClassifier,
     FittedRadiusNeighborsRegressor, KNeighborsClassifier, KNeighborsRegressor,
-    RadiusNeighborsClassifier, RadiusNeighborsRegressor, Weights,
+    MultiNeighborClassifier, MultiNeighborRegressor, RadiusNeighborsClassifier,
+    RadiusNeighborsRegressor, Weights,
 };
 pub use outlier::{FittedLocalOutlierFactor, LocalOutlierFactor};
 pub use search::{Index, NearestNeighbors, SearchAlgorithm, SparseIndex};

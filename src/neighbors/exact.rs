@@ -6,8 +6,10 @@ use crate::{
 use ndarray::ArrayViewMut1;
 
 mod average;
-pub(crate) use average::neighbor_mean;
+mod multiple;
 mod vote;
+pub(crate) use average::neighbor_mean;
+pub use multiple::{MultiNeighborClassifier, MultiNeighborRegressor};
 
 #[cfg(feature = "full")]
 pub use ferrolearn_neighbors::Weights;
@@ -34,7 +36,8 @@ pub struct KNeighborsClassifier {
     pub weights: Weights,
 }
 
-/// Single-output regression over exact Euclidean neighbors.
+/// Regression over exact Euclidean neighbors. Use [`Self::fit_multiple`]
+/// to share the search across target columns.
 #[derive(Clone, Copy, Debug)]
 pub struct KNeighborsRegressor {
     pub n_neighbors: usize,
@@ -95,6 +98,20 @@ mod checkpoint {
     use super::*;
     use serde::{Deserialize, Deserializer, de::Error};
 
+    pub(super) fn validate_codes(rows: usize, classes: &[usize], encoded: &Labels) -> Result<()> {
+        if encoded.len() != rows || classes.len() > rows || !classes.is_sorted_by(|a, b| a < b) {
+            return Err("invalid neighbor classifier state");
+        }
+        let mut seen = vec![false; classes.len()];
+        for &code in encoded {
+            *seen.get_mut(code).ok_or("invalid neighbor class code")? = true;
+        }
+        if seen.contains(&false) {
+            return Err("missing neighbor class");
+        }
+        Ok(())
+    }
+
     impl<'de, I: ResponseIndex + Deserialize<'de>> Deserialize<'de> for FittedKNeighborsClassifier<I> {
         fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
             #[derive(Deserialize)]
@@ -116,24 +133,10 @@ mod checkpoint {
             } = State::<I>::deserialize(d)?;
             let (k, radius) = index.limits();
             let n = index.rows();
-            if !index.euclidean()
-                || k > n
-                || (radius.is_infinite() && outlier_label.is_some())
-                || encoded.len() != n
-                || classes.len() > n
-                || !classes.is_sorted_by(|a, b| a < b)
-            {
+            if !index.euclidean() || k > n || (radius.is_infinite() && outlier_label.is_some()) {
                 return Err(D::Error::custom("invalid neighbor classifier state"));
             }
-            let mut seen = vec![false; classes.len()];
-            for &code in &encoded {
-                *seen
-                    .get_mut(code)
-                    .ok_or_else(|| D::Error::custom("invalid neighbor class code"))? = true;
-            }
-            if seen.contains(&false) {
-                return Err(D::Error::custom("missing neighbor class"));
-            }
+            validate_codes(n, &classes, &encoded).map_err(D::Error::custom)?;
             Ok(Self {
                 index,
                 weights,
@@ -321,11 +324,56 @@ impl RadiusNeighborsClassifier {
 
 const EMPTY: &str = "no neighbors within radius; set outlier_label or increase radius";
 
+fn encode(rows: usize, y: Labels) -> Result<(Vec<usize>, Labels)> {
+    let mut classes = class_ids(rows, &y)?;
+    classes.shrink_to_fit();
+    let encoded = y.mapv_into(|label| classes.binary_search(&label).unwrap());
+    Ok((classes, encoded))
+}
+
+// A column borrows only the response data, independently of the search index.
+struct Voter<'a> {
+    classes: &'a [usize],
+    encoded: &'a Labels,
+    weights: Weights,
+    outlier_label: Option<usize>,
+}
+
+impl Voter<'_> {
+    fn predict(&self, edges: &[(usize, f64)]) -> Result<usize> {
+        if edges.is_empty() {
+            return self.outlier_label.ok_or(EMPTY);
+        }
+        // Avoid a heap allocation per query for small class sets.
+        let mut local = [0.; 32];
+        let mut large;
+        let votes = if let Some(row) = local.get_mut(..self.classes.len()) {
+            ArrayViewMut1::from(row)
+        } else {
+            large = Vector::zeros(self.classes.len());
+            large.view_mut()
+        };
+        let winner = vote::tally(edges, self.weights, self.encoded, votes, false);
+        Ok(self.classes[winner])
+    }
+
+    fn probabilities(&self, edges: &[(usize, f64)], row: &mut [f64]) -> Result<()> {
+        let mut row = ArrayViewMut1::from(row);
+        if edges.is_empty() {
+            let label = self.outlier_label.ok_or(EMPTY)?;
+            if let Ok(j) = self.classes.binary_search(&label) {
+                row[j] = 1.;
+            }
+        } else {
+            vote::tally(edges, self.weights, self.encoded, row, true);
+        }
+        Ok(())
+    }
+}
+
 impl<I: ResponseIndex> FittedKNeighborsClassifier<I> {
     fn new(index: I, y: Labels, weights: Weights, outlier_label: Option<usize>) -> Result<Self> {
-        let mut classes = class_ids(index.rows(), &y)?;
-        classes.shrink_to_fit();
-        let encoded = y.mapv_into(|label| classes.binary_search(&label).unwrap());
+        let (classes, encoded) = encode(index.rows(), y)?;
         Ok(Self {
             index,
             weights,
@@ -338,29 +386,24 @@ impl<I: ResponseIndex> FittedKNeighborsClassifier<I> {
         &self.classes
     }
 
+    fn voter(&self) -> Voter<'_> {
+        Voter {
+            classes: &self.classes,
+            encoded: &self.encoded,
+            weights: self.weights,
+            outlier_label: self.outlier_label,
+        }
+    }
+
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
         self.predict_rows(x.into())
     }
 
     /// Predict from dense or compressed queries regardless of training storage.
     pub fn predict_rows(&self, x: Features<'_>) -> Result<Labels> {
+        let voter = self.voter();
         self.index
-            .reduce(Some(x), |edges| {
-                if edges.is_empty() {
-                    return self.outlier_label.ok_or(EMPTY);
-                }
-                // Avoid a heap allocation per query for small class sets.
-                let mut local = [0.; 32];
-                let mut large;
-                let votes = if let Some(row) = local.get_mut(..self.classes.len()) {
-                    ArrayViewMut1::from(row)
-                } else {
-                    large = Vector::zeros(self.classes.len());
-                    large.view_mut()
-                };
-                let winner = vote::tally(edges, self.weights, &self.encoded, votes, false);
-                Ok(self.classes[winner])
-            })
+            .reduce(Some(x), |edges| voter.predict(edges))
             .map(Labels::from_vec)
     }
 
@@ -373,18 +416,10 @@ impl<I: ResponseIndex> FittedKNeighborsClassifier<I> {
     pub fn predict_proba_rows(&self, x: Features<'_>) -> Result<Matrix> {
         self.index.check_query(x)?;
         let mut out = Matrix::zeros((x.shape().0, self.classes.len()));
+        let voter = self.voter();
         self.index
             .responses(Some(x), out.as_slice_mut().unwrap(), |edges, row| {
-                let mut row = ArrayViewMut1::from(row);
-                if edges.is_empty() {
-                    let label = self.outlier_label.ok_or(EMPTY)?;
-                    if let Ok(j) = self.classes.binary_search(&label) {
-                        row[j] = 1.;
-                    }
-                } else {
-                    vote::tally(edges, self.weights, &self.encoded, row, true);
-                }
-                Ok(())
+                voter.probabilities(edges, row)
             })?;
         Ok(out)
     }
