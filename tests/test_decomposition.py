@@ -228,6 +228,14 @@ def test_sparse_svd_uses_a_reproducible_range_for_text():
     assert np.sum(a ** 2) > 0.95 * np.sum(optimum ** 2)
 
 
+def test_incremental_noise_uses_the_stacked_axes_after_a_single_row_update(restore):
+    model = restore(rust.IncrementalPCA(1).partial_fit([[-2., 0.], [2., 0.]]))
+    model.partial_fit([[0., 3.]])
+    assert_allclose(model.noise_variance_, 3., rtol=0, atol=1e-12)
+    assert_allclose(model.explained_variance_, [4.], rtol=0, atol=1e-12)
+    assert_allclose(model.explained_variance_ratio_, [4. / 7.], rtol=0, atol=1e-12)
+
+
 @pytest.mark.parametrize("whiten", [False, True])
 def test_incremental_pca_shifted_batches_and_tiny_tail(whiten):
     rng = np.random.default_rng(93)

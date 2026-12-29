@@ -176,6 +176,20 @@ fn sparse_pca_training_does_not_materialize_observations() -> Result<()> {
 }
 
 #[test]
+fn incremental_noise_includes_the_axis_added_by_a_one_row_batch() -> Result<()> {
+    let first = array![[-2., 0.], [2., 0.]];
+    for gap in [0., 3.] {
+        let mut fit = IncrementalPCA::new(1).fit_matrix(&first)?;
+        fit.partial_fit(&array![[0., gap]])?;
+        let noise = gap * gap / 3.;
+        assert!((fit.noise_variance() - noise).abs() < 1e-12);
+        assert!((fit.explained_variance()[0] - 4.).abs() < 1e-12);
+        assert!((fit.explained_variance_ratio()[0] - 4. / (4. + noise)).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
 fn incremental_full_rank_captures_between_batch_variance() -> Result<()> {
     let mut state = IncrementalPCA::new(2).fit_matrix(&array![[10., 0.], [10., 1.], [10., 2.]])?;
     let query = array![[0., 0.], [10., 1.], [0., 2.]];
