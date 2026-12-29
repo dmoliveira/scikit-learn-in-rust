@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- The [probability guide](docs/model_selection.md) shows how to specify the
+  positive label for a Brier vector when a validation fold contains one class
+  ([#875](https://github.com/dmoliveira/scikit-learn-in-rust/issues/875)).
 - Rust `TargetEncoder` adds weighted fitting and assigned-fold cross-fitting
   for continuous targets with fixed smoothing (#832).
 - Rust crossed paired-regression plans can report the fixed-forecast change

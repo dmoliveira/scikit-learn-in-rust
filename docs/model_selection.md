@@ -466,8 +466,26 @@ assert brier_score_loss(y, cautious) < brier_score_loss(y, confident)
 Both searches maximize the **negative** loss. Set `scoring="neg_log_loss"`
 or `scoring="neg_brier_score"` on a classifier with `predict_proba`.
 The scorer uses the fitted class order, even if a validation fold lacks
-a class. For direct calls, put columns in sorted class order and pass the
-full `labels` list when a class is absent.
+a class. For direct calls with a probability matrix, put columns in sorted
+class order and pass the full `labels` list when a class is absent.
+
+For a single Brier probability per row, `pos_label` identifies the class
+being forecast. `labels` describes matrix columns and has no effect on a
+vector. Suppose a model predicts the probability of class 3 and the only
+validation row belongs to class 2. The indicator for class 3 is zero, so
+the smaller probability should win:
+
+```python
+from sklearn_rust.metrics import brier_score_loss
+
+for p in (0.125, 0.875):
+    vector = brier_score_loss([2], [p], pos_label=3)
+    matrix = brier_score_loss([2], [[1 - p, p]], labels=[2, 3])
+    assert vector == matrix == p**2  # 0.015625, then 0.765625
+```
+
+Without `pos_label=3`, the vector call infers class 2 from this fold
+and scores `(1 - p)**2`, reversing the comparison.
 
 The losses accept one label and an optional nonnegative weight per row.
 Log loss clips probabilities at the input precision and returns a weighted

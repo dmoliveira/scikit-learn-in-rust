@@ -61,6 +61,19 @@ def test_explicit_class_vocabulary_keeps_unobserved_columns_and_wide_keys(name):
         loss(["a", "b", "c"], p, labels=["a", "b", "d"])
 
 
+@pytest.mark.parametrize("p", [.125, .875])
+def test_brier_vector_pins_the_fitted_positive_label_on_one_class_folds(p):
+    loss = metrics.brier_score_loss
+    for negative, positive in [(2, 3), (0, 1), ("a", "b")]:
+        labels = [negative, positive]
+        assert loss([negative], [p], pos_label=positive) == p**2
+        assert loss([negative], [[1 - p, p]], labels=labels) == p**2
+    assert loss([2], [p], labels=[2, 3]) == (1 - p)**2
+    assert loss([0], [p], labels=[0, 1]) == p**2
+    with pytest.raises(ValueError, match="pos_label"):
+        loss(["a"], [p], labels=["a", "b"])
+
+
 @pytest.mark.parametrize("scale", ["auto", True, False])
 def test_brier_binary_positive_label_and_multiclass_scaling(scale):
     p = np.array([.1, .6, .25, 1.])

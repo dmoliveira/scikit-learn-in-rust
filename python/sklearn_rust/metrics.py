@@ -468,7 +468,10 @@ def brier_score_loss(y_true, y_proba, *, sample_weight=None, pos_label=None, lab
 
     By default halve the binary score, so a vector of positive-class
     probabilities gives the mean squared error against a 0/1 target.
-    For a matrix, columns follow sorted labels and pos_label is ignored.
+    Use pos_label to identify the forecast class even for numeric labels:
+    brier_score_loss([2], [.125], pos_label=3) is .125**2. Without it,
+    this fold would infer class 2. The labels argument only describes
+    matrix columns, which follow sorted labels and ignore pos_label.
     """
     return _probability_loss(y_true, y_proba, sample_weight, labels, "brier", scale_by_half, pos_label)
 
