@@ -121,10 +121,10 @@ class ColumnTransformer(_ColumnInverse, _Estimator):
         if isinstance(cols, numbers.Integral):
             return [_norm(cols)]
         # Preserve bools in mixed sequences until we know this is a mask.
-        seq = np.asarray(cols, dtype=object)
+        seq = cols if isinstance(cols, np.ndarray) else np.asarray(cols, dtype=object)
         if seq.ndim != 1:
             raise ValueError("Expected a one-dimensional column selection")
-        if seq.size and all(isinstance(c, (bool, np.bool_)) for c in seq):
+        if seq.dtype == bool or (seq.size and all(isinstance(c, (bool, np.bool_)) for c in seq)):
             if seq.shape != (n_cols,):
                 raise ValueError("Boolean mask length must match n_features_in_")
             return np.flatnonzero(seq).tolist()

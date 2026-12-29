@@ -25,7 +25,8 @@ def test_column_selectors_keep_position_and_boolean_types(storage, indirect):
         selector = (lambda _: cols) if indirect else cols
         return rust.ColumnTransformer([("pick", "passthrough", selector)]).fit_transform(x)
 
-    for wrong in ([1.9], [-.1], ["1"], [True, 0], [0, np.bool_(False)], 1.5, True, [[1]], [False]):
+    for wrong in ([1.9], [-.1], ["1"], [True, 0], [0, np.bool_(False)], 1.5, True, [[1]], [False],
+                  np.array([], dtype=bool)):
         with pytest.raises(ValueError):
             select(wrong)
     for cols, expected in [(np.int32(-1), [30]), ([-1, 0], [30, 10]), (np.array([2, 1]), [30, 20]),
