@@ -34,7 +34,10 @@ pub use lars::{Lars, LarsKnot, LarsOptions, LarsPath, LassoLars};
 mod least_squares;
 pub use least_squares::{LinearRegression, LsqrDiagnostics, MultiLinearModel};
 mod ridge;
-pub use ridge::{RidgeCV, RidgeClassifier, RidgeClassifierCV, RidgeDecision, RidgeSelection};
+pub use ridge::{
+    MultilabelRidgeDecision, RidgeCV, RidgeClassifier, RidgeClassifierCV, RidgeDecision,
+    RidgeSelection,
+};
 mod robust;
 pub use robust::{
     HuberFit, HuberRegressor, QuantileFit, QuantileRegressor, RANSACRegressor, RansacFit,
