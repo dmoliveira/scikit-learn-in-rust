@@ -286,6 +286,11 @@ impl RidgeStats {
     }
 
     pub fn merge(&mut self, other: &Self) -> Result<()> {
+        *self = self.merged(other)?;
+        Ok(())
+    }
+
+    fn merged(&self, other: &Self) -> Result<Self> {
         if self.mx.len() != other.mx.len() {
             return Err("cannot merge different feature counts");
         }
@@ -310,37 +315,92 @@ impl RidgeStats {
         if !crate::finite_matrix(gram.view()) || rhs.iter().any(|v| !v.is_finite()) {
             return Err("ridge statistics overflow; rescale inputs");
         }
-        self.gram = gram;
-        self.rhs = rhs;
-        Zip::from(&mut self.mx)
-            .and(&mut self.tail.x)
+        let mut mx = self.mx.clone();
+        let mut my = self.my;
+        let mut tail = self.tail.clone();
+        Zip::from(&mut mx)
+            .and(&mut tail.x)
             .and(&dx)
             .for_each(|mean, tail, &delta| add_to_mean(mean, tail, fraction * delta));
-        add_to_mean(&mut self.my, &mut self.tail.y, fraction * dy);
-        self.count = n;
-        Ok(())
+        add_to_mean(&mut my, &mut tail.y, fraction * dy);
+        Ok(Self {
+            count: n,
+            mx,
+            my,
+            gram,
+            rhs,
+            tail,
+        })
     }
 
     pub fn partial_fit(&mut self, x: &Matrix, y: &Vector) -> Result<()> {
         self.merge(&Self::from_batch(x, y)?)
     }
 
+    /// Append observations and return their combined model. The statistics
+    /// advance only if both the update and the requested solve succeed.
+    /// Use [`Self::partial_fit`] for updates that do not require a solve.
+    pub fn partial_fit_and_solve(
+        &mut self,
+        x: &Matrix,
+        y: &Vector,
+        alpha: f64,
+    ) -> Result<LinearModel> {
+        let next = self.merged(&Self::from_batch(x, y)?)?;
+        let model = next.solve(alpha)?;
+        *self = next;
+        Ok(model)
+    }
+
     /// Solve again with a different regularizer without revisiting the samples.
+    /// If a pivot is below the resolution of the stored Gram matrix, use a
+    /// larger penalty or call [`Ridge::solve`] with the original observations.
     pub fn solve(&self, alpha: f64) -> Result<LinearModel> {
         if !alpha.is_finite() || alpha <= 0.0 {
             return Err("streaming ridge requires positive finite alpha");
         }
         let p = self.mx.len();
-        let mut a = DMatrix::from_fn(p, p, |i, j| self.gram[[i, j]]);
-        for i in 0..p {
-            a[(i, i)] = self.gram[[i, i]] + alpha;
+        // For m identical centered features, the optimum splits their total
+        // slope s equally. Solve for s with penalty alpha*s²/m. This avoids
+        // relying on the difference of two Gram entries to resolve alpha.
+        let mut columns: Vec<usize> = Vec::with_capacity(p);
+        let mut counts = Vec::with_capacity(p);
+        let mut group = Vec::with_capacity(p);
+        for j in 0..p {
+            let duplicate = columns.iter().position(|&i| {
+                self.rhs[i] == self.rhs[j]
+                    && self.gram[[i, i]] == self.gram[[j, j]]
+                    && self.gram[[i, j]] == self.gram[[j, j]]
+                    && self.gram.row(i) == self.gram.row(j)
+            });
+            let index = duplicate.unwrap_or_else(|| {
+                columns.push(j);
+                counts.push(0);
+                columns.len() - 1
+            });
+            counts[index] += 1usize;
+            group.push(index);
         }
-        let b = DVector::from_iterator(p, self.rhs.iter().copied());
-        let w = a
+        let q = columns.len();
+        let mut a = DMatrix::from_fn(q, q, |i, j| self.gram[[columns[i], columns[j]]]);
+        for i in 0..q {
+            a[(i, i)] += alpha / counts[i] as f64;
+        }
+        let factor = a
             .cholesky()
-            .ok_or("ill-conditioned system; increase alpha")?
-            .solve(&b);
-        let coef = Vector::from_iter(w.iter().copied());
+            .ok_or("ill-conditioned system; increase alpha")?;
+        // A tiny positive pivot can be a rounding artifact even when
+        // Cholesky succeeds. Compare against that feature's own scale.
+        for (i, &j) in columns.iter().enumerate() {
+            let pivot = factor.l_dirty()[(i, i)];
+            if !pivot.is_finite() || pivot * pivot <= (q as f64 * f64::EPSILON) * self.gram[[j, j]]
+            {
+                return Err("ill-conditioned system; increase alpha");
+            }
+        }
+        let b = DVector::from_iterator(q, columns.iter().map(|&j| self.rhs[j]));
+        let w = factor.solve(&b);
+        let coef = Vector::from_iter(group.into_iter().map(|i| w[i] / counts[i] as f64));
         let intercept = (self.my - self.mx.dot(&coef)) + (self.tail.y - self.tail.x.dot(&coef));
         if !intercept.is_finite() || coef.iter().any(|v| !v.is_finite()) {
             return Err("ridge solution overflow; rescale inputs");
