@@ -359,7 +359,11 @@ def test_neighbors_match_brute_search(data, weights):
     ref_reg = neighbors.KNeighborsRegressor(**params, algorithm="brute").fit(x, y)
     assert_allclose(reg.predict(query), ref_reg.predict(query), atol=1e-12)
     assert_array_equal(reg.kneighbors(query)[1], indices)
-    assert clone(reg).get_params() == params
+    cloned = clone(reg).get_params()
+    assert cloned == reg.get_params()
+    assert {key: cloned[key] for key in params} == params
+    defaults = neighbors.KNeighborsRegressor(**params).get_params()
+    assert cloned == {key: defaults[key] for key in cloned}
 
 
 def test_neighbors_duplicate_rows_and_failed_refit():
@@ -375,8 +379,11 @@ def test_neighbors_duplicate_rows_and_failed_refit():
         rust.KNeighborsRegressor(0).fit(x, [1, 2, 3, 4])
     with pytest.raises(ValueError):
         rust.KNeighborsClassifier(1, weights="bad").fit(x, y)
-    with pytest.raises(ValueError):
-        model.score(x, np.asarray(y).reshape(-1, 1))
+    column = np.asarray(y).reshape(-1, 1)
+    assert model.score(x, column) == ref.score(x, column) == .75
+    for bad in (column[:-1], np.column_stack((y, y))):
+        with pytest.raises(ValueError):
+            model.score(x, bad)
 
 
 def test_reject_bad_batches_without_corrupting_model():
