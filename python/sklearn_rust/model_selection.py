@@ -986,6 +986,14 @@ class _ThresholdClassifier(_Classifier):
         margin = model.decision_function(X)
         return margin if pos == 1 else -margin
 
+    def _cutoff_scores(self, model, X, method, pos=1):
+        # A Python float cutoff can round down to a float16/32 response.
+        # Widen once per fold so tuning and prediction use the same boundary.
+        scores = np.asarray(self._scores(model, X, method, pos))
+        if scores.dtype.kind == "f" and scores.dtype.itemsize < 8:
+            return scores.astype(np.float64)
+        return scores
+
 
 class FixedThresholdClassifier(_ThresholdClassifier):
     """Threshold a binary probability (default 0.5) or signed margin (default 0)."""
@@ -1036,7 +1044,7 @@ class FixedThresholdClassifier(_ThresholdClassifier):
             raise _not_fitted()
         pos = self._positive(self.classes_)
         method, threshold = self._rule(self._delegate)
-        scores = self._scores(self._delegate, X, method, pos)
+        scores = self._cutoff_scores(self._delegate, X, method, pos)
         return np.where(scores >= threshold, self.classes_[pos], self.classes_[1 - pos])
 
 
@@ -1176,7 +1184,7 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
                 if len(m.classes_) != 2:
                     raise ValueError("Each training fold must contain both classes")
                 held_x = _take_rows(x, score_idx)
-            response = self._scores(m, held_x, method)
+            response = self._cutoff_scores(m, held_x, method)
             if automatic:
                 grid = _cutoff_grid(response.min(), response.max(), count)
             held_out = y_arr[test]
@@ -1220,5 +1228,5 @@ class TunedThresholdClassifierCV(_ThresholdClassifier):
         return self
 
     def predict(self, X):
-        pos_score = self._scores(self._delegate, X, self._fitted_response)
+        pos_score = self._cutoff_scores(self._delegate, X, self._fitted_response)
         return np.where(pos_score >= self.best_threshold_, self.classes_[1], self.classes_[0])
