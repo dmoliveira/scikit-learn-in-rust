@@ -200,8 +200,31 @@ pub trait ResponseIndex: Sync {
     fn rows(&self) -> usize;
     fn columns(&self) -> usize;
     fn limits(&self) -> (usize, f64);
+    fn set_limits(&mut self, settings: NearestNeighbors, by_radius: bool);
+    // A checkpoint must associate the response table with the same metric
+    // as its index. Missing response metrics in old records mean Euclidean.
     #[cfg(feature = "serde")]
-    fn euclidean(&self) -> bool;
+    fn metric(&self) -> Metric;
+
+    fn for_k(mut self, k: usize) -> Result<Self>
+    where
+        Self: Sized,
+    {
+        let settings = NearestNeighbors::new().with_n_neighbors(k);
+        settings.count(None, self.rows())?;
+        self.set_limits(settings, false);
+        Ok(self)
+    }
+
+    fn for_radius(mut self, radius: f64) -> Result<Self>
+    where
+        Self: Sized,
+    {
+        let settings = NearestNeighbors::new().with_radius(radius);
+        settings.validate()?;
+        self.set_limits(settings, true);
+        Ok(self)
+    }
 
     // Callers validate the query and allocate one output slice per query row.
     fn responses<T: Send>(
@@ -243,9 +266,13 @@ impl ResponseIndex for Index {
     fn limits(&self) -> (usize, f64) {
         self.limits()
     }
+    fn set_limits(&mut self, settings: NearestNeighbors, by_radius: bool) {
+        self.defaults = settings;
+        self.by_radius = by_radius;
+    }
     #[cfg(feature = "serde")]
-    fn euclidean(&self) -> bool {
-        self.metric.is_euclidean()
+    fn metric(&self) -> Metric {
+        self.metric
     }
     fn responses<T: Send>(
         &self,
@@ -285,9 +312,13 @@ impl ResponseIndex for SparseIndex {
             (self.defaults.n_neighbors, f64::INFINITY)
         }
     }
+    fn set_limits(&mut self, settings: NearestNeighbors, by_radius: bool) {
+        self.defaults = settings;
+        self.by_radius = by_radius;
+    }
     #[cfg(feature = "serde")]
-    fn euclidean(&self) -> bool {
-        self.metric.is_euclidean()
+    fn metric(&self) -> Metric {
+        self.metric
     }
     fn responses<T: Send>(
         &self,

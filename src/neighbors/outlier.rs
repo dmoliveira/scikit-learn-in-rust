@@ -1,3 +1,5 @@
+#[cfg(feature = "serde")]
+use super::search::Metric;
 use super::{Index, SparseIndex, search::ResponseIndex};
 use crate::{
     Array1, Matrix, Result, Vector, check,
@@ -28,6 +30,9 @@ impl Default for LocalOutlierFactor {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedLocalOutlierFactor<I = Index> {
     index: I,
+    #[cfg(feature = "serde")]
+    #[serde(skip_serializing_if = "Metric::is_euclidean")]
+    metric: Metric,
     distances: Vector,
     density: Vector,
     pub n_neighbors: usize,
@@ -44,6 +49,8 @@ impl<'de, I: ResponseIndex + serde::Deserialize<'de>> serde::Deserialize<'de>
         #[serde(rename = "FittedLocalOutlierFactor", deny_unknown_fields)]
         struct State<I> {
             index: I,
+            #[serde(default)]
+            metric: Metric,
             distances: Vector,
             density: Vector,
             n_neighbors: usize,
@@ -52,6 +59,7 @@ impl<'de, I: ResponseIndex + serde::Deserialize<'de>> serde::Deserialize<'de>
         }
         let State {
             index,
+            metric,
             distances,
             density,
             n_neighbors,
@@ -59,7 +67,7 @@ impl<'de, I: ResponseIndex + serde::Deserialize<'de>> serde::Deserialize<'de>
             offset,
         } = State::<I>::deserialize(d)?;
         let n = index.rows();
-        if !index.euclidean()
+        if index.metric() != metric
             || index.limits() != (n_neighbors, f64::INFINITY)
             || n_neighbors >= n
             || distances.len() != n
@@ -77,6 +85,7 @@ impl<'de, I: ResponseIndex + serde::Deserialize<'de>> serde::Deserialize<'de>
         }
         Ok(Self {
             index,
+            metric,
             distances,
             density,
             n_neighbors,
@@ -146,12 +155,12 @@ impl LocalOutlierFactor {
     pub fn fit_owned(&self, x: Matrix) -> Result<FittedLocalOutlierFactor> {
         check(&x, x.ncols())?;
         let k = self.checked_count(x.nrows())?;
-        self.fit_index(Index::knn(x, k)?, k)
+        self.fit_checked(Index::knn(x, k)?, k)
     }
     /// Fit from CSR rows, excluding each row from its own training neighborhood.
     pub fn fit_sparse(&self, x: &CsrMatrix) -> Result<FittedLocalOutlierFactor<SparseIndex>> {
         let k = self.checked_count(x.shape().0)?;
-        self.fit_index(SparseIndex::knn(x, k)?, k)
+        self.fit_checked(SparseIndex::knn(x, k)?, k)
     }
 
     fn checked_count(&self, rows: usize) -> Result<usize> {
@@ -161,7 +170,14 @@ impl LocalOutlierFactor {
         Ok(self.n_neighbors.min(rows - 1))
     }
 
-    fn fit_index<I: ResponseIndex>(
+    /// Use a dense or CSR index's metric for reachability, density and novelty
+    /// scores. Training excludes each row's own ID and caps k at `n - 1`.
+    pub fn fit_index<I: ResponseIndex>(&self, index: I) -> Result<FittedLocalOutlierFactor<I>> {
+        let k = self.checked_count(index.rows())?;
+        self.fit_checked(index.for_k(k)?, k)
+    }
+
+    fn fit_checked<I: ResponseIndex>(
         &self,
         index: I,
         k: usize,
@@ -181,6 +197,8 @@ impl LocalOutlierFactor {
             -1.5
         };
         Ok(FittedLocalOutlierFactor {
+            #[cfg(feature = "serde")]
+            metric: index.metric(),
             index,
             distances,
             density: densities,

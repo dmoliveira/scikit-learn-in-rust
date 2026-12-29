@@ -130,7 +130,7 @@ impl NearestNeighbors {
 // Euclidean in v1; keep writing that exact record for existing fits.
 #[derive(Clone, Copy, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-enum Metric {
+pub enum Metric {
     #[default]
     Euclidean,
     Manhattan,
@@ -153,7 +153,7 @@ impl Metric {
             Self::Manhattan => DistanceMetric::Manhattan,
         }
     }
-    fn is_euclidean(&self) -> bool {
+    pub(super) fn is_euclidean(&self) -> bool {
         *self == Self::Euclidean
     }
 }
@@ -374,8 +374,7 @@ impl Panel {
 }
 
 impl Index {
-    // Votes, regressors, centroids and LOF still fit only Euclidean indices.
-    // Their saved tables must not silently acquire a different distance.
+    // A class centroid still requires a Euclidean index.
     #[cfg(feature = "serde")]
     pub(super) fn read_euclidean<'de, D: serde::Deserializer<'de>>(
         d: D,
@@ -398,9 +397,6 @@ impl Index {
             return Err("expected nonempty training matrix");
         }
         defaults.validate()?;
-        if by_radius && !metric.is_euclidean() {
-            return Err("radius transformers require Euclidean distance");
-        }
         // A raw axis gap is not a lower bound in squared units: 0.5 > 0.25.
         let tree = match algorithm {
             SearchAlgorithm::Auto => {
