@@ -1,10 +1,11 @@
 use super::{
+    Y,
     features::{Input, output},
     invalid, state,
 };
 use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
-use sklearn_rust::ensemble::{FittedRandomTreesEmbedding, RandomTreesEmbedding};
+use sklearn_rust::ensemble::{EmbeddingOptions, FittedRandomTreesEmbedding, RandomTreesEmbedding};
 
 #[pyclass(frozen, module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -18,15 +19,24 @@ impl TreeEmbedding {
         x: &Input,
         n_estimators: usize,
         max_depth: Option<usize>,
-        min_samples_split: usize,
+        limits: (usize, usize, f64),
         seed: u64,
+        weights: Option<Y<'_>>,
     ) -> PyResult<Self> {
+        let (min_samples_split, min_samples_leaf, min_weight_fraction_leaf) = limits;
+        let options = EmbeddingOptions {
+            with_replacement: true,
+            min_samples_split,
+            min_samples_leaf,
+            min_weight_fraction_leaf,
+        };
+        let weights = weights.map(|w| w.as_array().to_owned());
         py.detach(|| {
             RandomTreesEmbedding::new()
                 .with_n_estimators(n_estimators)
                 .with_max_depth(max_depth.unwrap_or(usize::MAX))
                 .with_random_state(seed)
-                .fit_with_replacement(x.view(), min_samples_split)
+                .fit_with_options(x.view(), options, weights.as_ref())
         })
         .map(Self)
         .map_err(invalid)

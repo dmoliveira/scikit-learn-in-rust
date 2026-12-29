@@ -48,7 +48,9 @@ use crate::{Array1, Matrix, Result, Vector, check, supervised};
 #[cfg(feature = "full")]
 pub use ferrolearn_tree as backend;
 pub use isolation_forest::{FittedIsolationForest, IsolationForest};
-pub use random_trees_embedding::{FittedRandomTreesEmbedding, RandomTreesEmbedding};
+pub use random_trees_embedding::{
+    EmbeddingOptions, FittedRandomTreesEmbedding, RandomTreesEmbedding,
+};
 use std::num::NonZeroUsize;
 
 pub type Predictor<T> = Box<dyn Fn(&Matrix) -> Result<Array1<T>> + Send + Sync>;

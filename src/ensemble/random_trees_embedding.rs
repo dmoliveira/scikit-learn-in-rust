@@ -1,15 +1,43 @@
 //! Unsupervised sparse leaf indicators from random axis-aligned partitions.
-use super::random_partition::{Hit, Table, Tree, check_missing};
+use super::random_partition::{Hit, LeafLimits, Table, Tree, check_missing};
 use crate::{
-    Array2, Result, check,
+    Array2, Result, Vector, check,
     csr::{CsrMatrix, Features},
+    sample_weight::{self, Rules},
+    tree::forest::population_sum,
 };
 use rand::{SeedableRng, rngs::StdRng};
 use std::collections::HashSet;
 
-/// Random partitions of all training rows, stopped at `max_depth`.
-/// Unlike scikit-learn's random-target ExtraTrees, split features are selected
-/// uniformly among nonconstant features; exact seeded parity is not expected.
+/// Split constraints for [`RandomTreesEmbedding::fit_with_options`].
+#[derive(Clone, Copy, Debug)]
+pub struct EmbeddingOptions {
+    /// Draw candidate features with replacement, as in the Python binding.
+    /// By default each node shuffles the features without replacement.
+    pub with_replacement: bool,
+    /// Minimum number of positive-weight rows to try splitting a node.
+    pub min_samples_split: usize,
+    /// Each child must contain at least this many positive-weight rows.
+    pub min_samples_leaf: usize,
+    /// Minimum share of the total training weight in each child, in `[0, 0.5]`.
+    pub min_weight_fraction_leaf: f64,
+}
+
+impl Default for EmbeddingOptions {
+    fn default() -> Self {
+        Self {
+            with_replacement: false,
+            min_samples_split: LeafLimits::UNRESTRICTED.min_split,
+            min_samples_leaf: LeafLimits::UNRESTRICTED.min_leaf,
+            min_weight_fraction_leaf: 0.,
+        }
+    }
+}
+
+/// Random partitions of training rows, stopped at `max_depth`.
+/// Candidate features are drawn uniformly. A cut must satisfy the leaf
+/// limits for both children. The sampling procedure differs from
+/// scikit-learn's random-target ExtraTrees, so seeded trees can differ.
 #[derive(Clone, Copy, Debug)]
 pub struct RandomTreesEmbedding {
     pub n_estimators: usize,
@@ -101,7 +129,7 @@ impl RandomTreesEmbedding {
     /// # Ok::<(), sklearn_rust::Error>(())
     /// ```
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<FittedRandomTreesEmbedding> {
-        self.train(x.into(), None)
+        self.fit_with_options(x, EmbeddingOptions::default(), None)
     }
 
     /// Draw candidate **features** with replacement, using all training rows.
@@ -113,33 +141,89 @@ impl RandomTreesEmbedding {
         x: impl Into<Features<'a>>,
         min_samples_split: usize,
     ) -> Result<FittedRandomTreesEmbedding> {
-        if min_samples_split < 2 {
-            return Err("min_samples_split must be at least two");
-        }
-        self.train(x.into(), Some(min_samples_split))
+        let options = EmbeddingOptions {
+            with_replacement: true,
+            min_samples_split,
+            ..Default::default()
+        };
+        self.fit_with_options(x, options, None)
     }
 
-    fn train(&self, x: Features<'_>, min: Option<usize>) -> Result<FittedRandomTreesEmbedding> {
-        check_input(x, x.shape().1, min.is_some())?;
+    /// Set count and weight limits for either feature sampling policy.
+    /// Weights must be finite, nonnegative and have positive finite total.
+    /// Zero-weight rows can be transformed but do not affect split selection.
+    /// Only replacement draws accept dense NaNs. CSR rows must be finite.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, ensemble::{EmbeddingOptions, RandomTreesEmbedding}};
+    /// let x = array![[0.], [0.], [0.], [1.]];
+    /// let model = RandomTreesEmbedding::new().with_n_estimators(1);
+    /// let limits = EmbeddingOptions { min_weight_fraction_leaf: 0.5, ..Default::default() };
+    /// assert_eq!(model.fit_with_options(&x, limits, None)?.n_features_out(), 1);
+    /// let weights = array![1., 1., 1., 3.];
+    /// let fit = model.fit_with_options(&x, limits, Some(&weights))?;
+    /// assert_eq!(fit.apply(&x)?, array![[0], [0], [0], [1]]);
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_with_options<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        options: EmbeddingOptions,
+        sample_weight: Option<&Vector>,
+    ) -> Result<FittedRandomTreesEmbedding> {
+        let x = x.into();
+        let (n, width) = x.shape();
+        check_input(x, width, options.with_replacement)?;
         if self.n_estimators == 0 {
             return Err("n_estimators must be positive");
         }
+        if options.min_samples_split < 2 || options.min_samples_leaf == 0 {
+            return Err("require min_samples_split >= 2 and min_samples_leaf >= 1");
+        }
+        if !(0. ..=0.5).contains(&options.min_weight_fraction_leaf) {
+            return Err("min_weight_fraction_leaf must be in [0, 0.5]");
+        }
+        sample_weight::check(sample_weight, n, Rules::FINITE_MASS)?;
+        let min_weight = if options.min_weight_fraction_leaf == 0. {
+            0.
+        } else {
+            let mass = sample_weight.map_or(n as f64, |w| population_sum(w.view()));
+            if !mass.is_finite() {
+                return Err("sample weight overflow");
+            }
+            mass * options.min_weight_fraction_leaf
+        };
+        let limits = LeafLimits {
+            min_split: options.min_samples_split,
+            min_leaf: options.min_samples_leaf,
+            min_weight,
+            weights: sample_weight.filter(|w| min_weight > 0. || w.iter().any(|&v| v == 0.)),
+        };
         match x {
-            Features::Dense(a) => self.fit_trees(a, min),
+            Features::Dense(a) => self.fit_trees(a, options.with_replacement, limits),
             Features::Sparse(rows) => {
                 let nonzero = rows
                     .entries()
                     .filter_map(|(j, v)| (v != 0.).then_some(j))
                     .collect();
-                self.fit_trees(&SparseTraining { rows, nonzero }, min)
+                self.fit_trees(
+                    &SparseTraining { rows, nonzero },
+                    options.with_replacement,
+                    limits,
+                )
             }
         }
     }
 
-    fn fit_trees(&self, x: &impl Table, min: Option<usize>) -> Result<FittedRandomTreesEmbedding> {
+    fn fit_trees(
+        &self,
+        x: &impl Table,
+        replacement: bool,
+        limits: LeafLimits<'_>,
+    ) -> Result<FittedRandomTreesEmbedding> {
         let (samples, width) = x.dimensions();
         let mut features = Vec::new();
-        if min.is_some() {
+        if replacement {
             width.checked_mul(2).ok_or("too many feature draws")?;
         } else {
             features
@@ -152,19 +236,21 @@ impl RandomTreesEmbedding {
             .try_reserve_exact(self.n_estimators)
             .map_err(|_| "too many trees")?;
         for _ in 0..self.n_estimators {
-            trees.push(match min {
-                Some(min) => Tree::with_replacement(x, self.max_depth, min, &mut rng),
-                None => Tree::fit(
+            trees.push(if replacement {
+                Tree::with_replacement(x, self.max_depth, limits, &mut rng)
+            } else {
+                Tree::fit(
                     x,
                     (0..samples).collect(),
                     self.max_depth,
                     &mut rng,
                     &mut features,
                     None,
-                ),
+                    limits,
+                )
             });
         }
-        FittedRandomTreesEmbedding::from_trees(trees, width, samples, min.is_some())
+        FittedRandomTreesEmbedding::from_trees(trees, width, samples, replacement)
     }
 }
 
@@ -189,6 +275,7 @@ impl FittedRandomTreesEmbedding {
         })
     }
 
+    /// Number of input rows, including any zero-weight rows.
     pub fn n_samples(&self) -> usize {
         self.samples
     }

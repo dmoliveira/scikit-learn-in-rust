@@ -13,6 +13,9 @@ the existing behavior.
 
 ### Added
 
+- `RandomTreesEmbedding` accepts sample weights and minimum leaf counts
+  and weight fractions in Rust and Python. [Try a weighted split](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#can-a-single-row-carry-half-the-weight)
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Decision trees, extra trees, forests and gradient boosting can require a
   [minimum share of training weight](docs/sample-weights.md#how-much-weight-must-each-leaf-carry)
   in each leaf with `with_min_weight_fraction_leaf` in Rust or

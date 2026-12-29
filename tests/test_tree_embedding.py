@@ -131,6 +131,62 @@ def test_fractional_split_counts_round_up_on_the_training_rows():
     assert_array_equal(model.apply(HELD), [[1], [1], [2]])
 
 
+@pytest.mark.parametrize("rows", [np.asarray, sp.csr_array])
+@pytest.mark.parametrize("minimum,fraction,leaves", [
+    (1, .25, 2), (1, np.nextafter(.25, 1.), 1),
+    (.2, .25, 2), (np.nextafter(.2, 1.), .25, 1), (2, 0., 1),
+])
+def test_weighted_leaf_limits_match_the_only_possible_split(rows, minimum, fraction, leaves):
+    # One of the two ones has weight zero. Only one row counts on the right,
+    # but fractional min_samples_leaf still rounds up on all five input rows.
+    x = rows([[0.], [0.], [0.], [1.], [1.]])
+    w = np.array([1., 3., 2., 2., 0.])
+    opts = dict(n_estimators=3, random_state=4, min_samples_leaf=minimum,
+                min_weight_fraction_leaf=fraction)
+    model = RandomTreesEmbedding(**opts)
+    ref = Reference(**opts)
+    got = model.fit_transform(x, sample_weight=w)
+    expected = ref.fit_transform(x, sample_weight=w)
+    assert got.shape == (5, leaves * 3)
+    assert_array_equal(got.toarray(), expected.toarray())
+    assert_array_equal(model.get_feature_names_out(), ref.get_feature_names_out())
+    for fitted in [clone(model).fit(x, None, w * 4), deepcopy(model), pickle.loads(pickle.dumps(model))]:
+        assert_array_equal(fitted.apply(x), ref.apply(x))
+        assert_array_equal(fitted.transform(x).indices, got.indices)
+
+
+def test_zero_weight_rows_do_not_set_bounds_and_dense_nans_still_go_right():
+    x = np.array([[np.nan], [0.], [0.], [1.], [1.], [np.nan]])
+    weight = np.array([0., 1., 1., 1., 1., 2.])
+    model = RandomTreesEmbedding(2, min_samples_leaf=2, min_weight_fraction_leaf=1/3, random_state=4)
+    model.fit(x, sample_weight=weight)
+    assert_array_equal(model.apply(x)[:, 0], [2, 1, 1, 2, 2, 2])
+    assert_array_equal(model.apply(x), clone(model).fit(x[1:], sample_weight=weight[1:]).apply(x))
+    model.fit(TRAIN, sample_weight=2.)
+    assert_array_equal(model.apply(TRAIN), clone(model).fit(TRAIN, sample_weight=[2.] * 4).apply(TRAIN))
+
+
+def test_invalid_leaf_settings_or_weights_leave_the_fitted_encoding_intact():
+    model = RandomTreesEmbedding(2, random_state=4).fit(TRAIN)
+    expected = model.apply(TRAIN)
+    for bad in (0, -.5, np.nan, 1.1, "2", True):
+        with pytest.raises(ValueError, match="min_samples_leaf"):
+            model.set_params(min_samples_leaf=bad).fit(TRAIN)
+    model.set_params(min_samples_leaf=1)
+    for bad in (-.1, .51, np.inf, np.nan, "0.2", None):
+        with pytest.raises(ValueError, match="min_weight_fraction_leaf"):
+            model.set_params(min_weight_fraction_leaf=bad).fit(TRAIN)
+    model.set_params(min_weight_fraction_leaf=0.)
+    for bad in (0., -1., np.inf, np.nan, 1j, [1.], [0., 0., 0., 0.], np.ones((4, 1))):
+        with pytest.raises(ValueError):
+            model.fit(TRAIN, sample_weight=bad)
+    assert_array_equal(model.apply(TRAIN), expected)
+    del model.min_weight_fraction_leaf, model.min_samples_leaf
+    legacy = pickle.loads(pickle.dumps(model))
+    assert clone(legacy).get_params() == RandomTreesEmbedding(2, random_state=4).get_params()
+    assert_array_equal(legacy.fit(TRAIN).apply(TRAIN), expected)
+
+
 @pytest.mark.parametrize("layout", [sp.csr_array, sp.csc_matrix, sp.coo_array])
 @pytest.mark.parametrize("sparse_output", [False, True])
 def test_sparse_and_dense_rows_share_nodes_and_column_names(layout, sparse_output):
