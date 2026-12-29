@@ -1,6 +1,8 @@
 #![doc = include_str!("mixture/guide.md")]
 
-use crate::{Axis, Labels, Matrix, Result, Vector, argmax, check, cluster::KMeans};
+use crate::{
+    Axis, Labels, Matrix, Result, Vector, argmax, check, cluster::KMeans, reduction::roundoff,
+};
 use nalgebra::{DMatrix, DVector};
 use std::f64::consts::TAU;
 
@@ -278,6 +280,7 @@ impl Parameters {
     ) -> Result<Vector> {
         let mut scores = Vector::zeros(x.nrows());
         let mut joint = Vector::zeros(self.weights.len());
+        let mut tail = Vector::zeros(self.weights.len());
         let mut delta = DVector::zeros(x.ncols());
         for (i, row) in x.rows().into_iter().enumerate() {
             for (j, factor) in self.factors.iter().enumerate() {
@@ -287,14 +290,32 @@ impl Parameters {
                 if !factor.solve_lower_triangular_mut(&mut delta) {
                     return Err("singular mixture factor");
                 }
-                joint[j] = self.constants[j] - 0.5 * delta.norm_squared();
+                // Keep a small coordinate even when another axis contributes
+                // a much larger cost shared by all components.
+                let (mut cost, mut low) = (0., 0.);
+                for &v in delta.iter() {
+                    let term = (0.5 * v) * v;
+                    let next = cost + term;
+                    low += roundoff(cost, term, next);
+                    cost = next;
+                }
+                joint[j] = -cost;
+                tail[j] = if cost.is_finite() { -low } else { 0. };
             }
-            // Normalize on the shifted scale, even when adding log(sum)
-            // back to the maximum would round it away.
+            // Shift the quadratic terms *before* adding log weights and
+            // determinants. At a common cost of 5e17, adding ln(3) first
+            // would already have erased a 3:1 preference.
+            let closest = argmax(joint.view());
+            let base = joint[closest];
+            for j in 0..joint.len() {
+                let relative = (joint[j] - base) + (tail[j] - tail[closest]);
+                joint[j] = relative + self.constants[j];
+            }
+            // The closest component need not be the most probable one.
             let max = joint.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             joint.mapv_inplace(|v| (v - max).exp());
             let sum = joint.sum();
-            scores[i] = max + sum.ln();
+            scores[i] = base + (tail[closest] + (max + sum.ln()));
             if !scores[i].is_finite() {
                 return Err("mixture score overflow; rescale X");
             }

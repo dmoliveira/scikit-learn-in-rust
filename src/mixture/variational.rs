@@ -11,6 +11,29 @@ pub(super) struct Prior {
     inverse_scale: Matrix,
 }
 
+// A singular covariance can acquire a tiny positive Cholesky pivot from
+// rounding. Check suspect pivots against the centered observations before
+// changing the prior: squaring the condition number can also make a valid
+// direction look singular. Scale columns independently to respect units.
+fn needs_regularization(centered: &Matrix, covariance: &Matrix) -> bool {
+    let (n, p) = centered.dim();
+    if n <= p {
+        return true;
+    }
+    let Some(factor) = DMatrix::from_fn(p, p, |i, j| covariance[[i, j]]).cholesky() else {
+        return true;
+    };
+    let tol = n as f64 * f64::EPSILON;
+    if (0..p).all(|j| factor.l_dirty()[(j, j)].powi(2) > tol * covariance[[j, j]]) {
+        return false;
+    }
+    let scales = covariance.diag().mapv(f64::sqrt);
+    let design = DMatrix::from_fn(n, p, |i, j| centered[[i, j]] / scales[j]);
+    let r = design.col_piv_qr().unpack_r();
+    let cutoff = tol * r[(0, 0)].abs();
+    (0..p).any(|j| r[(j, j)].abs() <= cutoff)
+}
+
 impl Prior {
     pub fn new(centered: &Matrix, opts: &BayesianGaussianMixture) -> Result<Self> {
         let concentration = opts
@@ -21,17 +44,20 @@ impl Prior {
         }
         let (n, p) = centered.dim();
         let mut inverse_scale = centered.t().dot(centered) / (n - 1) as f64;
+        crate::check(&inverse_scale, p)?;
         // A proper Wishart prior needs a positive-definite inverse scale.
-        let positive = |m: &Matrix| {
-            DMatrix::from_fn(p, p, |i, j| m[[i, j]])
-                .cholesky()
-                .is_some()
-        };
-        if n <= p || !positive(&inverse_scale) {
-            inverse_scale
-                .diag_mut()
-                .mapv_inplace(|v| v + opts.reg_covar);
-            if opts.reg_covar == 0. || !positive(&inverse_scale) {
+        if needs_regularization(centered, &inverse_scale) {
+            let mut changed = false;
+            for v in inverse_scale.diag_mut() {
+                changed |= *v + opts.reg_covar > *v;
+                *v += opts.reg_covar;
+            }
+            if !changed
+                || !inverse_scale.diag().iter().all(|v| v.is_finite())
+                || DMatrix::from_fn(p, p, |i, j| inverse_scale[[i, j]])
+                    .cholesky()
+                    .is_none()
+            {
                 return Err("singular covariance prior; increase reg_covar or rescale X");
             }
         }

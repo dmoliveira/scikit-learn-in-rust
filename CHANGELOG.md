@@ -228,6 +228,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Native `BayesianGaussianMixture` applies the documented prior correction
+  to dependent features even when Cholesky returns a tiny positive pivot.
+  `GaussianMixture` preserves relative component weights in the tails
+  ([#920](https://github.com/dmoliveira/scikit-learn-in-rust/issues/920),
+  [#921](https://github.com/dmoliveira/scikit-learn-in-rust/issues/921)).
 - KMeans preserves small distances to implicit zeros in CSR queries and
   copies weighted singleton centers exactly. MiniBatchKMeans falls back to
   the full batch when an initialization draw has too few positive weights
