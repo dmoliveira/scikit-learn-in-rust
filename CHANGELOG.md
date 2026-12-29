@@ -228,6 +228,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `Workflow::score` rejects identical decimal targets and scores varying
+  targets even when their squares underflow
+  ([#951](https://github.com/dmoliveira/scikit-learn-in-rust/issues/951)).
 - `NMF` and `MiniBatchNMF` include small predictions at implicit CSR zeros
   in the Frobenius loss even when large stored entries dominate a row
   ([#946](https://github.com/dmoliveira/scikit-learn-in-rust/issues/946)).

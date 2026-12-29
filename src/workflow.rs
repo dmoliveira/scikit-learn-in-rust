@@ -341,9 +341,9 @@ impl Workflow {
         {
             return Err("invalid targets");
         }
-        let mean = data.target.mean().ok_or("invalid targets")?;
-        let total: f64 = data.target.iter().map(|v| (v - mean).powi(2)).sum();
-        if total == 0. || !total.is_finite() {
+        // A rounded mean can differ from identical readings, and squaring
+        // real differences can underflow. Leave the scaling to r2_score.
+        if data.target.iter().all(|&v| v == data.target[0]) {
             return Err("undefined score");
         }
         let score = crate::metrics::native::r2_score(&data.target, &predictions)?;
