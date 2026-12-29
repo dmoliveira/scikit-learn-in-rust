@@ -183,6 +183,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Python `TunedThresholdClassifierCV` and `FixedThresholdClassifier` keep the
   cutoff precise when comparing `float16` or `float32` probabilities and margins
   ([#845](https://github.com/dmoliveira/scikit-learn-in-rust/issues/845)).
+- Python `GridSearchCV` and `RandomizedSearchCV` score fresh training rows when
+  `return_train_score=True`, so an in-place scaler runs once per prediction
+  ([#847](https://github.com/dmoliveira/scikit-learn-in-rust/issues/847)).
 - Python type checkers retain the `Ridge` subclass through `fit` and `partial_fit`
   and infer NumPy `float64` predictions for single and multiple targets
   ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).

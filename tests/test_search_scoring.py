@@ -15,6 +15,52 @@ import sklearn_rust as rust
 
 
 @pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
+@pytest.mark.parametrize("jobs", [1, 2])
+@pytest.mark.parametrize("shift,copy", [(10., False), (0., False), (10., True)])
+def test_training_scores_start_from_unscaled_rows(kind, jobs, shift, copy):
+    y = np.array([-1., 1., -1., 1.])
+    x = y[:, None] + shift
+    pipe = rust.Pipeline([("scale", rust.StandardScaler(copy=copy)), ("reg", rust.Ridge())])
+    opts = {} if kind == "GridSearchCV" else dict(n_iter=1, random_state=0)
+    model = getattr(rust, kind)(
+        pipe, {"reg__alpha": [0.]}, cv=2, refit=False, n_jobs=jobs,
+        return_train_score=True, scoring="neg_mean_squared_error", error_score="raise", **opts,
+    ).fit(x, y)
+    for part in ("train", "test"):
+        for field in ("split0", "split1", "mean", "std"):
+            assert_array_equal(model.cv_results_[f"{field}_{part}_score"], [0.])
+    assert_array_equal(x[:, 0], y + shift)
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+def test_training_score_restores_pairwise_columns_targets_and_weights(jobs):
+    gram = np.arange(25.).reshape(5, 5)
+    targets = np.arange(5)
+    weights = targets + 10
+    train, test = np.array([3, 0, 2]), np.array([4, 1])
+
+    class InPlace(rust.KernelRidge):
+        def fit(self, X, y, sample_weight):
+            X.fill(-1)
+            y.fill(-1)
+            sample_weight.fill(-1)
+            return self
+
+        def score(self, X, y, sample_weight):
+            rows = train if len(X) == len(train) else test
+            assert_array_equal(X, gram[np.ix_(rows, train)])
+            assert_array_equal(y, targets[rows])
+            assert_array_equal(sample_weight, weights[rows])
+            return sample_weight.sum()
+
+    model = rust.GridSearchCV(InPlace(kernel="precomputed"), {}, cv=[(train, test)],
+                              n_jobs=jobs, refit=False, return_train_score=True, error_score="raise")
+    model.fit(gram, targets, sample_weight=weights)
+    assert_array_equal(model.cv_results_["mean_train_score"], [35])
+    assert_array_equal(model.cv_results_["mean_test_score"], [25])
+
+
+@pytest.mark.parametrize("kind", ["GridSearchCV", "RandomizedSearchCV"])
 @pytest.mark.parametrize("scoring", ["neg_log_loss", "neg_brier_score"])
 def test_probability_search_compares_fold_local_training_and_validation_weights(kind, scoring):
     x = np.arange(30).reshape(-1, 1)
