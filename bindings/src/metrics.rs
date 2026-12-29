@@ -212,30 +212,53 @@ pub fn probability_score(
         .map_err(invalid)
 }
 
+#[pyfunction]
+pub fn curve_area(py: Python<'_>, x: Y<'_>, y: Y<'_>) -> PyResult<f64> {
+    let x = x.as_array().to_owned();
+    let y = y.as_array().to_owned();
+    py.detach(|| auc(&x, &y)).map_err(invalid)
+}
+
+type Column<'py> = Bound<'py, PyArray1<f64>>;
 type Counts<'py> = (
-    Bound<'py, PyArray1<f64>>,
-    Bound<'py, PyArray1<f64>>,
-    Bound<'py, PyArray1<f64>>,
+    Column<'py>,
+    Column<'py>,
+    Column<'py>,
+    Option<(Column<'py>, Column<'py>)>,
 );
 
 #[pyfunction]
-#[pyo3(signature = (labels, scores, sample_weight=None))]
+#[pyo3(signature = (labels, scores, sample_weight=None, *, include_negative=false))]
 pub fn threshold_counts<'py>(
     py: Python<'py>,
     labels: Classes<'_>,
     scores: Y<'_>,
     sample_weight: Option<Y<'_>>,
+    include_negative: bool,
 ) -> PyResult<Counts<'py>> {
     let labels = labels.as_array().to_owned();
     let scores = scores.as_array().to_owned();
     let weights = sample_weight.map(|w| w.as_array().to_owned());
-    let counts = py
-        .detach(|| binary_threshold_counts(&labels, &scores, weights.as_ref()))
-        .map_err(invalid)?;
+    let (counts, tails) = if include_negative {
+        let all = py
+            .detach(|| binary_confusion_at_thresholds(&labels, &scores, weights.as_ref()))
+            .map_err(invalid)?;
+        let tails = (
+            all.true_negatives.into_pyarray(py),
+            all.false_negatives.into_pyarray(py),
+        );
+        (all.selected, Some(tails))
+    } else {
+        let counts = py
+            .detach(|| binary_threshold_counts(&labels, &scores, weights.as_ref()))
+            .map_err(invalid)?;
+        (counts, None)
+    };
     Ok((
         counts.false_positives.into_pyarray(py),
         counts.true_positives.into_pyarray(py),
         counts.thresholds.into_pyarray(py),
+        tails,
     ))
 }
 

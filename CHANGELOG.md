@@ -9,6 +9,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- The [probability guide](docs/model_selection.md) shows how to specify the
+  positive label for a Brier vector when a validation fold contains one class
+  ([#875](https://github.com/dmoliveira/scikit-learn-in-rust/issues/875)).
 - Rust `TargetEncoder` adds weighted fitting and assigned-fold cross-fitting
   for continuous targets with fixed smoothing (#832).
 - Rust crossed paired-regression plans can report the fixed-forecast change
@@ -205,6 +208,16 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   contrasts after a large shared offset. Refit older JSON checkpoints to
   store the more precise query reference
   ([#840](https://github.com/dmoliveira/scikit-learn-in-rust/issues/840)).
+- Rust `binary_confusion_at_thresholds` and Python confusion and DET
+  curves count missed samples directly. Half-precision cutoffs keep
+  full-precision counts
+  ([#862](https://github.com/dmoliveira/scikit-learn-in-rust/issues/862),
+  [#865](https://github.com/dmoliveira/scikit-learn-in-rust/issues/865)).
+- Rust `metrics::auc` and Python `auc` retain a small area after large
+  signed trapezoids cancel, in either direction
+  ([#872](https://github.com/dmoliveira/scikit-learn-in-rust/issues/872)).
+- Python `log_loss` clips probabilities at the input precision in either
+  byte order ([#871](https://github.com/dmoliveira/scikit-learn-in-rust/issues/871)).
 - Python type checkers retain the `Ridge` subclass through `fit` and `partial_fit`
   and infer NumPy `float64` predictions for single and multiple targets
   ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).

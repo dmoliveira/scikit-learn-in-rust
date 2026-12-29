@@ -466,8 +466,26 @@ assert brier_score_loss(y, cautious) < brier_score_loss(y, confident)
 Both searches maximize the **negative** loss. Set `scoring="neg_log_loss"`
 or `scoring="neg_brier_score"` on a classifier with `predict_proba`.
 The scorer uses the fitted class order, even if a validation fold lacks
-a class. For direct calls, put columns in sorted class order and pass the
-full `labels` list when a class is absent.
+a class. For direct calls with a probability matrix, put columns in sorted
+class order and pass the full `labels` list when a class is absent.
+
+For a single Brier probability per row, `pos_label` identifies the class
+being forecast. `labels` describes matrix columns and has no effect on a
+vector. Suppose a model predicts the probability of class 3 and the only
+validation row belongs to class 2. The indicator for class 3 is zero, so
+the smaller probability should win:
+
+```python
+from sklearn_rust.metrics import brier_score_loss
+
+for p in (0.125, 0.875):
+    vector = brier_score_loss([2], [p], pos_label=3)
+    matrix = brier_score_loss([2], [[1 - p, p]], labels=[2, 3])
+    assert vector == matrix == p**2  # 0.015625, then 0.765625
+```
+
+Without `pos_label=3`, the vector call infers class 2 from this fold
+and scores `(1 - p)**2`, reversing the comparison.
 
 The losses accept one label and an optional nonnegative weight per row.
 Log loss clips probabilities at the input precision and returns a weighted
@@ -617,6 +635,9 @@ it uses mean precision `(1 + 0.5) / 2 = 0.75`. Average precision uses
 the precision at the newly admitted threshold, `0.5`. Pass recall first
 even though it decreases. The x coordinates can run in either direction
 but cannot change direction. Repeated x coordinates add no area.
+Rust `metrics::auc` accepts two finite vectors. When the trapezoids
+have opposite signs, Rust sums their areas in exact binary units before
+rounding. Python keeps a separate path for wide integer coordinates.
 
 `roc_curve` starts at infinity and returns false and true positive
 rates. Missing class mass gives a warning and NaNs for that rate.
@@ -628,11 +649,15 @@ from the confusion counts or precision–recall curve. ROC and DET convert
 cutoffs to float64 to include infinity, so distinct scores can print as
 the same cutoff.
 
-Each function groups finite scores in a single sorted sweep, omitting
+Each function sorts finite scores once and groups ties, omitting
 zero-weight rows. Weights must be nonnegative with finite, positive
 total mass. Specify `pos_label` for strings. In Rust,
 `metrics::native::binary_threshold_counts` takes 0/1 labels and returns
 the observed thresholds and cumulative false and true positives.
+`metrics::native::binary_confusion_at_thresholds` also counts the rows
+below each cutoff in reverse order. This keeps a single missed positive
+visible even after a selected weight of `2^53`. Python keeps half-precision
+cutoffs in their original dtype and uses float64 for their counts.
 
 ### Can the lower AUC model catch more alerts early?
 

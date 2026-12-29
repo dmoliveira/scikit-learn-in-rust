@@ -424,7 +424,8 @@ def _probability_loss(y_true, y_proba, sample_weight, labels, metric, option, po
         p = p[:, None]
     if p.ndim != 2 or not p.size or y.shape != (len(p),):
         raise ValueError("Expected one nonempty probability row per label")
-    dtype = raw.dtype if raw.dtype in (np.float16, np.float32) else np.float64
+    # The scalar type preserves precision independently of the storage byte order.
+    dtype = raw.dtype.type if raw.dtype.type in (np.float16, np.float32) else np.float64
     eps = np.finfo(dtype).eps
     if metric == "brier" and p.shape[1] == 1:
         codes = _binary_brier_labels(y, pos_label)
@@ -467,7 +468,10 @@ def brier_score_loss(y_true, y_proba, *, sample_weight=None, pos_label=None, lab
 
     By default halve the binary score, so a vector of positive-class
     probabilities gives the mean squared error against a 0/1 target.
-    For a matrix, columns follow sorted labels and pos_label is ignored.
+    Use pos_label to identify the forecast class even for numeric labels:
+    brier_score_loss([2], [.125], pos_label=3) is .125**2. Without it,
+    this fold would infer class 2. The labels argument only describes
+    matrix columns, which follow sorted labels and ignore pos_label.
     """
     return _probability_loss(y_true, y_proba, sample_weight, labels, "brier", scale_by_half, pos_label)
 
@@ -484,8 +488,8 @@ def _curve_axis(values):
     return _real_array(axis)
 
 
-def _area_at_float_limits(x, y):
-    """A finite area can have an overflowing width or an underflowing half-height."""
+def _wide_integer_area(x, y):
+    """Preserve integer differences that would disappear in a float64 cast."""
     from fractions import Fraction
     from itertools import pairwise
 
@@ -508,15 +512,11 @@ def auc(x, y):
     x, y = _vectors(_curve_axis(x), _curve_axis(y))
     if x.size < 2:
         raise ValueError("At least 2 points are needed to compute area under curve")
+    if x.dtype.kind == y.dtype.kind == "f" and np.isfinite(x).all() and np.isfinite(y).all():
+        return _native.curve_area(x, y)
     if (x[1:] < x[:-1]).any() and (x[1:] > x[:-1]).any():
         raise ValueError("x is neither increasing nor decreasing")
-    try:
-        with np.errstate(over="raise", under="raise"):
-            widths = np.abs(np.diff(x).astype(float, copy=False))
-            heights = (y[:-1] + y[1:]).astype(float, copy=False) * 0.5
-            return float(np.sum(widths * heights))
-    except (FloatingPointError, OverflowError):
-        return _area_at_float_limits(x, y)
+    return _wide_integer_area(x, y)
 
 
 def _rank_values(raw):
@@ -632,7 +632,7 @@ def roc_auc_score(y_true, y_score, *, average="macro", sample_weight=None, max_f
     return _ranking("roc_auc", y_true, y_score, sample_weight, max_fpr=max_fpr)
 
 
-def _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate=False):
+def _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate=False, *, full=False):
     from ._base import _Classifier, _label_array, _label_pair, _real_array
 
     if not isinstance(drop_intermediate, (bool, np.bool_)):
@@ -653,14 +653,20 @@ def _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate=F
         raise ValueError("Expected one weight per observation")
 
     scores, levels = _rank_values(raw)
-    fp, tp, thresholds = _native.threshold_counts(labels, scores, weights)
+    fp, tp, thresholds, tails = _native.threshold_counts(
+        labels, scores, weights, include_negative=full,
+    )
     if levels is not None:
         thresholds = levels[thresholds.astype(np.intp)]
     elif raw.dtype.kind in "iuf":
         thresholds = thresholds.astype(raw.dtype, copy=False)
-    if weights is None and raw.dtype.kind == "f":
+    # Preserve float32 output when every possible count is exact. Half
+    # precision loses counts above 2048 and can overflow the PR denominator.
+    if weights is None and raw.dtype.type is np.float32 and len(y) <= 2**24:
         fp, tp = fp.astype(raw.dtype, copy=False), tp.astype(raw.dtype, copy=False)
-    return fp, tp, thresholds, len(classes)
+        if tails is not None:
+            tails = tuple(a.astype(raw.dtype, copy=False) for a in tails)
+    return fp, tp, thresholds, len(classes), tails
 
 
 def confusion_matrix_at_thresholds(y_true, y_score, *, pos_label=None, sample_weight=None):
@@ -669,8 +675,8 @@ def confusion_matrix_at_thresholds(y_true, y_score, *, pos_label=None, sample_we
     A group of tied scores enters together. A cutoff observed only on
     zero-weight rows is omitted. Counts are weighted when weights are supplied.
     """
-    fp, tp, cuts, _ = _curve_counts(y_true, y_score, pos_label, sample_weight)
-    return fp[-1] - fp, fp, tp[-1] - tp, tp, cuts
+    fp, tp, cuts, _, (tn, fn) = _curve_counts(y_true, y_score, pos_label, sample_weight, full=True)
+    return tn, fp, fn, tp, cuts
 
 
 def _prune(fp, tp, cuts, *, roc=False):
@@ -689,7 +695,7 @@ def _prune(fp, tp, cuts, *, roc=False):
 def precision_recall_curve(y_true, y_score, *, pos_label=None, sample_weight=None,
                            drop_intermediate=False):
     """Precision and recall at increasing cutoffs, then (1, 0) without a cutoff."""
-    fp, tp, cuts, _ = _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate)
+    fp, tp, cuts, _, _ = _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate)
     if drop_intermediate:
         fp, tp, cuts = _prune(fp, tp, cuts)
     precision = tp / (tp + fp)
@@ -711,7 +717,7 @@ def _rate(counts, missing, rate):
 
 def roc_curve(y_true, y_score, *, pos_label=None, sample_weight=None, drop_intermediate=True):
     """False and true positive rates at decreasing cutoffs, starting at infinity."""
-    fp, tp, cuts, _ = _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate)
+    fp, tp, cuts, _, _ = _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate)
     if drop_intermediate:
         fp, tp, cuts = _prune(fp, tp, cuts, roc=True)
     fpr = _rate(np.r_[[0.], fp], "negative", "false positive")
@@ -721,17 +727,20 @@ def roc_curve(y_true, y_score, *, pos_label=None, sample_weight=None, drop_inter
 
 def det_curve(y_true, y_score, *, pos_label=None, sample_weight=None, drop_intermediate=False):
     """False positive and false negative rates between the two zero-error endpoints."""
-    fp, tp, cuts, n = _curve_counts(y_true, y_score, pos_label, sample_weight, drop_intermediate)
+    fp, tp, cuts, n, (_, fn) = _curve_counts(
+        y_true, y_score, pos_label, sample_weight, drop_intermediate, full=True,
+    )
     if n != 2:
         raise ValueError("Detection error tradeoff requires exactly two classes in y_true")
-    fp, tp, cuts = np.r_[[0.], fp], np.r_[[0.], tp], np.r_[np.inf, cuts.astype(float, copy=False)]
+    fp, fn = np.r_[[0.], fp], np.r_[[float(tp[-1])], fn]
+    cuts = np.r_[np.inf, cuts.astype(float, copy=False)]
     if drop_intermediate:
-        fp, tp, cuts = _prune(fp, tp, cuts)
+        fp, fn, cuts = _prune(fp, fn, cuts)
     # Last threshold with no false positives through first with no misses.
     start = np.searchsorted(fp, 0., side="right") - 1
-    end = np.searchsorted(tp, tp[-1]) + 1
+    end = np.argmax(fn == 0.) + 1
     selected = slice(start, end)
-    return (fp[selected][::-1] / fp[-1], (tp[-1] - tp[selected][::-1]) / tp[-1],
+    return (fp[selected][::-1] / fp[-1], fn[selected][::-1] / tp[-1],
             cuts[selected][::-1])
 
 

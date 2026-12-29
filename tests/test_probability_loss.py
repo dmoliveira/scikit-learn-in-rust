@@ -22,6 +22,27 @@ def test_binary_log_loss_clips_in_the_probability_dtype(dtype, width):
         assert metrics.log_loss(y, y_pred=p) == metrics.log_loss(y, p)
 
 
+@pytest.mark.parametrize("precision", [np.float16, np.float32, np.float64])
+@pytest.mark.parametrize("width", [1, 2])
+def test_log_loss_clipping_depends_on_precision_in_either_byte_order(precision, width):
+    eps = float(np.finfo(precision).eps)
+    expected = -np.log([eps, eps, .25, .75]).sum()
+    for order in ["=", "S"]:
+        dtype = np.dtype(precision).newbyteorder(order)
+        values = np.array([1., 0., .75, .75])
+        if width == 2:
+            values = np.column_stack([1 - values, values])
+        p = np.repeat(values.astype(dtype), 2, axis=0)[::2]
+        assert not p.flags.c_contiguous and p.dtype == dtype
+        for normalize in [False, True]:
+            actual = metrics.log_loss([0, 1, 0, 1], p, normalize=normalize)
+            assert_allclose(actual, expected / (4 if normalize else 1), atol=1e-12, rtol=0.)
+        for bad in [np.nan, np.inf, -1., 2.]:
+            p[0] = bad
+            with pytest.raises(ValueError):
+                metrics.log_loss([0, 1, 0, 1], p)
+
+
 @pytest.mark.parametrize("name", ["log_loss", "brier_score_loss"])
 def test_explicit_class_vocabulary_keeps_unobserved_columns_and_wide_keys(name):
     loss = getattr(metrics, name)
@@ -38,6 +59,19 @@ def test_explicit_class_vocabulary_keeps_unobserved_columns_and_wide_keys(name):
         loss(["b", "b", "c"], p)
     with pytest.raises(ValueError):
         loss(["a", "b", "c"], p, labels=["a", "b", "d"])
+
+
+@pytest.mark.parametrize("p", [.125, .875])
+def test_brier_vector_pins_the_fitted_positive_label_on_one_class_folds(p):
+    loss = metrics.brier_score_loss
+    for negative, positive in [(2, 3), (0, 1), ("a", "b")]:
+        labels = [negative, positive]
+        assert loss([negative], [p], pos_label=positive) == p**2
+        assert loss([negative], [[1 - p, p]], labels=labels) == p**2
+    assert loss([2], [p], labels=[2, 3]) == (1 - p)**2
+    assert loss([0], [p], labels=[0, 1]) == p**2
+    with pytest.raises(ValueError, match="pos_label"):
+        loss(["a"], [p], labels=["a", "b"])
 
 
 @pytest.mark.parametrize("scale", ["auto", True, False])

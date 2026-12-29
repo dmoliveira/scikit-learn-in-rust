@@ -266,6 +266,72 @@ fn auc_matches_all_pairs_including_ties_signed_zeros_and_reversed_rankings() {
 }
 
 #[test]
+fn trapezoidal_area_keeps_signed_contrasts_in_either_direction() {
+    use native::auc;
+    for step in [1., -1.] {
+        let x = array![0., 1., 1., 2., 2., 3.] * step;
+        for large in [2f64.powi(54), 2f64.powi(600), f64::MAX] {
+            for value in [1., -1., 0., 2f64.powi(-500)] {
+                let mut y = array![large, large, -large, -large, value, value];
+                assert_eq!(auc(&x, &y), Ok(value));
+                y.invert_axis(sklearn_rust::Axis(0));
+                assert_eq!(auc(&x, &y), Ok(value));
+            }
+        }
+    }
+    let tiny = f64::from_bits(1);
+    assert_eq!(auc(&array![0., 2.], &array![tiny, 0.]), Ok(tiny));
+    assert_eq!(auc(&array![0., 1., 2.], &array![0., 1., 1.]), Ok(1.5));
+    assert!(auc(&array![0., 1., 0.], &Vector::ones(3)).is_err());
+    assert!(auc(&array![1.], &array![1.]).is_err());
+    assert!(auc(&array![0., 1.], &array![1., f64::NAN]).is_err());
+    assert!(auc(&array![0., 1.], &array![1.]).is_err());
+}
+
+#[test]
+fn threshold_tails_keep_small_misses_and_true_negatives() {
+    use native::{binary_confusion_at_thresholds, binary_threshold_counts};
+    for class in [0, 1] {
+        for power in [52, 53, 64] {
+            for reverse in [false, true] {
+                let mut y = array![1 - class, class, class, class, class];
+                let mut scores = array![1., 3., 2., 2., 4.];
+                let mut w = array![1., 2f64.powi(power), 0.25, 0.75, 0.];
+                if reverse {
+                    y.invert_axis(sklearn_rust::Axis(0));
+                    scores.invert_axis(sklearn_rust::Axis(0));
+                    w.invert_axis(sklearn_rust::Axis(0));
+                }
+                let counts = binary_confusion_at_thresholds(&y, &scores, Some(&w)).unwrap();
+                assert_eq!(
+                    counts.selected,
+                    binary_threshold_counts(&y, &scores, Some(&w)).unwrap()
+                );
+                assert_eq!(counts.selected.thresholds, array![3., 2., 1.]);
+                for (i, &cut) in counts.selected.thresholds.iter().enumerate() {
+                    let mass = |label, selected| {
+                        (0..y.len())
+                            .filter(|&j| y[j] == label && (scores[j] >= cut) == selected)
+                            .map(|j| w[j])
+                            .sum::<f64>()
+                    };
+                    assert_eq!(counts.true_negatives[i], mass(0, false));
+                    assert_eq!(counts.false_negatives[i], mass(1, false));
+                    assert_eq!(counts.selected.false_positives[i], mass(0, true));
+                    assert_eq!(counts.selected.true_positives[i], mass(1, true));
+                }
+            }
+        }
+    }
+    let y = array![0, 1, 1];
+    let scores = array![0., -0., 3.];
+    let counts = binary_confusion_at_thresholds(&y, &scores, None).unwrap();
+    assert_eq!(counts.true_negatives, array![1., 0.]);
+    assert_eq!(counts.false_negatives, array![1., 0.]);
+    assert!(binary_confusion_at_thresholds(&y, &scores, Some(&Vector::zeros(3))).is_err());
+}
+
+#[test]
 fn threshold_counts_match_direct_decisions_including_ties_and_zero_mass() {
     use native::binary_threshold_counts;
     let y = array![1, 0, 0, 1, 1, 0, 0];
