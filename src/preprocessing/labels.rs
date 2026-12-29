@@ -165,7 +165,7 @@ impl<T> LabelEncoder<T> {
 }
 
 /// Store one CSR entry per active column, in ascending order within rows.
-pub(super) fn indicators(
+pub(crate) fn indicators(
     n: usize,
     width: usize,
     value: f64,

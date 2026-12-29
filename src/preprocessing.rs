@@ -16,6 +16,7 @@ pub use bins::{BinMap, BinStrategy, KBinsDiscretizer, QuantileMethod};
 mod splines;
 pub use splines::{SplineExtrapolation, SplineKnots, SplineMap, SplineTransformer};
 mod labels;
+pub(crate) use labels::indicators;
 pub use labels::{LabelBinarizer, LabelEncoder};
 mod multilabel;
 pub use multilabel::MultiLabelBinarizer;

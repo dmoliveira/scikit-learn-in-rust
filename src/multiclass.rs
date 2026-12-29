@@ -1,4 +1,4 @@
-//! Dense multiclass reductions. Each binary problem is fitted separately
+//! Multiclass reductions on dense features. Each binary problem is fitted separately
 //! using labels 0 and 1. Base learners can parallelize internally; the
 //! reductions do not schedule concurrent fits or predictions.
 //!
@@ -15,10 +15,10 @@
 //! and need not be contiguous. Responses use a signed decision margin if
 //! available, otherwise the probability of class 1. No calibration is applied.
 use crate::{
-    Array2, Axis, Labels, Matrix, Result, argmax,
+    Array2, Axis, Labels, Matrix, Result, Vector, argmax,
     binary_units::{common_unit, integer},
     check, classes, distance2,
-    metrics::native::accuracy_score,
+    metrics::native::{accuracy_score, weighted_matches},
     mt19937::Mt19937,
 };
 use ndarray::ArrayView1;
@@ -30,6 +30,7 @@ pub mod backend {
 }
 
 mod base;
+mod indicators;
 mod votes;
 pub use base::{BinaryModel, Classifier, ClassifierModel};
 pub(crate) use base::{margin, probabilities};
@@ -174,7 +175,33 @@ impl<M: ClassifierModel> MultilabelModel<M> {
     }
     /// Subset accuracy: all columns must match for a row to count.
     pub fn score(&self, x: &Matrix, y: &Array2<usize>) -> Result<f64> {
-        subset_accuracy(y, &self.predict(x)?)
+        self.score_indicators(x, y, None)
+    }
+
+    /// Fraction of the evaluation weight on completely correct rows.
+    pub fn score_with_sample_weight(
+        &self,
+        x: &Matrix,
+        y: &Array2<usize>,
+        weights: &Vector,
+    ) -> Result<f64> {
+        self.score_indicators(x, y, Some(weights))
+    }
+
+    fn score_indicators(
+        &self,
+        x: &Matrix,
+        y: &Array2<usize>,
+        weights: Option<&Vector>,
+    ) -> Result<f64> {
+        if y.dim() != (x.nrows(), self.estimators.len()) || y.iter().any(|&v| v > 1) {
+            return Err("expected one binary indicator per sample and label");
+        }
+        let prediction = self.predict(x)?;
+        match weights {
+            Some(w) => weighted_matches((0..x.nrows()).map(|i| y.row(i) == prediction.row(i)), w),
+            None => subset_accuracy(y, &prediction),
+        }
     }
 }
 
