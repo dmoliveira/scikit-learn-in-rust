@@ -330,6 +330,13 @@ classifiers to bound batch size.
 Try [moving a sensor's zero](docs/scaling.md#should-moving-the-zero-change-a-slope)
 to see why centering matters.
 Both require `alpha > 0` and report `n_iter_`, `dual_gap_` and `converged_`.
+For multiple targets, call `fit_multiple(&x, &y, weights)` in Rust or
+pass a matrix to Python `fit`. Each target has its own coefficients and
+stopping test. The solver prepares the features once and reuses one
+residual vector. Compare [independent and joint penalties](tests/multi_coordinates.rs).
+With two or more targets, Python reports a list of iteration counts
+and a vector of dual gaps. `converged_` is true if every fit converged.
+
 For `ElasticNet(l1_ratio=0)`, the equivalent ridge penalty is `alpha * n_samples`
 because the two estimators scale the squared error differently.
 

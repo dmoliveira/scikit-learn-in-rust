@@ -155,13 +155,13 @@ impl Linear {
     }
 
     #[staticmethod]
-    fn coordinate(
-        py: Python<'_>,
+    fn coordinate<'py>(
+        py: Python<'py>,
         x: &features::Input,
-        y: Y<'_>,
+        y: &Bound<'py, PyAny>,
         settings: (f64, f64, bool, usize, f64, bool),
         weights: Option<Y<'_>>,
-    ) -> PyResult<(Self, usize, f64, bool)> {
+    ) -> PyResult<Bound<'py, PyAny>> {
         let (alpha, l1_ratio, fit_intercept, max_iter, tol, positive) = settings;
         let cfg = ElasticNet {
             alpha,
@@ -171,15 +171,31 @@ impl Linear {
             tol,
             positive,
         };
-        let y = y.as_array().to_owned();
         let w = weights.map(|w| w.as_array().to_owned());
+        if let Ok(targets) = y.extract::<X<'_>>() {
+            let targets = targets.as_array().to_owned();
+            let fit = py
+                .detach(|| cfg.fit_multiple(x.view(), &targets, w.as_ref()))
+                .map_err(invalid)?;
+            return Ok((
+                robust::Responses(fit.model),
+                fit.n_iter,
+                fit.dual_gap.into_pyarray(py),
+                fit.converged,
+            )
+                .into_pyobject(py)?
+                .into_any());
+        }
+        let y = y.extract::<Y<'_>>()?.as_array().to_owned();
         let fit = py
             .detach(|| match w {
                 Some(w) => cfg.fit_with_sample_weight(x.view(), &y, &w),
                 None => cfg.fit(x.view(), &y),
             })
             .map_err(invalid)?;
-        Ok((Self(fit.model), fit.n_iter, fit.dual_gap, fit.converged))
+        Ok((Self(fit.model), fit.n_iter, fit.dual_gap, fit.converged)
+            .into_pyobject(py)?
+            .into_any())
     }
     #[staticmethod]
     fn svr(
