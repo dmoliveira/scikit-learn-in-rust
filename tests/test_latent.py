@@ -129,7 +129,15 @@ def test_rotated_gaussian_posteriors_and_log_determinant(shape, method, rotation
     expected = ref.FactorAnalysis(**options).fit(train)
     assert model.n_iter_ == expected.n_iter_
     assert_allclose(model.mean_, expected.mean_, atol=1e-11)
-    assert_allclose(model.loglike_, expected.loglike_, atol=2e-7, rtol=1e-10)
+    if method == "randomized" and n >= p > 13:
+        # The reference uses the reduced matrix's singular values for the
+        # quadratic. Check each fitted covariance against all training rows.
+        for i, ll in enumerate(model.loglike_, 1):
+            step = clone(model).set_params(max_iter=i).fit(train)
+            assert_allclose(ll, step.score_samples(train).sum(), rtol=0, atol=2e-7)
+    else:
+        assert_allclose(model.loglike_, expected.loglike_, atol=2e-7, rtol=1e-10)
+    assert_allclose(model.loglike_[-1], model.score_samples(train).sum(), rtol=0, atol=2e-7)
     assert_allclose(model.noise_variance_, expected.noise_variance_, atol=2e-8)
     assert_allclose(model.get_covariance(), expected.get_covariance(), atol=2e-8)
     assert_allclose(model.get_precision(), expected.get_precision(), atol=2e-7)
@@ -142,6 +150,15 @@ def test_rotated_gaussian_posteriors_and_log_determinant(shape, method, rotation
     assert_allclose(z*sign, expected.transform(query), atol=2e-7)
     assert_allclose(model.inverse_transform(z),
                     expected.transform(query) @ expected.components_ + expected.mean_, atol=2e-7)
+
+
+@pytest.mark.parametrize("k", [1, 2])
+def test_factor_history_uses_the_covariance_of_clipped_loadings(k, restore):
+    x = np.array([[-2., -1.], [2., 1.], [-1., -2.], [1., 2.]])
+    m = restore(rust.FactorAnalysis(k, svd_method="lapack", tol=1e-8).fit(x))
+    assert m.n_iter_ > 2
+    assert_allclose(np.linalg.eigvalsh(m.get_covariance()), [.5, 4.5], rtol=0, atol=1e-3)
+    assert_allclose(m.loglike_[-1], m.score_samples(x).sum(), rtol=0, atol=1e-7)
 
 
 def test_noise_only_model_and_rejected_refits():

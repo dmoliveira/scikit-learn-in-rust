@@ -9,6 +9,18 @@ from sklearn.datasets import load_diabetes
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("signal", [0, 1])
+def test_orthogonal_response_does_not_mask_a_predictable_target(signal):
+    x = np.array([[-1.], [0.], [1.]])
+    y = np.array([[1., 1.], [-2., -2.], [1., 1.]])
+    y[:, signal] = x[:, 0]
+    fit = rust.PLSRegression(1).fit(x, y)
+    assert_allclose(fit.predict([[2.]])[0, signal], 2., rtol=0, atol=1e-10)
+    assert_allclose(fit.score(x, y), .5, rtol=0, atol=1e-10)
+    canonical = rust.PLSCanonical(1).fit(x, y)
+    assert_allclose(np.square(canonical.transform(x)).sum(), 2., rtol=0, atol=1e-10)
+
+
 @pytest.mark.parametrize("name,params", [
     ("PLSSVD", {}), ("PLSRegression", {}), ("CCA", {}),
     ("PLSCanonical", {}), ("PLSCanonical", {"algorithm": "svd"}),
