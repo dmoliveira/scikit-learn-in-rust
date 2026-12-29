@@ -6,11 +6,37 @@ from scipy import sparse
 from sklearn import preprocessing as sk
 from sklearn.base import clone
 
-from sklearn_rust import KBinsDiscretizer, SplineTransformer
+from sklearn_rust import KBinsDiscretizer, QuantileTransformer, SplineTransformer
 
 
 def dense(x):
     return x.toarray() if sparse.issparse(x) else x
+
+
+@pytest.mark.parametrize("method,n,bins", [("weibull", 5, 3), ("hazen", 9, 6)])
+@pytest.mark.parametrize("encode", ["ordinal", "onehot", "onehot-dense"])
+def test_bin_codes_at_and_immediately_beside_percentile_edges(method, n, bins, encode):
+    x = np.arange(n, dtype=float)[:, None]
+    opts = dict(quantile_method=method, n_bins=bins, encode=encode)
+    model = KBinsDiscretizer(**opts).fit(x)
+    ref = sk.KBinsDiscretizer(**opts).fit(x)
+    edges = ref.bin_edges_[0][1:-1]
+    assert_array_equal(model.bin_edges_[0], ref.bin_edges_[0])
+    q = np.r_[x[:, 0], np.nextafter(edges, -np.inf), edges, np.nextafter(edges, np.inf)][:, None]
+    assert_array_equal(dense(model.transform(q)), dense(ref.transform(q)))
+
+
+@pytest.mark.parametrize("scale", [1., 1/12, 1/16, 2.**-52, np.nextafter(0., 1.)])
+def test_weighted_landmarks_use_exact_jump_boundaries(scale):
+    x = np.r_[0:6, 100:106].astype(float)[:, None]
+    w = np.full(len(x), scale)
+    model = QuantileTransformer(n_quantiles=3, subsample=None).fit(x, sample_weight=w)
+    assert_array_equal(model.quantiles_[:, 0], [0., 52.5, 105.])
+    bins = KBinsDiscretizer(n_bins=2, encode="ordinal", subsample=None).fit(x, sample_weight=w)
+    assert_array_equal(bins.bin_edges_[0], [0., 52.5, 105.])
+    assert bins.transform([[60.]]).item() == 1.
+    spline = SplineTransformer(n_knots=3, knots="quantile", degree=1).fit(x, sample_weight=w)
+    assert_array_equal(spline.knots_[0][1:-1], [0., 5., 105.])
 
 
 @pytest.mark.parametrize("strategy", ["uniform", "quantile", "kmeans"])

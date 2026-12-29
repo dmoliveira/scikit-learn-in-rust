@@ -4,6 +4,72 @@ use sklearn_rust::{
 };
 
 #[test]
+fn virtual_indices_keep_percentile_rounding_and_right_hand_ties() -> Result<()> {
+    for (method, bins, expected, edge) in [
+        (
+            QuantileMethod::Weibull,
+            3,
+            vec![0., 0., 1., 1., 2.],
+            1.0000000000000004,
+        ),
+        (
+            QuantileMethod::Hazen,
+            6,
+            vec![0., 1., 1., 2., 3., 3., 4., 4., 5.],
+            1.,
+        ),
+    ] {
+        let x = Matrix::from_shape_fn((expected.len(), 1), |(i, _)| i as f64);
+        let mut cfg = KBinsDiscretizer::new(bins);
+        cfg.quantile_method = method;
+        let fit = cfg.fit(&x)?;
+        assert_eq!(fit.bin_edges()[0][1], edge);
+        assert_eq!(fit.transform(&x)?.column(0).to_vec(), expected);
+        let q = array![[edge.next_down()], [edge], [edge.next_up()]];
+        assert_eq!(fit.transform(&q)?, array![[0.], [1.], [1.]]);
+        let hot = Matrix::from_shape_fn((3, bins), |(i, j)| f64::from(j == usize::from(i > 0)));
+        assert_eq!(fit.transform_one_hot(&q)?, hot);
+        assert_eq!(fit.transform_sparse(&q)?.to_dense(), hot);
+    }
+    Ok(())
+}
+
+#[test]
+fn weighted_bin_endpoints_and_median_are_independent_of_mass_units() -> Result<()> {
+    let x = array![
+        [-1.],
+        [0.],
+        [1.],
+        [2.],
+        [3.],
+        [4.],
+        [5.],
+        [100.],
+        [101.],
+        [102.],
+        [103.],
+        [104.],
+        [105.],
+        [999.]
+    ];
+    for scale in [1., 1. / 12., 1. / 16., f64::EPSILON, f64::from_bits(1)] {
+        let mut w = x.column(0).mapv(|_| scale);
+        w[0] = 0.;
+        w[13] = 0.;
+        let mut cfg = KBinsDiscretizer::new(2);
+        let fit = cfg.fit_with_sample_weight(&x, &w)?;
+        assert_eq!(fit.bin_edges()[0], [0., 52.5, 105.]);
+        assert_eq!(fit.transform(&array![[60.]])?[[0, 0]], 1.);
+        cfg.quantile_method = QuantileMethod::InvertedCdf;
+        assert_eq!(
+            cfg.fit_with_sample_weight(&x, &w)?.bin_edges()[0],
+            [0., 5., 105.]
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn per_column_counts_endpoints_and_constant_blocks() -> Result<()> {
     let x = array![[0., 0., 1.], [1., 1., 1.], [2., 1., 1.], [3., 1., 1.]];
     let fit = KBinsDiscretizer::default().fit_with_options(&x, None, Some(&[2, 4, 3]))?;

@@ -42,6 +42,29 @@ fn inverse_uses_the_fitted_knots_when_a_product_rounds_up() -> Result<()> {
 }
 
 #[test]
+fn weighted_jumps_distinguish_exact_and_adjacent_masses() -> Result<()> {
+    let cfg = QuantileTransformer::new(3);
+    let x = array![[0.], [5.], [100.], [105.]];
+    for scale in [1., 1. / 12., f64::MIN_POSITIVE, 2_f64.powi(1000)] {
+        for (second, median) in [
+            (scale.next_down(), 100.),
+            (scale, 52.5),
+            (scale.next_up(), 5.),
+        ] {
+            let fit = cfg.fit_with_sample_weight(&x, &array![scale, second, scale, scale])?;
+            assert_eq!(fit.quantiles().column(0), array![0., median, 105.]);
+        }
+    }
+    // A single subnormal moves the exact median to either side of a jump.
+    let tiny = f64::from_bits(1);
+    for (a, b, median) in [(tiny, 0., 5.), (0., tiny, 100.), (tiny, tiny, 52.5)] {
+        let fit = cfg.fit_with_sample_weight(&x, &array![a, 1., 1., b])?;
+        assert_eq!(fit.quantiles()[[1, 0]], median);
+    }
+    Ok(())
+}
+
+#[test]
 fn weighted_landmarks_equal_integer_replication() -> Result<()> {
     let x = array![[-99., 1.], [1., 5.], [3., 6.], [9., 5.], [55., 55.]];
     let repeated = array![[1., 5.], [1., 5.], [3., 6.], [9., 5.]];

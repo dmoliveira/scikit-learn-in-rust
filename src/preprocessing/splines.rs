@@ -148,15 +148,11 @@ impl SplineTransformer {
                         }
                     }
                     SplineKnots::Quantile => {
-                        let ranks = grid(0., 1., m - 1).into_iter().map(|v| v * 100. / 100.);
                         if let Some(w) = weights {
-                            let cdf = quantiles::weighted_cdf(col, w);
-                            if cdf.is_empty() {
-                                vec![0.; m]
-                            } else {
-                                ranks.map(|q| quantiles::weighted(&cdf, q, false)).collect()
-                            }
+                            quantiles::weighted_grid(col, w, m, false)
+                                .unwrap_or_else(|| vec![0.; m])
                         } else {
+                            let ranks = grid(0., 1., m - 1).into_iter().map(|v| v * 100. / 100.);
                             let mut values: Vec<_> =
                                 col.iter().copied().filter(|v| !v.is_nan()).collect();
                             values.sort_unstable_by(f64::total_cmp);
