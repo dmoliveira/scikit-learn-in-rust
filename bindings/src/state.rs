@@ -6,6 +6,7 @@ use super::{
     BatchBayes, Bayes, Density, Linear, NormalEquations, Scale,
     adaboost::Ada,
     bagging::Bagging,
+    boosting::Boost,
     centroid::Centroids,
     covariance::{Covariance, Moments},
     decomposition::Axes,
@@ -155,6 +156,7 @@ pub(super) fn _restore_fitted<'py>(
         Covariance,
         GaussianRule,
         Isotonic,
+        Boost,
         Grove,
         Bagging,
         Ada

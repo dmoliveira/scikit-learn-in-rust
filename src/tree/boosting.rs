@@ -13,6 +13,9 @@ use rand::{Rng, SeedableRng, rngs::StdRng, seq::index};
 use rayon::prelude::*;
 use std::{ops::Deref, sync::Arc};
 
+#[cfg(feature = "serde")]
+mod checkpoint;
+
 #[derive(Clone, Copy, Debug)]
 pub struct BoostingOptions {
     pub tree: TreeOptions,
@@ -51,10 +54,14 @@ pub struct GradientBoostingRegressor {
     pub options: BoostingOptions,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedGradientBoostingClassifier {
     model: BoostedTrees,
     classes: Vec<usize>,
 }
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedGradientBoostingRegressor(BoostedTrees);
 
 impl Deref for FittedGradientBoostingClassifier {
@@ -70,7 +77,10 @@ impl Deref for FittedGradientBoostingRegressor {
     }
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct BoostedTrees {
+    #[cfg_attr(feature = "serde", serde(serialize_with = "checkpoint::trees"))]
     trees: Arc<[Tree]>,
     init: Vector,
     rate: f64,
