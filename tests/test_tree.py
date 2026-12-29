@@ -8,6 +8,23 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("criterion", ["entropy", "log_loss", "gini"])
+@pytest.mark.parametrize("weight", [5., 11., .1])
+def test_weighted_xor_needs_a_zero_gain_split(criterion, weight, restore):
+    x = np.array([[0., 0.], [0., 1.], [1., 0.], [1., 1.]])
+    y = [40, 10, 10, 40]
+    model = rust.DecisionTreeClassifier(criterion=criterion, random_state=0)
+    fit = restore(model.fit(x, y, sample_weight=weight))
+    assert_array_equal(fit.predict(x), y)
+    assert fit.get_n_leaves() == 4
+    assert_allclose(fit.feature_importances_.sum(), 1.)
+    stump = model.set_params(max_depth=1).fit(x, y, sample_weight=weight)
+    assert stump.get_n_leaves() == 2
+    assert_array_equal(stump.feature_importances_, [0., 0.])
+    blocked = model.set_params(min_impurity_decrease=.01).fit(x, y, sample_weight=weight)
+    assert blocked.get_n_leaves() == 1
+
+
 @pytest.mark.parametrize("criterion", ["gini", "entropy", "log_loss"])
 def test_weighted_classification_and_nan_routing(criterion):
     rng = np.random.default_rng(180)

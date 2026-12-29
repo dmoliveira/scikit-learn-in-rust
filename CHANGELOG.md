@@ -228,6 +228,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Classification trees keep zero-gain splits that enable later predictions,
+  such as the first split in XOR with equal sample weights. These splits
+  contribute zero feature importance
+  ([#928](https://github.com/dmoliveira/scikit-learn-in-rust/issues/928)).
 - `SimpleImputer`, the `KNNImputer` fallback and `NearestCentroid` keep
   small readings when large values cancel at multiple scales. Refit to
   update stored means and class centers
