@@ -7,8 +7,8 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _Classifier, _Estimator, _features, _integer, _label_array, _label_pair,
-                    _real_array, _Regressor, _seed, _Transformer)
+from ._base import (_array, _check_real, _Classifier, _Estimator, _features, _integer, _label_array,
+                    _label_pair, _real_array, _Regressor, _seed, _Transformer, _weight_vector)
 
 from ._row_types import _Rows, _SparseRows
 
@@ -22,6 +22,8 @@ _Index = TypeVar("_Index", bound="NearestNeighbors")
 _KGraph = TypeVar("_KGraph", bound="KNeighborsTransformer")
 _RadiusGraph = TypeVar("_RadiusGraph", bound="RadiusNeighborsTransformer")
 _Centroid = TypeVar("_Centroid", bound="NearestCentroid")
+_Density = TypeVar("_Density", bound="KernelDensity")
+_Bandwidth = _Radius | Literal["scott", "silverman"]
 _VoteModel = TypeVar("_VoteModel", bound="_Votes")
 _MeanModel = TypeVar("_MeanModel", bound="_Mean")
 _OutlierModel = TypeVar("_OutlierModel", bound="LocalOutlierFactor")
@@ -669,15 +671,45 @@ class NearestCentroid(_Classifier, _Estimator):
 
 
 class KernelDensity(_Estimator):
-    """Gaussian kernel density with a scalar bandwidth."""
-    _params = ("bandwidth",)
+    """Exact Euclidean density on dense rows with nonnegative sample weights.
 
-    def __init__(self, bandwidth=1.0):
+    Kernels: gaussian, exponential, tophat, epanechnikov, linear and cosine.
+    The last four give zero density at and beyond one bandwidth from a
+    sample. The 'scott' and 'silverman' bandwidth rules use the original
+    row and feature counts, including rows with zero weight.
+    """
+    _params = ("bandwidth", "kernel")
+    kernel: str = "gaussian"  # Fitted copies predating this parameter.
+    bandwidth_: float
+
+    def __init__(self, bandwidth: _Bandwidth = 1.0, *, kernel: str = "gaussian") -> None:
         self.bandwidth = bandwidth
+        self.kernel = kernel
 
-    def fit(self, X, y=None):
-        x = _array(X)
-        return self._store(_native.Density(x, self.bandwidth), x)
+    def _density_rows(self, X: ArrayLike, width: int | None = None) -> NDArray[np.float64]:
+        x = self._checked_matrix(X, width)
+        if hasattr(x, "tocsr"):
+            raise ValueError("KernelDensity requires dense input")
+        return _array(x)
 
-    def score_samples(self, X):
-        return self._fitted().score_samples(_array(X))
+    def fit(self: _Density, X: ArrayLike, y: Any = None,
+            sample_weight: ArrayLike | None = None) -> _Density:
+        x = self._density_rows(X)
+        if isinstance(self.bandwidth, bool) or not isinstance(self.bandwidth, (Real, str)):
+            raise ValueError("Expected a positive bandwidth, 'scott' or 'silverman'")
+        if not isinstance(self.kernel, str):
+            raise ValueError("Expected a density kernel name")
+        if sample_weight is not None:
+            _check_real(np.asarray(sample_weight))
+        weights = _weight_vector(sample_weight, len(x))
+        model = _native.Density(x, self.bandwidth, self.kernel, weights)
+        self.bandwidth_ = model.bandwidth()
+        return self._store(model, x)
+
+    def score_samples(self, X: ArrayLike) -> NDArray[np.float64]:
+        """Log density per row, or −inf where no kernel contributes."""
+        return self._fitted().score_samples(self._density_rows(X, self.n_features_in_))
+
+    def score(self, X: ArrayLike, y: Any = None) -> float:
+        """Total log likelihood of X under the fitted density."""
+        return float(self._fitted().score(self._density_rows(X, self.n_features_in_)))

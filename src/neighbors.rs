@@ -1,6 +1,6 @@
-//! Exact neighbor search, Gaussian kernel density and supervised distance learning.
+//! Exact neighbor search, kernel density and supervised distance learning.
 use crate::{
-    Axis, Labels, Matrix, Result, Vector, check,
+    Axis, Labels, Matrix, Result, check,
     csr::{CsrMatrix, Features},
     distance2,
     impute::Mean,
@@ -9,10 +9,12 @@ use rayon::prelude::*;
 use std::collections::BTreeMap;
 
 mod centroid;
+mod density;
 mod exact;
 mod outlier;
 mod search;
 pub use crate::cluster::DistanceMetric;
+pub use density::{Bandwidth, DensityKernel, KernelDensity};
 pub(crate) use exact::neighbor_mean;
 pub use exact::{
     FittedKNeighborsClassifier, FittedKNeighborsRegressor, FittedRadiusNeighborsClassifier,
@@ -217,97 +219,6 @@ impl RadiusNeighborsTransformer {
         check(x, x.ncols())?;
         Index::radius(x.clone(), self.0)
     }
-}
-
-#[derive(Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize))]
-pub struct KernelDensity {
-    train: Matrix,
-    bandwidth: f64,
-}
-
-#[cfg(feature = "serde")]
-impl<'de> serde::Deserialize<'de> for KernelDensity {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
-        #[derive(serde::Deserialize)]
-        #[serde(rename = "KernelDensity", deny_unknown_fields)]
-        struct State {
-            train: Matrix,
-            bandwidth: f64,
-        }
-        let State { train, bandwidth } = State::deserialize(d)?;
-        Self::fit_owned(train, bandwidth).map_err(serde::de::Error::custom)
-    }
-}
-
-impl KernelDensity {
-    pub fn fit(x: &Matrix, bandwidth: f64) -> Result<Self> {
-        Self::fit_owned(x.clone(), bandwidth)
-    }
-
-    pub fn fit_owned(x: Matrix, bandwidth: f64) -> Result<Self> {
-        check(&x, x.ncols())?;
-        if !bandwidth.is_finite() || bandwidth <= 0. {
-            return Err("invalid bandwidth");
-        }
-        Ok(Self {
-            train: x,
-            bandwidth,
-        })
-    }
-
-    /// Gaussian log density using a running log-sum-exp accumulator.
-    pub fn score_samples(&self, x: &Matrix) -> Result<Vector> {
-        check(x, self.train.ncols())?;
-        let log_norm = (self.train.nrows() as f64).ln()
-            + x.ncols() as f64 * (self.bandwidth.ln() + 0.5 * std::f64::consts::TAU.ln());
-        let values: Vec<_> = x
-            .axis_iter(Axis(0))
-            .into_par_iter()
-            .map(|query| {
-                let mut max = f64::NEG_INFINITY;
-                let mut sum = 0.;
-                for row in self.train.rows() {
-                    let log = gaussian_exponent(query, row, self.bandwidth);
-                    if log > max {
-                        sum = sum * (max - log).exp() + 1.;
-                        max = log;
-                    } else if log.is_finite() {
-                        sum += (log - max).exp();
-                    }
-                }
-                max + sum.ln() - log_norm
-            })
-            .collect();
-        Ok(Vector::from_vec(values))
-    }
-}
-
-fn gaussian_exponent(
-    query: ndarray::ArrayView1<'_, f64>,
-    row: ndarray::ArrayView1<'_, f64>,
-    bandwidth: f64,
-) -> f64 {
-    let squared = distance2(query, row);
-    if squared.is_normal() {
-        return -0.5 * squared / bandwidth / bandwidth;
-    }
-    // Squaring can overflow or erase a gap of exactly one bandwidth.
-    // Divide the difference first, scaling the endpoints separately only
-    // when subtraction itself overflows. Halve before the final product.
-    query
-        .iter()
-        .zip(row)
-        .map(|(&a, &b)| {
-            let gap = a - b;
-            let z = if gap.is_finite() {
-                gap / bandwidth
-            } else {
-                a / bandwidth - b / bandwidth
-            };
-            -0.5 * z * z
-        })
-        .sum()
 }
 
 /// Learn a linear embedding maximizing leave-one-out stochastic neighbor accuracy.
