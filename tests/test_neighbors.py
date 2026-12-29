@@ -9,6 +9,24 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_matrix])
+def test_outlier_reachability_and_ratio_overflow(rows, restore):
+    model = rust.LocalOutlierFactor(n_neighbors=3, novelty=True)
+    x = rows([[0.], [0.], [0.], [np.finfo(float).max]])
+    fitted = restore(model.fit(x))
+    assert_array_equal(fitted.negative_outlier_factor_, [-1.] * 4)
+    assert_array_equal(fitted.score_samples(x), [-1.] * 4)
+    x = rows([[0.], [0.], [0.], [0.], [1e298]])
+    fitted = restore(model.fit(x))
+    assert_allclose(fitted.negative_outlier_factor_[-1], -1e308, rtol=1e-14)
+    assert_allclose(fitted.score_samples(rows([[-1e298]])), [-1e308], rtol=1e-14)
+    with pytest.raises(ValueError, match="overflow"):
+        fitted.fit(rows([[0.], [0.], [0.], [0.], [2e298]]))
+    with pytest.raises(ValueError, match="overflow"):
+        fitted.score_samples(rows([[-2e298]]))
+    assert_allclose(fitted.score_samples(rows([[-1e298]])), [-1e308], rtol=1e-14)
+
+
 @pytest.mark.parametrize("weights", ["uniform", "distance"])
 def test_neighbor_regression_and_imputation_retain_finite_means(weights, restore):
     a = 2.**60
