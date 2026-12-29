@@ -238,6 +238,15 @@ impl Validation<'_> {
         if ratios.is_empty() || ratios.iter().any(|v| !(0.0..=1.).contains(v)) {
             return Err(invalid);
         }
+        // Keep one loss per penalty, ratio and actual validation split.
+        // Check the whole path before materializing the first automatic grid.
+        let count = match &cfg.alphas {
+            AlphaGrid::Fixed(values) => values.len(),
+            AlphaGrid::Geometric { count, .. } => *count,
+        };
+        if count > isize::MAX as usize / size_of::<f64>() / k / ratios.len() {
+            return Err("penalty path is too large");
+        }
         // Explicit penalties need no full-data correlations. In that case
         // pack the refit only after the last fold workspace has been freed.
         Solver::check_data(self.x, self.y)?;

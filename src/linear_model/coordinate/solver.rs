@@ -59,6 +59,14 @@ impl Solver {
         if y.nrows() != n || y.is_empty() || !crate::finite_matrix(y) {
             return Err("expected one row of finite targets per observation");
         }
+        // An empty CSR row can declare a width larger than any dense row.
+        // Check the coefficient table and the extra transpose offset before
+        // allocating even the per-feature norms.
+        if p > isize::MAX as usize / size_of::<f64>() / y.ncols()
+            || (matches!(x, Features::Sparse(_)) && p >= isize::MAX as usize / size_of::<usize>())
+        {
+            return Err("too many features for the coordinate solver");
+        }
         Ok(())
     }
 

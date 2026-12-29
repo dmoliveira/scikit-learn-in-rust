@@ -237,6 +237,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Lasso, ElasticNet and their multitask variants reject CSR widths and
+  validation paths that overflow the solver's array sizes. In Python,
+  `alphas=sys.maxsize` now raises `ValueError`
+  ([#981](https://github.com/dmoliveira/scikit-learn-in-rust/issues/981)).
 - `RandomTreesEmbedding` and `IsolationForest` keep valid splits when
   sampling with replacement on dense or CSR rows whose finite endpoints
   are too far apart to subtract. This can change leaf counts and outlier

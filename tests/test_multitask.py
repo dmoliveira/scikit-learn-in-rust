@@ -117,3 +117,19 @@ def test_joint_target_shape_and_failed_refit(blocks):
         rust.ElasticNetCV(l1_ratio=0.).fit(x, y[:, 0])
     with pytest.raises(ValueError):
         rust.LassoCV().fit(x, y)
+
+
+@pytest.mark.parametrize("name", ["LassoCV", "ElasticNetCV", "MultiTaskLassoCV", "MultiTaskElasticNetCV"])
+def test_oversized_penalty_path_keeps_previous_fit(name):
+    x = np.eye(6)
+    y = np.arange(6.)
+    if name.startswith("MultiTask"):
+        y = np.column_stack((y, -y))
+    for rows in (x, sparse.csr_matrix(x)):
+        model = getattr(rust, name)(alphas=5, cv=3).fit(rows, y)
+        pred = model.predict(rows)
+        path = model.mse_path_.copy()
+        with pytest.raises(ValueError, match="penalty path"):
+            model.set_params(alphas=np.iinfo(np.intp).max).fit(rows, y)
+        np.testing.assert_array_equal(model.predict(rows), pred)
+        np.testing.assert_array_equal(model.mse_path_, path)
