@@ -19,6 +19,11 @@ pub(super) trait Table {
     fn dimensions(&self) -> (usize, usize);
     fn at(&self, i: usize, j: usize) -> f64;
     fn validate(&self, width: usize) -> Result<()>;
+    // An empty column still consumes its feature draw. Only the scan
+    // can be skipped, before testing thresholds or drawing a NaN route.
+    fn empty_column(&self, _feature: usize) -> bool {
+        false
+    }
 }
 
 impl Table for Matrix {
@@ -72,6 +77,9 @@ fn isolation_cut(
     rng: &mut StdRng,
     draw: Draw,
 ) -> Option<Cut> {
+    if x.empty_column(feature) {
+        return None;
+    }
     let mut min = f64::INFINITY;
     let mut max = f64::NEG_INFINITY;
     let mut missing = false;
@@ -210,23 +218,27 @@ impl Tree {
     /// Preserve the Python binding's ferrolearn-tree 0.5 draw order, including
     /// repeated constant features and thresholds that fail to split the rows.
     pub fn with_replacement(
-        x: &Matrix,
+        x: &impl Table,
         max_depth: usize,
         min_samples_split: usize,
         rng: &mut StdRng,
     ) -> Self {
-        Self::build(x, (0..x.nrows()).collect(), |rows, depth| {
+        let (n, width) = x.dimensions();
+        Self::build(x, (0..n).collect(), |rows, depth| {
             if depth >= max_depth || rows.len() < min_samples_split {
                 return None;
             }
-            for _ in 0..2 * x.ncols() {
-                let feature = rng.next_u64() as usize % x.ncols();
+            for _ in 0..2 * width {
+                let feature = rng.next_u64() as usize % width;
+                if x.empty_column(feature) {
+                    continue;
+                }
                 // The first value initializes both bounds. A leading NaN
                 // therefore consumes a draw but cannot produce a valid cut.
-                let first = x[[rows[0], feature]];
+                let first = x.at(rows[0], feature);
                 let (mut min, mut max, mut missing) = (first, first, false);
                 for &i in &rows[1..] {
-                    let v = x[[i, feature]];
+                    let v = x.at(i, feature);
                     if v < min {
                         min = v;
                     }

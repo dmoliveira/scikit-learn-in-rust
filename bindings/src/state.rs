@@ -33,6 +33,7 @@ use super::{
     topics::Topics,
     transforms::{Chain, Impute, Indicator, NeighborFill, Scaler, Variance},
     tree::Branches,
+    tree_embedding::TreeEmbedding,
 };
 use pyo3::{
     PyClass,
@@ -146,6 +147,7 @@ pub(super) fn _restore_fitted<'py>(
         KernelSvr,
         Topics,
         Branches,
+        TreeEmbedding,
         DualRidge,
         Moments,
         Covariance,
