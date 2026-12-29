@@ -325,7 +325,7 @@ impl Bootstrap {
 
 // NumPy sums the logical vector in buffers. A one-ULP change can cost a
 // whole draw when truncating a fractional max_samples at an integer.
-fn population_sum(weights: ndarray::ArrayView1<'_, f64>) -> f64 {
+pub(crate) fn population_sum(weights: ndarray::ArrayView1<'_, f64>) -> f64 {
     weights
         .axis_chunks_iter(Axis(0), 8192)
         .map(|block| column_sums(block, |w| [w])[0])

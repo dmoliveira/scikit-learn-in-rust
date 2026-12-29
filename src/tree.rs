@@ -18,9 +18,9 @@ use std::ops::Deref;
 
 pub(crate) mod boosting;
 #[cfg(feature = "serde")]
-mod checkpoint;
+pub(crate) mod checkpoint;
 pub(crate) mod forest;
-mod split;
+pub(crate) mod split;
 use split::Target;
 
 #[cfg(feature = "full")]
@@ -102,7 +102,7 @@ pub struct Tree {
     depth: usize,
 }
 
-fn check_features(x: Features<'_>, p: usize) -> Result<()> {
+pub(crate) fn check_features(x: Features<'_>, p: usize) -> Result<()> {
     let valid = match x {
         Features::Dense(a) => !a.is_empty() && a.iter().all(|&v| !(v as f32).is_infinite()),
         Features::Sparse(a) => a.entries().all(|(_, v)| (v as f32).is_finite()),
@@ -167,7 +167,7 @@ impl Tree {
         }
     }
 
-    fn descend(&self, mut id: usize, value: impl Fn(usize) -> f64) -> (usize, &Vector) {
+    pub(crate) fn descend(&self, mut id: usize, value: impl Fn(usize) -> f64) -> (usize, &Vector) {
         loop {
             match &self.nodes[id] {
                 Node::Leaf(values) => return (id, values),
@@ -306,7 +306,7 @@ impl FittedDecisionTreeRegressor {
     }
 }
 
-fn encode(y: &Labels) -> (Vec<usize>, Labels) {
+pub(crate) fn encode(y: &Labels) -> (Vec<usize>, Labels) {
     let mut classes = y.to_vec();
     classes.sort_unstable();
     classes.dedup();

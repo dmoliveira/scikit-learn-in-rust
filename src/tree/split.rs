@@ -11,7 +11,7 @@ use crate::{
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
 #[derive(Clone, Copy)]
-pub(super) enum Target<'a> {
+pub(crate) enum Target<'a> {
     Classes(&'a Labels, usize, Criterion),
     Numbers(&'a Vector),
 }
@@ -91,7 +91,7 @@ struct Split {
 
 // Forest workers share the same column index. Only the active tree's
 // candidate column needs scratch space, independent of the input width.
-pub(super) enum Training<'a> {
+pub(crate) enum Training<'a> {
     Dense(&'a Matrix),
     Sparse {
         rows: &'a CsrMatrix,
@@ -100,7 +100,7 @@ pub(super) enum Training<'a> {
 }
 
 impl<'a> Training<'a> {
-    pub(super) fn new(x: Features<'a>) -> Self {
+    pub(crate) fn new(x: Features<'a>) -> Self {
         match x {
             Features::Dense(a) => Self::Dense(a),
             Features::Sparse(rows) => Self::Sparse {
@@ -152,6 +152,8 @@ impl<'a> Training<'a> {
 
 struct Search<'a> {
     x: &'a Training<'a>,
+    // A bag can draw the same source column at several local positions.
+    columns: Option<&'a [usize]>,
     scratch: Vec<f64>,
     y: Target<'a>,
     weights: &'a Vector,
@@ -245,7 +247,8 @@ impl Search<'_> {
             if self.random && self.constant[feature] {
                 continue;
             }
-            let Some(column) = self.x.column(feature, rows, &mut self.scratch) else {
+            let source = self.columns.map_or(feature, |ids| ids[feature]);
+            let Some(column) = self.x.column(source, rows, &mut self.scratch) else {
                 continue;
             };
             if self.random {
@@ -383,7 +386,7 @@ impl Search<'_> {
     }
 }
 
-pub(super) fn validate(
+pub(crate) fn validate(
     x: Features<'_>,
     y: Target<'_>,
     weights: &Vector,
@@ -439,7 +442,21 @@ pub(super) fn grow(
     options: TreeOptions,
     random: bool,
 ) -> Result<Tree> {
-    let (n, p) = x.shape();
+    grow_selected(x, y, weights, options, random, None)
+}
+
+// Keep the shuffle and the split nodes in local feature order. Consult
+// the original column only when a candidate or a partition needs values.
+pub(crate) fn grow_selected(
+    x: &Training<'_>,
+    y: Target<'_>,
+    weights: &Vector,
+    options: TreeOptions,
+    random: bool,
+    columns: Option<&[usize]>,
+) -> Result<Tree> {
+    let (n, width) = x.shape();
+    let p = columns.map_or(width, <[usize]>::len);
     let mass = weights.sum();
     // Up to 2^26 rows every squared count and their sum is exact in f64,
     // so integer counts reproduce Stats::add, including split ties.
@@ -453,6 +470,7 @@ pub(super) fn grow(
     };
     let mut search = Search {
         x,
+        columns,
         scratch: vec![
             0.;
             if matches!(x, Training::Sparse { .. }) {
@@ -543,8 +561,9 @@ pub(super) fn grow(
         });
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         storage.record(tree.nodes.capacity());
+        let source = columns.map_or(feature, |ids| ids[feature]);
         let column = x
-            .column(feature, rows, &mut search.scratch)
+            .column(source, rows, &mut search.scratch)
             .ok_or("cannot split on an empty feature")?;
         let mut cut = 0;
         for j in 0..rows.len() {

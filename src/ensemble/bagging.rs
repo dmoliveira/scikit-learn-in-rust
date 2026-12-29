@@ -1,16 +1,21 @@
 use crate::{
-    Axis, Labels, Matrix, Result, Vector, argmax, check, classes,
+    Axis, Labels, Matrix, Result, Vector, argmax,
+    csr::Features,
     mt19937::Mt19937,
-    supervised,
+    sample_weight::Rules,
     tree::{
-        DecisionTreeClassifier, DecisionTreeRegressor, FittedDecisionTreeClassifier,
-        FittedDecisionTreeRegressor,
+        DecisionTreeClassifier, DecisionTreeRegressor, Tree, TreeOptions, check_features, encode,
+        split::{self, Target},
     },
 };
-use std::borrow::Cow;
+use rayon::prelude::*;
 
-/// Draw rows and columns independently for each tree. Counts are absolute,
-/// not fractions. No warm start, external sample weights or out-of-bag scoring.
+#[cfg(feature = "serde")]
+mod checkpoint;
+mod sampling;
+
+/// Draw rows and columns independently for each tree. Counts here are
+/// absolute. Use `fit_with_sampling` to specify a fractional row count.
 #[derive(Clone, Copy, Debug)]
 pub struct BaggingOptions {
     /// Number of sequential fits (default 10, must be positive).
@@ -43,8 +48,17 @@ impl Default for BaggingOptions {
 }
 
 /// Average class probabilities of bagged CART trees (unlimited depth, Gini
-/// by default). Supply dense finite rows × features and one `usize` label
+/// by default). Supply dense (NaNs allowed) or finite CSR rows and one `usize` label
 /// per row. Tree comparisons use `f32`; exact vote ties favor the lowest label.
+///
+/// ```
+/// use sklearn_rust::{array, csr::CsrMatrix, ensemble::BaggingClassifier};
+/// let x = CsrMatrix::new((4, 1), vec![0, 0, 0, 1, 2], vec![0, 0], vec![1., 1.])?;
+/// let fit = BaggingClassifier::new().with_n_estimators(3)
+///     .fit(&x, &array![4, 4, 9, 9])?;
+/// assert_eq!(fit.predict(&array![[0.], [1.]])?, array![4, 9]);
+/// # Ok::<(), sklearn_rust::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BaggingClassifier {
     pub options: BaggingOptions,
@@ -53,7 +67,7 @@ pub struct BaggingClassifier {
 }
 
 /// Average predictions of bagged least-squares CART trees (unlimited depth
-/// by default). Supply dense finite rows × features and one finite `f64`
+/// by default). Supply dense (NaNs allowed) or finite CSR rows and one finite `f64`
 /// target per row. Tree comparisons use `f32`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BaggingRegressor {
@@ -62,47 +76,71 @@ pub struct BaggingRegressor {
     pub estimator: DecisionTreeRegressor,
 }
 
-struct Member<T> {
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+struct Member {
     features: Option<Vec<usize>>,
-    tree: T,
+    tree: Tree,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedBaggingClassifier {
-    members: Vec<Member<FittedDecisionTreeClassifier>>,
+    members: Vec<Member>,
     width: usize,
+    classes: Vec<usize>,
 }
 
+#[derive(Clone)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedBaggingRegressor {
-    members: Vec<Member<FittedDecisionTreeRegressor>>,
+    members: Vec<Member>,
     width: usize,
 }
 
-fn columns<'a>(x: &'a Matrix, features: Option<&[usize]>) -> Cow<'a, Matrix> {
-    match features {
-        None => Cow::Borrowed(x),
-        Some(ids) => Cow::Owned(x.select(Axis(1), ids)),
+impl Member {
+    fn leaf(&self, x: Features<'_>, i: usize) -> &Vector {
+        self.tree
+            .descend(0, |local| {
+                let j = self.features.as_ref().map_or(local, |ids| ids[local]);
+                match x {
+                    Features::Dense(a) => a[[i, j]],
+                    Features::Sparse(a) => a.value(i, j),
+                }
+            })
+            .1
     }
 }
 
 impl BaggingOptions {
-    fn train<T>(
+    fn train(
         self,
-        x: &Matrix,
-        fit: impl Fn(&Matrix, &Vector, u64) -> Result<T>,
-    ) -> Result<Vec<Member<T>>> {
-        let (n, p) = x.dim();
-        let rows = self.max_samples.unwrap_or(n);
+        x: Features<'_>,
+        y: Target<'_>,
+        template: TreeOptions,
+        weights: Option<&Vector>,
+        fraction: Option<f64>,
+    ) -> Result<(Vec<Member>, usize)> {
+        let (n, p) = x.shape();
         let cols = self.max_features.unwrap_or(p);
-        if self.n_estimators == 0
-            || rows == 0
-            || (!self.bootstrap && rows > n)
-            || !(1..=p).contains(&cols)
-        {
-            return Err("invalid bagging estimator, sample or feature count");
+        if self.n_estimators == 0 || !(1..=p).contains(&cols) {
+            return Err("invalid bagging estimator or feature count");
         }
+        let mut counts = Vector::ones(n);
+        split::validate(
+            x,
+            y,
+            weights.unwrap_or(&counts),
+            template,
+            Rules::COMMON_SIGN,
+        )?;
+        let rows = sampling::Rows::new(self, n, weights, fraction)?;
+        let training = split::Training::new(x);
         let mut seeds = Mt19937::new(self.random_state);
-        let mut counts = Vector::zeros(n);
         let mut members = Vec::new();
+        members
+            .try_reserve_exact(self.n_estimators)
+            .map_err(|_| "too many estimators")?;
         for _ in 0..self.n_estimators {
             // Tree and bag start from the same per-member seed, independently.
             let mut rng = Mt19937::new(seeds.interval(i32::MAX as usize - 1) as u32);
@@ -110,33 +148,29 @@ impl BaggingOptions {
             let features = if self.bootstrap_features {
                 Some((0..cols).map(|_| rng.interval(p - 1)).collect())
             } else if cols < p {
-                Some(rng.subset(p, cols))
+                let mut ids = rng.subset(p, cols);
+                ids.shrink_to_fit();
+                Some(ids)
             } else {
                 None
             };
             // Multiplicities avoid copying rows and keep all class columns
             // aligned even when a bag omits a class entirely.
-            counts.fill(0.);
-            if self.bootstrap {
-                for _ in 0..rows {
-                    counts[rng.interval(n - 1)] += 1.;
-                }
-            } else if rows < n {
-                for i in rng.subset(n, rows) {
-                    counts[i] = 1.;
-                }
-            } else {
-                counts.fill(1.);
-            }
-            let tree = fit(&columns(x, features.as_deref()), &counts, tree_seed)?;
+            rows.draw(&mut rng, &mut counts);
+            let options = TreeOptions {
+                random_state: tree_seed,
+                ..template
+            };
+            let tree =
+                split::grow_selected(&training, y, &counts, options, false, features.as_deref())?;
             members.push(Member { features, tree });
         }
-        Ok(members)
+        Ok((members, rows.count))
     }
 }
 
 macro_rules! bagging {
-    ($name:ident, $target:ty, $validate:ident, $fitted:ident) => {
+    ($name:ident, $target:ty, $fitted:ident) => {
         impl $name {
             pub fn new() -> Self {
                 Self::default()
@@ -165,44 +199,118 @@ macro_rules! bagging {
                 self.options.bootstrap_features = enabled;
                 self
             }
-            pub fn fit(&self, x: &Matrix, y: &$target) -> Result<$fitted> {
-                $validate(x, y)?;
-                let members = self.options.train(x, |features, counts, seed| {
-                    self.estimator
-                        .with_random_state(seed)
-                        .fit_with_sample_weight(features, y, counts)
-                })?;
-                Ok($fitted {
-                    members,
-                    width: x.ncols(),
-                })
+            /// Sample uniformly using integer draws.
+            pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &$target) -> Result<$fitted> {
+                self.fit_with_sampling(x, y, None, None).map(|(fit, _)| fit)
+            }
+            /// Use weights as draw probabilities. Each tree fits the resulting
+            /// integer multiplicities. Explicit unit weights use the weighted RNG
+            /// stream, which can give a different seeded sample from `fit`.
+            pub fn fit_with_sample_weight<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &$target,
+                weights: &Vector,
+            ) -> Result<$fitted> {
+                self.fit_with_sampling(x, y, Some(weights), None)
+                    .map(|(fit, _)| fit)
+            }
+        }
+        impl $fitted {
+            /// Original column IDs in draw order for each tree, including
+            /// repetitions. `None` means all columns in their original order.
+            pub fn feature_subsets(&self) -> impl ExactSizeIterator<Item = Option<&[usize]>> {
+                self.members.iter().map(|member| member.features.as_deref())
             }
         }
     };
 }
 
-bagging!(BaggingClassifier, Labels, classes, FittedBaggingClassifier);
-bagging!(BaggingRegressor, Vector, supervised, FittedBaggingRegressor);
+bagging!(BaggingClassifier, Labels, FittedBaggingClassifier);
+bagging!(BaggingRegressor, Vector, FittedBaggingRegressor);
+
+impl BaggingClassifier {
+    /// Return the fit and draw count per tree. A fraction in (0, 1] replaces
+    /// an unset `max_samples` and multiplies the row count or signed sum of
+    /// weights, rounded down to at least one. Weights must be finite, with a
+    /// common sign and finite nonzero total. Without replacement there must
+    /// be enough rows with positive sampling probability.
+    pub fn fit_with_sampling<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        weights: Option<&Vector>,
+        fraction: Option<f64>,
+    ) -> Result<(FittedBaggingClassifier, usize)> {
+        let x = x.into();
+        let (classes, codes) = encode(y);
+        let target = Target::Classes(&codes, classes.len(), self.estimator.criterion);
+        let (members, count) =
+            self.options
+                .train(x, target, self.estimator.options, weights, fraction)?;
+        Ok((
+            FittedBaggingClassifier {
+                members,
+                width: x.shape().1,
+                classes,
+            },
+            count,
+        ))
+    }
+}
+
+impl BaggingRegressor {
+    /// Fit and return the draw count per tree, with the same fractional and
+    /// weighted sampling rules as [`BaggingClassifier::fit_with_sampling`].
+    pub fn fit_with_sampling<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        fraction: Option<f64>,
+    ) -> Result<(FittedBaggingRegressor, usize)> {
+        let x = x.into();
+        let (members, count) = self.options.train(
+            x,
+            Target::Numbers(y),
+            self.estimator.options,
+            weights,
+            fraction,
+        )?;
+        Ok((
+            FittedBaggingRegressor {
+                members,
+                width: x.shape().1,
+            },
+            count,
+        ))
+    }
+}
 
 impl FittedBaggingClassifier {
     /// Sorted labels corresponding to the probability columns.
     pub fn classes(&self) -> &[usize] {
-        self.members[0].tree.classes()
+        &self.classes
     }
 
-    pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
-        check(x, self.width)?;
-        let mut out = Matrix::zeros((x.nrows(), self.classes().len()));
-        for m in &self.members {
-            out += &m
-                .tree
-                .predict_proba(columns(x, m.features.as_deref()).as_ref())?;
-        }
-        out /= self.members.len() as f64;
+    pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        let x = x.into();
+        check_features(x, self.width)?;
+        let mut out = Matrix::zeros((x.shape().0, self.classes.len()));
+        out.axis_iter_mut(Axis(0))
+            .into_par_iter()
+            .with_min_len(256)
+            .enumerate()
+            .for_each(|(i, mut row)| {
+                for m in &self.members {
+                    row += m.leaf(x, i);
+                }
+                row /= self.members.len() as f64;
+            });
         Ok(out)
     }
 
-    pub fn predict(&self, x: &Matrix) -> Result<Labels> {
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Labels> {
         Ok(self
             .predict_proba(x)?
             .map_axis(Axis(1), |p| self.classes()[argmax(p)]))
@@ -210,13 +318,21 @@ impl FittedBaggingClassifier {
 }
 
 impl FittedBaggingRegressor {
-    pub fn predict(&self, x: &Matrix) -> Result<Vector> {
-        check(x, self.width)?;
-        let mut out = Vector::zeros(x.nrows());
-        for m in &self.members {
-            let predictions = m.tree.predict(columns(x, m.features.as_deref()).as_ref())?;
-            out.scaled_add(1. / self.members.len() as f64, &predictions);
-        }
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
+        let x = x.into();
+        check_features(x, self.width)?;
+        let mut out = Vector::zeros(x.shape().0);
+        let scale = 1. / self.members.len() as f64;
+        out.as_slice_mut()
+            .unwrap()
+            .par_iter_mut()
+            .with_min_len(256)
+            .enumerate()
+            .for_each(|(i, value)| {
+                for m in &self.members {
+                    *value += scale * m.leaf(x, i)[0];
+                }
+            });
         Ok(out)
     }
 }
