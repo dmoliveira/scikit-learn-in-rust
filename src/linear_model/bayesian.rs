@@ -50,11 +50,42 @@ pub struct BayesianRidge {
     pub lambda_init: Option<f64>,
 }
 
-/// Coefficient covariance is `rootᵀ root`, or `diag(prior) - rootᵀ root`
-/// when a smaller dual system preserves variance in the null space.
+/// Without a prior term the covariance is `rootᵀ root`.
 struct Posterior {
     root: DMatrix<f64>,
-    prior: Option<DVector<f64>>,
+    prior: Option<WidePrior>,
+}
+
+enum WidePrior {
+    /// ARD's Woodbury correction to a diagonal prior.
+    Ard(DVector<f64>),
+    /// For wide Ridge, `root` holds unscaled rows of Vᵀ. Store standard
+    /// deviations separately inside and outside this orthonormal basis.
+    Ridge { along: DVector<f64>, outside: f64 },
+}
+
+// For P = I - V Vᵀ, the covariance is V diag(along²) Vᵀ + outside² PᵀP.
+// P is an orthogonal projector. Its small diagonal entries need the
+// squared residual, not 1 - ||Vᵀ e_j||², which can round to zero.
+fn wide_covariance(vt: &DMatrix<f64>, along: &DVector<f64>, outside: f64) -> Matrix {
+    let mut p = -vt.tr_mul(vt);
+    for j in 0..p.ncols() {
+        p[(j, j)] += 1.;
+    }
+    let mut observed = vt.clone();
+    for (mut row, &sd) in observed.row_iter_mut().zip(along) {
+        row.scale_mut(sd);
+    }
+    Matrix::from_shape_fn(p.shape(), |(i, j)| {
+        // Only O(n) columns can have more than half their norm in the
+        // n-dimensional basis. Avoid a cubic product in the feature count.
+        let null = if p[(i, i)] < 0.5 && p[(j, j)] < 0.5 {
+            p.column(i).dot(&p.column(j))
+        } else {
+            p[(i, j)]
+        };
+        observed.column(i).dot(&observed.column(j)) + outside * (outside * null)
+    })
 }
 
 pub struct BayesianFit {
@@ -90,10 +121,13 @@ impl BayesianFit {
     /// Materialize the square posterior covariance in active feature order.
     pub fn covariance(&self) -> Matrix {
         let Posterior { root, prior } = &self.posterior;
+        if let Some(WidePrior::Ridge { along, outside }) = prior {
+            return wide_covariance(root, along, *outside);
+        }
         let cov = root.tr_mul(root);
         Matrix::from_shape_fn(cov.shape(), |(i, j)| match prior {
             None => cov[(i, j)],
-            Some(v) if i == j => (v[i] - cov[(i, i)]).max(0.),
+            Some(WidePrior::Ard(v)) if i == j => (v[i] - cov[(i, i)]).max(0.),
             Some(_) => -cov[(i, j)],
         })
     }
@@ -120,10 +154,22 @@ impl BayesianFit {
                         q[k] = x[[i, j]] - self.offset[j];
                     }
                     t.gemv(1., root, q, 0.);
-                    let v = t.norm_squared();
                     let uncertainty = match prior {
-                        Some(d) => q.iter().zip(d).map(|(&a, &b)| a * a * b).sum::<f64>() - v,
-                        None => v,
+                        Some(WidePrior::Ridge { along, outside }) => {
+                            // Work with the residual vector before squaring:
+                            // two nearly equal squared norms can lose the
+                            // entire uncertainty in an observed direction.
+                            for (value, col) in q.iter_mut().zip(root.column_iter()) {
+                                *value = (*value - col.dot(t)) * outside;
+                            }
+                            t.component_mul_assign(along);
+                            q.norm_squared() + t.norm_squared()
+                        }
+                        Some(WidePrior::Ard(d)) => {
+                            q.iter().zip(d).map(|(&a, &b)| a * a * b).sum::<f64>()
+                                - t.norm_squared()
+                        }
+                        None => t.norm_squared(),
                     };
                     if !mean[i].is_finite() || !uncertainty.is_finite() {
                         return Err("prediction overflow; rescale features");
@@ -171,7 +217,20 @@ impl BayesianOptions {
         }
         let (n, p) = x.dim();
         let mass = sample_weight::check(weights, n, Rules::FINITE_MASS)?;
-        let w = weights.cloned().unwrap_or_else(|| Vector::ones(n));
+        // Validate even excluded rows above. Remove them before computing
+        // any moments, centered differences or the shape of the thin SVD.
+        let (kept_x, kept_y);
+        let (x, y, w) = if let Some(weights) = weights
+            && weights.iter().any(|&v| v == 0.)
+        {
+            let rows: Vec<_> = (0..n).filter(|&i| weights[i] > 0.).collect();
+            kept_x = x.select(Axis(0), &rows);
+            kept_y = y.select(Axis(0), &rows);
+            (&kept_x, &kept_y, weights.select(Axis(0), &rows))
+        } else {
+            (x, y, weights.cloned().unwrap_or_else(|| Vector::ones(n)))
+        };
+        let n = x.nrows();
         let mean = w.dot(y) / mass;
         let variance = w
             .iter()
@@ -289,14 +348,17 @@ impl BayesianRidge {
             previous = coef;
         };
         let mut root = vt;
-        for (j, mut row) in root.row_iter_mut().enumerate() {
-            row.scale_mut(if n < p {
-                (alpha * spectrum[j] / denom[j] / lambda).sqrt()
-            } else {
-                denom[j].sqrt().recip()
-            });
-        }
-        let prior = (n < p).then(|| DVector::from_element(p, lambda.recip()));
+        let prior = if n < p {
+            Some(WidePrior::Ridge {
+                along: denom.map(|d| d.sqrt().recip()),
+                outside: lambda.sqrt().recip(),
+            })
+        } else {
+            for (j, mut row) in root.row_iter_mut().enumerate() {
+                row.scale_mut(denom[j].sqrt().recip());
+            }
+            None
+        };
         let coef = Vector::from_iter(coef.iter().copied());
         let intercept = my - mx.dot(&coef);
         if !intercept.is_finite() {

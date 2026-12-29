@@ -83,7 +83,7 @@ impl Design {
                 d.sqrt().recip()
             });
         }
-        let prior = (k > n).then(|| lambda.map(f64::recip));
+        let prior = (k > n).then(|| WidePrior::Ard(lambda.map(f64::recip)));
         Ok(Step {
             posterior: Posterior { root, prior },
             coef,
@@ -145,7 +145,7 @@ impl Design {
             let logdet = -diagonal.iter().map(|v| v.ln()).sum::<f64>()
                 - n as f64 * alpha.ln()
                 - chol.ln_determinant();
-            (root, Some(prior), mean, logdet)
+            (root, Some(WidePrior::Ard(prior)), mean, logdet)
         };
         if mean.iter().chain(root.iter()).any(|v| !v.is_finite()) {
             return Err("ARD update overflow; rescale features");

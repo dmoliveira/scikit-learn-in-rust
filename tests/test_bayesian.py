@@ -10,6 +10,27 @@ from sklearn.model_selection import train_test_split
 import sklearn_rust as rust
 
 
+def test_large_finite_masked_target_matches_deleting_the_row():
+    ref = rust.BayesianRidge().fit([[0.], [1.]], [1., 2.])
+    fit = rust.BayesianRidge().fit([[-1e308], [0.], [1.]], [1e158, 1., 2.], sample_weight=[0., 1., 1.])
+    assert_array_equal(fit.coef_, ref.coef_)
+    assert_array_equal(fit.predict([[.5]], return_std=True), ref.predict([[.5]], return_std=True))
+    assert fit.alpha_ == ref.alpha_ and fit.lambda_ == ref.lambda_
+
+
+@pytest.mark.parametrize("width", [2, 3, 8])
+def test_bayesian_ridge_uses_observed_precision_even_on_wide_data(width):
+    b = 2.**32
+    x = np.eye(2, width) * b
+    model = rust.BayesianRidge(fit_intercept=False, alpha_init=1., lambda_init=1.).fit(x, [b, b])
+    var = 1 / (model.lambda_ + model.alpha_ * b**2)
+    _, std = model.predict(x, return_std=True)
+    assert_allclose(np.diag(model.sigma_)[:2], var, atol=0, rtol=1e-12)
+    assert_allclose(std**2, 1/model.alpha_ + b**2*var, atol=0, rtol=1e-12)
+    if width > 2:
+        assert_allclose(model.sigma_[2, 2], 1/model.lambda_, atol=0, rtol=1e-12)
+
+
 def compare(model, reference, query, *, wide_ard=False):
     assert model.n_iter_ == reference.n_iter_
     assert clone(model).get_params() == model.get_params()
