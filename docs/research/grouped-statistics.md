@@ -93,6 +93,17 @@ and `omitted_observations()` before fitting. Discarding partial exposure
 can bias these fractions. Kaplan–Meier uses event times and risk sets
 defined at those times.
 
+For cumulative failure scores, first predict for every held-out device.
+Then use `endpoint_rows(index)` on the held-out risk set to pair each
+source row with its known status at that cut (indices start at zero).
+An earlier failure still counts as a failure. At time 3, for instance,
+two failures at times 1 and 3 and one device still working give a Brier
+score of `11/48` for a constant 0.75 forecast. Filtering `rows()` to the
+last interval would discard the first failure. The iterator yields
+`endpoint_support` pairs. With zero support, leave the score undefined.
+These scores describe devices with known status and can be biased by
+censoring.
+
 The grouped prediction example in the test splits device IDs first, fits
 the feature mean and logistic model on training rows only, and predicts
 all three intervals of each query in order. Only the centered reading

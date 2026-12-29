@@ -1,6 +1,7 @@
 use sklearn_rust::{
-    Labels, Matrix,
+    Labels, Matrix, Vector,
     linear_model::LogisticRegression,
+    metrics::brier_score_loss,
     model_selection::group_k_fold,
     survival::{RiskSet, survival_curve},
 };
@@ -41,6 +42,18 @@ fn six_sensors_with_permuted_rows() {
             .map(|c| (c.usable, c.failures, c.omitted_partial, c.endpoint_support))
             .collect();
         assert_eq!(counts, [(6, 1, 0, 6), (4, 1, 1, 5), (2, 1, 0, 4)]);
+        for (index, cut) in CUTS.into_iter().enumerate() {
+            let known: Vec<_> = set.endpoint_rows(index).unwrap().collect();
+            let expected: Vec<_> = order
+                .iter()
+                .enumerate()
+                .filter_map(|(row, &i)| {
+                    (FAILED[i] || TIMES[i] >= cut).then_some((row, FAILED[i] && TIMES[i] <= cut))
+                })
+                .collect();
+            assert_eq!(known, expected);
+            assert_eq!(known.len(), set.intervals()[index].endpoint_support);
+        }
         let rates: Vec<_> = set
             .intervals()
             .iter()
@@ -55,6 +68,33 @@ fn six_sensors_with_permuted_rows() {
             assert!((p.cumulative_failure - (1. - s)).abs() < 1e-14);
         }
     }
+}
+
+#[test]
+fn earlier_failures_still_count_in_held_out_cumulative_scores() {
+    let risk = RiskSet::new(
+        &[1., 2., 2.5, 3., 4.],
+        &[true, false, false, true, false],
+        &[1., 3.],
+    )
+    .unwrap();
+    let y = Labels::from_iter(
+        risk.endpoint_rows(1)
+            .unwrap()
+            .map(|(_, failed)| usize::from(failed)),
+    );
+    let conditional = Labels::from_iter(
+        risk.rows()
+            .filter(|r| r.interval == 1)
+            .map(|r| usize::from(r.failed)),
+    );
+    let score =
+        |labels: &Labels, p| brier_score_loss(labels, &Vector::from_elem(labels.len(), p)).unwrap();
+    assert_eq!(score(&y, 0.5), 0.25);
+    assert_eq!(score(&y, 0.75), 11. / 48.);
+    assert_eq!(score(&conditional, 0.75), 0.3125);
+    assert!(risk.endpoint_rows(2).is_err());
+    assert!(risk.endpoint_rows(usize::MAX).is_err());
 }
 
 #[test]
@@ -75,8 +115,14 @@ fn support_endpoint_ties_and_validation() {
         [(2, 0), (3, 1), (4, 2)]
     );
     assert_eq!(set.rows().filter(|r| r.row >= 5 && !r.failed).count(), 6);
+    assert_eq!(
+        set.endpoint_rows(2).unwrap().collect::<Vec<_>>(),
+        [(2, true), (3, true), (4, true), (5, false), (6, false)]
+    );
     for event in [false, true] {
         let empty = RiskSet::new(&[2.], &[event], &CUTS).unwrap();
+        assert_eq!(empty.endpoint_rows(0).unwrap().next(), Some((0, event)));
+        assert_eq!(empty.endpoint_rows(1).unwrap().count(), usize::from(event));
         assert_eq!(empty.intervals()[1].hazard(), None);
         assert_eq!(empty.intervals()[1].endpoint_support, usize::from(event));
     }

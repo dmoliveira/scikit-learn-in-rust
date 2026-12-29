@@ -135,7 +135,8 @@ impl RiskSet {
         self.omitted
     }
 
-    /// Iterate in input order and then increasing interval order.
+    /// Iterate over conditional training labels in input order and then
+    /// increasing interval order. See [`Self::endpoint_rows`] for scoring.
     pub fn rows(&self) -> impl Iterator<Item = RiskRow> + '_ {
         self.spans
             .iter()
@@ -147,6 +148,39 @@ impl RiskSet {
                     failed: event && interval + 1 == length,
                 })
             })
+    }
+
+    /// Known cumulative outcomes at a zero-based cut, in input order.
+    ///
+    /// Each pair contains a source row and whether it failed **by** the cut.
+    /// Earlier failures remain positive. Censoring at the cut counts as a
+    /// negative; earlier censoring omits the row. An invalid index is an
+    /// error, while a valid cut with no known outcomes yields no pairs.
+    ///
+    /// Use held-out outcomes only after prediction. Scores on known outcomes
+    /// may be biased by censoring. A traversal scans each subject once and
+    /// needs no additional storage proportional to the number of subjects.
+    ///
+    /// ```
+    /// use sklearn_rust::survival::RiskSet;
+    /// let set = RiskSet::new(&[1., 2., 2.5, 3., 4.],
+    ///     &[true, false, false, true, false], &[1., 3.])?;
+    /// let known: Vec<_> = set.endpoint_rows(1)?.collect();
+    /// assert_eq!(known, [(0, true), (3, true), (4, false)]);
+    /// assert_eq!(known.len(), set.intervals()[1].endpoint_support);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn endpoint_rows(&self, index: usize) -> Result<impl Iterator<Item = (usize, bool)> + '_> {
+        if index >= self.intervals.len() {
+            return Err("endpoint index out of bounds");
+        }
+        Ok(self
+            .spans
+            .iter()
+            .enumerate()
+            .filter_map(move |(row, &(length, event))| {
+                (event || index < length).then_some((row, event && length <= index + 1))
+            }))
     }
 }
 
