@@ -259,10 +259,12 @@ from the current repository root in a fresh environment:
 ```sh
 uv pip install . -r benchmarks/requirements.txt 'mypy==2.4.1'
 python -I -m mypy --follow-imports=silent \
-  benchmarks/bayes_types.py benchmarks/cluster_types.py \
+  benchmarks/bayes_types.py \
   benchmarks/imputation_types.py benchmarks/linear_classifier_types.py \
   benchmarks/neighbor_types.py benchmarks/pipeline_types.py \
   benchmarks/projection_types.py benchmarks/search_types.py
+python -I -m mypy --strict --follow-imports=silent benchmarks/cluster_types.py
+python -I benchmarks/cluster_types.py
 ```
 
 The [Bayes](../../benchmarks/bayes_types.py), [cluster](../../benchmarks/cluster_types.py),
@@ -275,6 +277,13 @@ nested settings.
 `--follow-imports=silent` reads package types and reports diagnostics in
 the examples. Array annotations do not check feature counts, fitted
 state or the number of neighbors available at runtime.
+
+Clustering returns `intp` labels and `float64` distances. For example,
+`OPTICS.xi_clustering()` returns a pair of integer arrays: one label per
+sample and one interval per extracted cluster. `Birch.partial_fit()`
+preserves subclasses even when the last call only groups the existing
+summaries. Biclustering selects rows and columns of the supplied array,
+so a `float32` submatrix retains that dtype.
 
 For `GridSearchCV` and `RandomizedSearchCV`, follow `best_estimator_`
 to see which model was refitted. With `LinearSVR` or [kernel `SVR`](../svm.md#can-a-regressor-have-no-support-vectors),
