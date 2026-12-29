@@ -124,6 +124,31 @@ fn forest_members_and_votes_must_agree_on_their_axes() -> Test {
 }
 
 #[test]
+fn overflowing_prefix_cancels_after_reload_only_on_the_affected_leaf() -> Test {
+    // Two terminal nodes per tree. On the left the first two votes overflow,
+    // then cancel with the other two. On the right all four votes are 7.
+    let x = array![[0.], [1.]];
+    let fit = RandomForestRegressor::new()
+        .with_bootstrap(false)
+        .with_n_estimators(4)
+        .fit(&x, &array![0., 7.])?;
+    let mut record = to_value(&fit)?;
+    for (i, v) in [f64::MAX, f64::MAX, -f64::MAX, -f64::MAX]
+        .into_iter()
+        .enumerate()
+    {
+        record["trees"][i]["nodes"][1]["Leaf"]["data"][0] = json!(v);
+    }
+    let restored: FittedForestRegressor = from_value(record)?;
+    let q = sklearn_rust::Matrix::from_shape_fn((519, 1), |(i, _)| f64::from(i % 3 == 0));
+    let csr = sklearn_rust::csr::Features::from(&q).to_csr()?;
+    let expected = q.column(0).mapv(|v| v * 7.);
+    assert_eq!(restored.predict(&q)?, expected);
+    assert_eq!(restored.predict(&csr)?, expected);
+    Ok(())
+}
+
+#[test]
 fn one_row_has_an_undefined_out_of_bag_r_squared() -> Test {
     let fit = RandomForestRegressor::new()
         .with_n_estimators(2)
