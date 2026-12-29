@@ -11,9 +11,11 @@ use crate::{
 use rayon::prelude::*;
 
 mod cv;
+mod precondition;
 #[cfg(test)]
 mod profile;
 pub use cv::{LogisticRegressionCV, LogisticScore, LogisticSelection};
+pub use precondition::{LogisticFit, LogisticPreconditioner};
 
 /// L2-regularized logistic regression. Binary models fit one logit; multiclass
 /// models fit a joint softmax. `alpha` multiplies the squared coefficient
@@ -442,19 +444,36 @@ impl Objective<'_> {
         init: Vec<f64>,
         max_iter: usize,
     ) -> Result<lbfgs::Solution> {
+        Ok(self
+            .solve_with_inverse(training, alpha, ratio, init, max_iter, None)?
+            .0)
+    }
+
+    fn solve_with_inverse(
+        &self,
+        training: Training<'_>,
+        alpha: f64,
+        ratio: f64,
+        init: Vec<f64>,
+        max_iter: usize,
+        initial: Option<&dyn lbfgs::InitialInverse>,
+    ) -> Result<(lbfgs::Solution, usize)> {
         let mass = training.mass();
         if !mass.is_finite() || mass <= 0. || !(0.0..=1.).contains(&ratio) {
             return Err("expected positive sample mass and an L1 ratio in [0,1]");
         }
         let l2 = alpha * (1. - ratio);
         let l1 = alpha * ratio / mass;
-        lbfgs::minimize_l1(
+        let mut evaluations = 0;
+        let solution = lbfgs::minimize_with_inverse(
             init,
             max_iter,
             self.options.tol,
             self.x.shape().1 * self.outputs,
             l1,
+            initial,
             |w, g| {
+                evaluations += 1;
                 #[cfg(test)]
                 let start = std::time::Instant::now();
                 let value = self.evaluate(training, mass, l2, w, g);
@@ -462,7 +481,8 @@ impl Objective<'_> {
                 profile::EVALUATIONS.with_borrow_mut(|times| times.push(start.elapsed()));
                 value
             },
-        )
+        )?;
+        Ok((solution, evaluations))
     }
 
     fn model(self, solution: lbfgs::Solution, max_iter: usize) -> LogisticModel {

@@ -26,7 +26,8 @@ mod grouped_ridge;
 pub use grouped_ridge::{ConditionalGroupedRidge, GroupOffset, GroupedRidge};
 mod logistic;
 pub use logistic::{
-    LogisticModel, LogisticRegression, LogisticRegressionCV, LogisticScore, LogisticSelection,
+    LogisticFit, LogisticModel, LogisticPreconditioner, LogisticRegression, LogisticRegressionCV,
+    LogisticScore, LogisticSelection,
 };
 mod lars;
 pub use lars::{Lars, LarsKnot, LarsOptions, LarsPath, LassoLars};
