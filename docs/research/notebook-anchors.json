@@ -1,5 +1,5 @@
 {
-  "revision": "01f75936df115161a29f478ae7c5911601d65dca",
+  "revision": "94667ca96de2a14ab7352a227c2155d3e67baedf",
   "checker_sha256": "0c8573d5331098b046053d6f6a7f14e122024ba3cd99fac10912a7ea4d5161a4",
   "books": {
     "ridge-cv": {
@@ -1659,7 +1659,7 @@
       ]
     },
     "repeat-sensor": {
-      "sha256": "5b64fe6d2a689d600971d7e65ceae0a72aeb0ab847ef933a7654d28c904924de",
+      "sha256": "65a6ff07ae8144edf3116df5fb7da10e1b8190378a38903f39585c5f37c80f3d",
       "rows": [
         {
           "values": [
@@ -1940,7 +1940,7 @@
       ]
     },
     "fourth-row": {
-      "sha256": "2d073c0ffc3df89713d51a6e4eb88e522117ae81ee90de98125b36a5220527c0",
+      "sha256": "32062b5953229b0517ed4c3f2878728cd46366c4f1b68fb3bb28276b95acb580",
       "rows": [
         {
           "values": [
