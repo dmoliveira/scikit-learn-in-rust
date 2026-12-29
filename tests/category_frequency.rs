@@ -45,6 +45,8 @@ fn select_matches_stable_sort_for_tied_and_absent_levels() -> Result<()> {
                 }
                 .fit_ordinal(&x, Some(-1.))?;
                 let codes = model.transform(&query)?;
+                let width = 5 - rare.len().saturating_sub(1);
+                assert_eq!(model.code_counts().collect::<Vec<_>>(), [width]);
                 for i in 0..5 {
                     let expected = match rare.binary_search(&i) {
                         Ok(_) => 5 - rare.len(),
@@ -79,6 +81,7 @@ fn missing_codes_are_reserved_after_grouping_and_outside_the_pool() -> Result<()
     assert!(fit(1., 2.).is_err());
     assert!(fit(2., 1.).is_err());
     let model = fit(3., 2.)?;
+    assert_eq!(model.code_counts().collect::<Vec<_>>(), [2, 0]);
     assert_eq!(
         model.missing_features().collect::<Vec<_>>(),
         [(0, 2), (1, 0)]

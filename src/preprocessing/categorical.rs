@@ -257,6 +257,13 @@ impl<T: PartialOrd + Clone> OrdinalEncoder<T> {
         self.columns.iter().map(|column| column.values.as_slice())
     }
 
+    /// Number of consecutive ordinary codes per feature after grouping.
+    /// These start at zero and exclude the missing and unknown codes.
+    /// Use this to check that a narrower output type can hold every code.
+    pub fn code_counts(&self) -> impl Iterator<Item = usize> + '_ {
+        self.columns.iter().map(Column::width)
+    }
+
     /// Whether any searchable prefix needs a rank-to-position mapping.
     /// Sorted schemas can still use the original strict checkpoint format.
     pub fn has_custom_order(&self) -> bool {

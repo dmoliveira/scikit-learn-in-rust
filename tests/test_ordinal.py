@@ -8,6 +8,57 @@ from sklearn.preprocessing import OrdinalEncoder as Reference
 from sklearn_rust import OrdinalEncoder
 
 
+@pytest.mark.parametrize("method", ["fit", "fit_transform"])
+@pytest.mark.parametrize("name", ["unknown_value", "encoded_missing_value"])
+@pytest.mark.parametrize("dtype,code", [
+    (np.uint8, 256), (np.uint8, -1), (np.int8, -129), (np.int64, 2**63),
+    (np.float16, 2049), (np.float32, 2**24 + 1), (np.float64, 2**53 + 1),
+])
+def test_unrepresentable_reserved_codes_fail_before_publishing_a_refit(method, name, dtype, code):
+    train = [[1.], [np.nan], [2.]]
+    model = OrdinalEncoder(dtype=np.uint8, handle_unknown="use_encoded_value",
+                           unknown_value=255, encoded_missing_value=254).fit(train)
+    query = [[1.], [np.nan], [3.]]
+    before = model.transform(query)
+    assert before.ravel().tolist() == [0, 254, 255]
+    params = dict(dtype=dtype, encoded_missing_value=3, unknown_value=4)
+    params[name] = code
+    model.set_params(**params)
+    with pytest.raises(OverflowError, match=name):
+        getattr(model, method)([[4.], [np.nan]])
+    assert_array_equal(model.transform(query), before, strict=True)
+    assert_array_equal(model.categories_[0], [1., 2., np.nan])
+
+
+@pytest.mark.parametrize("dtype,missing,unknown", [
+    (np.uint8, 254, 255), (np.int64, 2**53 + 1, 2**53 + 2),
+    (np.int64, -(2**63), -(2**63) + 1), (np.uint64, 2**64 - 1, 2**64 - 2),
+])
+def test_integer_codes_are_exact_in_both_directions_and_after_restore(dtype, missing, unknown, restore):
+    x = np.array([[1.], [np.nan], [2.]])
+    q = [[1.], [np.nan], [42.]]
+    model = OrdinalEncoder(dtype=dtype, handle_unknown="use_encoded_value",
+                           unknown_value=unknown, encoded_missing_value=missing)
+    assert model.fit_transform(x).ravel().tolist() == [0, missing, 1]
+    for fitted in [model, restore(model.fit(x))]:
+        codes = fitted.transform(q)
+        assert codes.dtype == dtype and codes.ravel().tolist() == [0, missing, unknown]
+        for z in [codes, codes.tolist()]:
+            inverse = fitted.inverse_transform(z).ravel()
+            assert inverse[0] == 1. and np.isnan(inverse[1]) and inverse[2] is None
+        assert codes.ravel().tolist() == [0, missing, unknown]
+        with pytest.raises(ValueError):
+            fitted.inverse_transform([[-2**65]])
+
+
+def test_narrow_output_checks_the_number_of_ordinary_codes_after_grouping():
+    x = np.arange(257)[:, None]
+    with pytest.raises(OverflowError, match="Ordinary"):
+        OrdinalEncoder(dtype=np.uint8).fit(x)
+    pooled = OrdinalEncoder(dtype=np.uint8, max_categories=256).fit_transform(x)
+    assert_array_equal(np.unique(pooled), np.arange(256, dtype=np.uint8), strict=True)
+
+
 @pytest.mark.parametrize("dtype,missing,unknown", [
     (np.float64, np.nan, -1), (np.float32, -7, np.nan),
     (np.float64, np.nan, np.nan), (np.int32, -7, -1), (np.int16, -1, -1),

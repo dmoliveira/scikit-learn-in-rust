@@ -733,7 +733,11 @@ class TargetEncoder(_Transformer):
         model = self._fitted()
         if self._lookups is not None:
             return model.transform(_category_codes(np.asarray(X, dtype=object), self._lookups))
-        return model.transform(_array(X))
+        # Preserve text, None and nonrepresentable integers until the Rust
+        # binding can distinguish unseen keys from numbers and learned NaNs.
+        if isinstance(X, np.ndarray) and X.dtype.kind in "biuf" and not _wide_ids(X):
+            return model.transform(_array(X))
+        return model.transform(_to_table_list(X))
 
     def get_feature_names_out(self, input_features=None):
         names = _names(self, input_features)
@@ -1207,6 +1211,7 @@ class OrdinalEncoder(_Categorical, _OneToOne):
     A learned None is an ordinary category, distinct from NaN.
     ``min_frequency`` and ``max_categories`` pool rare ordinary labels
     into one final code. Missing and unknown codes are separate.
+    Every code must be exactly representable in the output dtype.
     """
 
     def __init__(self, *, categories="auto", dtype=np.float64, handle_unknown="error", unknown_value=None,
@@ -1220,12 +1225,39 @@ class OrdinalEncoder(_Categorical, _OneToOne):
         self.max_categories = max_categories
 
     @staticmethod
-    def _code(value, name):
+    def _code(value, name, output, wide):
         if isinstance(value, numbers.Integral) and not isinstance(value, bool):
+            value = int(value)
+            if output.kind in "iu":
+                bounds = np.iinfo(output)
+                if not bounds.min <= value <= bounds.max:
+                    raise OverflowError(f"{name} {value} is out of bounds for {output}")
+                if abs(value) > 2**53:
+                    # The native matrix is float64. Reserve an exact marker
+                    # outside every integer dtype, then substitute the fitted
+                    # integer only after allocating the destination array.
+                    return wide.setdefault(value, -(2.**(65 + len(wide))))
+            else:
+                with np.errstate(over="ignore"):
+                    code = output.type(value)
+                if not np.isfinite(code) or int(code) != value or int(float(value)) != value:
+                    raise OverflowError(f"{name} {value} cannot be represented exactly in {output}")
             return float(value)
         if isinstance(value, (float, np.floating)) and np.isnan(value):
             return np.nan
         raise ValueError(f"{name} must be an integer or np.nan")
+
+    @staticmethod
+    def _cast_codes(z, output, wide):
+        if not wide:
+            return z.astype(output, copy=False)
+        masks = [(value, z == marker) for value, marker in wide.items()]
+        for _, mask in masks:
+            z[mask] = 0.
+        result = z.astype(output)
+        for value, mask in masks:
+            result[mask] = value
+        return result
 
     def _fit(self, X, transform, names):
         if self.handle_unknown not in ("error", "use_encoded_value"):
@@ -1233,9 +1265,10 @@ class OrdinalEncoder(_Categorical, _OneToOne):
         output = np.dtype(self.dtype)
         if output.kind not in "iuf":
             raise ValueError("Expected a numeric output dtype")
-        missing = self._code(self.encoded_missing_value, "encoded_missing_value")
+        wide = {}
+        missing = self._code(self.encoded_missing_value, "encoded_missing_value", output, wide)
         if self.handle_unknown == "use_encoded_value":
-            unk = self._code(self.unknown_value, "unknown_value")
+            unk = self._code(self.unknown_value, "unknown_value", output, wide)
             if np.isnan(unk) and output.kind != "f":
                 raise ValueError("The dtype parameter should be a float dtype when unknown_value=np.nan")
         else:
@@ -1248,6 +1281,9 @@ class OrdinalEncoder(_Categorical, _OneToOne):
         model = _native.OrdinalEnc(table, unk, missing,
                                    None if categories is None else [c.tolist() for c in categories],
                                    frequency, names.tolist() if missing >= 0 and names is not None else None)
+        limit = np.iinfo(output).max if output.kind in "iu" else 2**(np.finfo(output).nmant + 1)
+        if model.max_code_count() - 1 > limit:
+            raise OverflowError(f"Ordinary category codes cannot all be represented in {output}")
         if output.kind != "f" and np.isnan(missing) and model.has_missing():
             raise ValueError(f"There are missing values in features {model.missing_indices()}. "
                              f"For OrdinalEncoder to encode missing values with dtype: {self.dtype}, "
@@ -1258,8 +1294,9 @@ class OrdinalEncoder(_Categorical, _OneToOne):
             dtype = np.dtype(object)
         elif any(c.dtype != dtype for c in categories):
             dtype = _category_dtype(None, categories)
-        out = model.transform(table).astype(output, copy=False) if transform else None
+        out = self._cast_codes(model.transform(table), output, wide) if transform else None
         self.categories_, self.n_features_in_ = categories, len(categories)
+        self._code_dtype, self._wide_codes = output, wide
         self._numeric = isinstance(table, np.ndarray)
         self._allow_unknown = unk is not None
         self._frequency_enabled = frequency is not None
@@ -1268,12 +1305,25 @@ class OrdinalEncoder(_Categorical, _OneToOne):
 
     def _encode(self, model, X):
         table = _ordinal_table(X, numeric=self._numeric)
-        return model.transform(table).astype(self.dtype, copy=False)
+        return self._cast_codes(model.transform(table), getattr(self, "_code_dtype", self.dtype),
+                                getattr(self, "_wide_codes", None))
 
     def inverse_transform(self, X):
         model = self._fitted()
         _require_dense_categories(X)
-        z = _array(X)
+        wide = getattr(self, "_wide_codes", None)
+        if wide:
+            # Compare as Python integers before any float conversion, even
+            # for lists containing a mix of signed and unsigned codes.
+            from ._base import _label_array
+            raw = _label_array(X).astype(object, copy=False)
+            z = _array(raw)
+            if np.any(np.abs(z) > 2.**64):
+                raise ValueError("Invalid ordinal code")
+            for value, marker in wide.items():
+                z[raw == value] = marker
+        else:
+            z = _array(X)
         if z.ndim != 2 or z.shape[1] != self.n_features_in_:
             raise ValueError(f"Shape of the passed X data is not correct. Expected {self.n_features_in_} columns.")
         out = model.inverse(z)
