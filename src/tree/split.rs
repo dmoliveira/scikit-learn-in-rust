@@ -435,7 +435,7 @@ pub(super) fn build(
 }
 
 // Ensembles validate the shared matrix once before spawning workers.
-pub(super) fn grow(
+pub(crate) fn grow(
     x: &Training<'_>,
     y: Target<'_>,
     weights: &Vector,
@@ -454,6 +454,33 @@ pub(crate) fn grow_selected(
     options: TreeOptions,
     random: bool,
     columns: Option<&[usize]>,
+) -> Result<Tree> {
+    let ids = (0..x.shape().0).filter(|&i| weights[i] > 0.).collect();
+    grow_rows(x, y, weights, options, random, columns, ids)
+}
+
+// AdaBoost.R2 draws n rows with replacement. Repeated row IDs must
+// contribute separately to min_samples_leaf and min_samples_split.
+pub(crate) fn grow_resampled(
+    x: &Training<'_>,
+    y: &Vector,
+    unit: &Vector,
+    options: TreeOptions,
+    ids: Vec<usize>,
+) -> Result<Tree> {
+    debug_assert_eq!(ids.len(), x.shape().0);
+    debug_assert!(unit.len() == ids.len() && unit.iter().all(|&w| w == 1.));
+    grow_rows(x, Target::Numbers(y), unit, options, false, None, ids)
+}
+
+fn grow_rows(
+    x: &Training<'_>,
+    y: Target<'_>,
+    weights: &Vector,
+    options: TreeOptions,
+    random: bool,
+    columns: Option<&[usize]>,
+    mut ids: Vec<usize>,
 ) -> Result<Tree> {
     let (n, width) = x.shape();
     let p = columns.map_or(width, <[usize]>::len);
@@ -496,7 +523,6 @@ pub(crate) fn grow_selected(
         impurity_decrease: 0.,
         depth: 0,
     };
-    let mut ids: Vec<_> = (0..n).filter(|&i| weights[i] > 0.).collect();
     // Partition one array of row IDs in place. Even a very deep, unbalanced
     // tree uses no recursion and never copies the feature matrix at a split.
     let mut stack = vec![(ids.as_mut_slice(), 0, None::<usize>, 0)];

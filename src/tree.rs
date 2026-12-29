@@ -160,7 +160,7 @@ impl Tree {
         self.descend(id, |j| row[j])
     }
 
-    fn leaf_at(&self, x: Features<'_>, i: usize) -> (usize, &Vector) {
+    pub(crate) fn leaf_at(&self, x: Features<'_>, i: usize) -> (usize, &Vector) {
         match x {
             Features::Dense(a) => self.leaf(a.row(i)),
             Features::Sparse(a) => self.descend(0, |j| a.value(i, j)),
