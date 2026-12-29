@@ -168,6 +168,10 @@ jobs:
         run: |
           cargo build --locked --example crossed_omissions_probe
           uv run --no-project python -B benchmarks/check_crossed_omissions.py --exe target/debug/examples/crossed_omissions_probe
+      - name: Check weighted target encoding against exact fractions
+        run: |
+          cargo build --locked --example weighted_target_probe
+          uv run --no-project python -B benchmarks/check_weighted_target.py --exe target/debug/examples/weighted_target_probe
       - name: Check operation fixtures, snapshots and rejection stages
         run: uv run --no-project python benchmarks/test_operations.py
       - name: Check all three forecast pilots, answer logs and frozen thresholds offline
