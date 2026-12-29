@@ -22,13 +22,16 @@ pub use exact::{
 };
 pub use outlier::{FittedLocalOutlierFactor, LocalOutlierFactor};
 pub use search::{Index, NearestNeighbors, SearchAlgorithm, SparseIndex};
+#[cfg(feature = "serde")]
+use search::{Metric, ResponseIndex};
 pub(crate) use search::{finish_neighbors, push_neighbor};
 
 /// The optional backend retains its KD-tree, ball-tree and generic estimators.
 #[cfg(feature = "full")]
 pub use ferrolearn_neighbors::{self as backend, balltree, kdtree};
 
-/// Classify by Euclidean distance to the class means, with uniform priors.
+/// Classify by Euclidean distance to class means or Manhattan distance to
+/// coordinate-wise class medians, with uniform priors.
 /// Dense and CSR fits keep the same dense class-by-feature table. Storage
 /// after fitting is independent of the number of training rows.
 #[derive(Clone)]
@@ -36,6 +39,9 @@ pub use ferrolearn_neighbors::{self as backend, balltree, kdtree};
 pub struct NearestCentroid {
     labels: Vec<usize>,
     index: Index,
+    #[cfg(feature = "serde")]
+    #[serde(skip_serializing_if = "Metric::is_euclidean")]
+    metric: Metric,
 }
 
 #[cfg(feature = "serde")]
@@ -45,32 +51,70 @@ impl<'de> serde::Deserialize<'de> for NearestCentroid {
         #[serde(rename = "NearestCentroid", deny_unknown_fields)]
         struct State {
             labels: Vec<usize>,
-            #[serde(deserialize_with = "Index::read_euclidean")]
             index: Index,
+            #[serde(default)]
+            metric: Metric,
         }
-        let State { labels, index } = State::deserialize(d)?;
+        let State {
+            labels,
+            index,
+            metric,
+        } = State::deserialize(d)?;
         if labels.len() < 2
             || labels.len() != index.n_samples_fit()
             || !labels.is_sorted_by(|a, b| a < b)
             || index.limits() != (1, f64::INFINITY)
+            || index.metric() != metric
+            || metric == Metric::SquaredEuclidean
         {
             return Err(serde::de::Error::custom("invalid class centroid state"));
         }
-        Ok(Self { labels, index })
+        Ok(Self {
+            labels,
+            index,
+            metric,
+        })
     }
 }
 
 impl NearestCentroid {
+    /// Use Euclidean distance to the class means.
     pub fn fit(x: &Matrix, y: &Labels) -> Result<Self> {
-        Self::fit_rows(x.into(), y)
+        Self::fit_with_metric(x, y, DistanceMetric::Euclidean)
     }
 
     /// Count each omitted coordinate as zero, including entire empty rows.
     pub fn fit_sparse(x: &CsrMatrix, y: &Labels) -> Result<Self> {
-        Self::fit_rows(x.into(), y)
+        Self::fit_with_metric(x, y, DistanceMetric::Euclidean)
     }
 
-    fn fit_rows(x: Features<'_>, y: &Labels) -> Result<Self> {
+    /// Fit dense or CSR rows. Euclidean distance uses class means.
+    /// Manhattan distance uses the median in each class and feature,
+    /// including implicit zeros. An even count uses the midpoint of the two
+    /// middle values.
+    /// Equivalent Minkowski powers 2 and 1 select the same two rules.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, neighbors::{DistanceMetric, NearestCentroid}};
+    /// let x = array![[0.], [0.], [9.], [5.], [6.], [7.]];
+    /// let y = array![3, 3, 3, 7, 7, 7];
+    /// let medians = NearestCentroid::fit_with_metric(&x, &y, DistanceMetric::Manhattan)?;
+    /// assert_eq!(medians.centroids(), &array![[0.], [6.]]);
+    /// assert_eq!(medians.predict(&array![[4.]])?, array![7]);
+    /// assert_eq!(NearestCentroid::fit(&x, &y)?.predict(&array![[4.]])?, array![3]);
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_with_metric<'a>(
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        metric: DistanceMetric,
+    ) -> Result<Self> {
+        let medians = match metric {
+            DistanceMetric::Euclidean | DistanceMetric::Minkowski(2.) => false,
+            DistanceMetric::Manhattan | DistanceMetric::Minkowski(1.) => true,
+            _ => return Err("class centers require Euclidean or Manhattan distance"),
+        };
+        let x = x.into();
         x.validate(|_| true)?;
         let (n, width) = x.shape();
         if n != y.len() {
@@ -84,18 +128,24 @@ impl NearestCentroid {
             return Err("nearest centroid needs at least two classes; got one class");
         }
 
-        // A CSR width need not fit even one dense row. Allocate the output
-        // and just one row of compensated accumulators, reused by class.
+        // A CSR width need not fit even one dense row. Check the output
+        // size before allocating workspace for the first class.
         let too_wide = "too many features for the dense class centroids";
         let cells = groups.len().checked_mul(width).ok_or(too_wide)?;
         let mut values = Vec::new();
         values.try_reserve_exact(cells).map_err(|_| too_wide)?;
         let mut means = Vec::new();
-        means.try_reserve_exact(width).map_err(|_| too_wide)?;
-        means.resize(width, Mean::EMPTY);
+        if !medians {
+            means.try_reserve_exact(width).map_err(|_| too_wide)?;
+            means.resize(width, Mean::EMPTY);
+        }
         let mut labels = Vec::with_capacity(groups.len());
         for (label, rows) in groups {
             labels.push(label);
+            if medians {
+                centroid::medians(x, &rows, &mut values)?;
+                continue;
+            }
             let count = rows.len();
             for i in rows {
                 x.visit(i, |j, value| means[j].observe(value));
@@ -106,10 +156,14 @@ impl NearestCentroid {
             }
         }
         let centers = Matrix::from_shape_vec((labels.len(), width), values).unwrap();
-        check(&centers, width)?;
+        let index = NearestNeighbors::new()
+            .with_n_neighbors(1)
+            .fit_owned_with_metric(centers, metric)?;
         Ok(Self {
             labels,
-            index: Index::knn(centers, 1)?,
+            #[cfg(feature = "serde")]
+            metric: index.metric(),
+            index,
         })
     }
 
@@ -119,6 +173,10 @@ impl NearestCentroid {
     pub fn centroids(&self) -> &Matrix {
         &self.index.train
     }
+    /// The fitted rule, canonicalized to Euclidean or Manhattan.
+    pub fn effective_metric(&self) -> DistanceMetric {
+        self.index.effective_metric()
+    }
 
     /// A tie goes to the smallest class ID.
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
@@ -127,9 +185,11 @@ impl NearestCentroid {
             .map(Labels::from_vec)
     }
 
-    /// Compare compressed queries directly with the fitted class means.
+    /// Compare compressed queries directly with the fitted class centers.
     pub fn predict_sparse(&self, x: &CsrMatrix) -> Result<Labels> {
-        if let Some(labels) = centroid::predict(self.centroids(), &self.labels, x) {
+        if self.effective_metric() == DistanceMetric::Euclidean
+            && let Some(labels) = centroid::predict(self.centroids(), &self.labels, x)
+        {
             return Ok(labels);
         }
         let nearest = self.index.kneighbors_sparse(x, None)?;

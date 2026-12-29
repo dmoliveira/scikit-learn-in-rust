@@ -1,9 +1,11 @@
-"""Downstream Python 3.12: mypy --follow-imports=silent benchmarks/neighbor_types.py"""
-from typing import Any, Literal, assert_type
+"""Downstream Python 3.10+: mypy --follow-imports=silent benchmarks/neighbor_types.py"""
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
+from typing_extensions import assert_type
+
 from sklearn_rust import (
     KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer, LocalOutlierFactor,
     NearestCentroid, NearestNeighbors, RadiusNeighborsClassifier, RadiusNeighborsRegressor,
@@ -78,8 +80,9 @@ def check_queries(distances: bool) -> None:
     assert_type(ball.fit_transform(graph).indptr, NDArray[np.int32] | NDArray[np.int64])
     assert_type(ball.radius_neighbors_graph().toarray(), NDArray[np.float64])
 
-    topics = Topics().fit(rows, ["red", "blue", "blue"])
+    topics = Topics(metric="manhattan").fit(rows, ["red", "blue", "blue"])
     assert_type(topics, Topics)
+    assert_type(topics.metric, str)
     assert_type(topics.centroids_, NDArray[np.float64])
     assert_type(topics.classes_, NDArray[Any])
     assert_type(topics.predict(rows), NDArray[Any])

@@ -13,6 +13,10 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Fit `NearestCentroid` with [Manhattan distance to class medians](docs/fitted-state.md#when-does-a-class-median-change-the-prediction)
+  on dense or CSR rows. Use `fit_with_metric` in Rust or `metric="manhattan"`
+  in Python. The default remains Euclidean distance to class means
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Choose [DBSCAN distances](docs/sample-weights.md#how-far-is-the-border)
   with `partition_with_metric` in Rust or `metric` in Python. Dense and
   sparse features support Manhattan, Minkowski, squared Euclidean and cosine

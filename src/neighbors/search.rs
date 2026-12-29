@@ -420,18 +420,6 @@ impl Panel {
 }
 
 impl Index {
-    // A class centroid still requires a Euclidean index.
-    #[cfg(feature = "serde")]
-    pub(super) fn read_euclidean<'de, D: serde::Deserializer<'de>>(
-        d: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let index = <Self as serde::Deserialize>::deserialize(d)?;
-        if !index.metric.is_euclidean() {
-            return Err(serde::de::Error::custom("expected Euclidean index"));
-        }
-        Ok(index)
-    }
-
     fn build(
         train: Matrix,
         defaults: NearestNeighbors,

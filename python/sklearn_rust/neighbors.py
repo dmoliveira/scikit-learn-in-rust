@@ -631,15 +631,20 @@ class NeighborhoodComponentsAnalysis(_Transformer):
 
 
 class NearestCentroid(_Classifier, _Estimator):
-    """Euclidean class means, uniform priors and no shrinkage.
+    """Euclidean class means or Manhattan class medians, with uniform priors.
 
     Dense and sparse inputs can be mixed. An absent coordinate counts as
-    zero in the class mean. Only the class-by-feature centers are dense.
-    Equal distances favor the first class in sorted order.
+    zero in either statistic. Only the class-by-feature centers are dense.
+    Equal distances favor the first class in sorted order. No shrinkage.
     """
+    _params = ("metric",)
     _sparse_input = True
+    metric: str = "euclidean"  # Fitted copies predating this parameter.
     classes_: NDArray[Any]
     centroids_: NDArray[np.float64]
+
+    def __init__(self, metric: str = "euclidean") -> None:
+        self.metric = metric
 
     def fit(self: _Centroid, X: _Rows, y: ArrayLike) -> _Centroid:
         from .linear_model import _linear_labels
@@ -648,7 +653,9 @@ class NearestCentroid(_Classifier, _Estimator):
             raise ValueError(f"{type(self).__name__} requires y to be passed, but the target y is None")
         x = _features(self._checked_matrix(X))
         classes, codes = _linear_labels(y)
-        model = _native.ClassMeans(x, codes)
+        if not isinstance(self.metric, str):
+            raise ValueError("metric must be 'euclidean' or 'manhattan'")
+        model = _native.ClassMeans(x, codes, self.metric)
         self.classes_, self.centroids_ = classes, model.centroids()
         return self._store(model, x)
 

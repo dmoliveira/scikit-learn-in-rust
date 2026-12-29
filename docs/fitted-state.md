@@ -947,8 +947,9 @@ The unknown word is still `(0, 0)`. Its nearest center changed.
 The [restart checks](../tests/test_sparse_centroid.py) also cover a
 midpoint tie, repeated integer entries and a failed refit.
 
-`NearestCentroid` uses Euclidean distance, uniform priors and no
-shrinkage. The lowest sorted class wins ties. Two classes are required.
+`NearestCentroid` defaults to Euclidean distance. Both distance rules use
+uniform priors and no shrinkage. The lowest sorted class wins ties.
+Two classes are required.
 For all-constant data Rust applies that tie rule; scikit-learn 1.10.0
 rejects the fit because every feature has zero variance. Neither storage
 layout accepts NaNs. In Rust use `fit_sparse` or `predict_sparse` on
@@ -965,6 +966,21 @@ to 99. Rust now [compensates the sum](#can-the-choice-of-storage-change-a-mean)
 before dividing and predicts 7 in both layouts. This improves this
 case without guaranteeing exact arithmetic. Reloading keeps an older
 mean; **refit** to recompute it.
+
+### When does a class median change the prediction?
+
+Train class 3 on `[0, 0, 9]` and class 7 on `[5, 6, 7]`. The means
+are `3` and `6`, so a query of `4` goes to class 3. Switch to
+`NearestCentroid::fit_with_metric(&x, &y, DistanceMetric::Manhattan)`
+in Rust or `NearestCentroid(metric="manhattan")` in Python. The class
+centers are now the medians `0` and `6`. The same query goes to class 7.
+A query of `3` ties and goes to class 3.
+
+Each feature has its own median. Missing entries in CSR count as zeros.
+For an even number of samples in a class, Rust takes the midpoint of
+the two middle values. The [fitted model](../tests/centroid_metric.rs)
+keeps the distance rule with the centers. Older models without this
+setting still use Euclidean distance.
 
 ### Can shifting every point change a radius-zero graph?
 
