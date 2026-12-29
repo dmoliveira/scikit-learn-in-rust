@@ -6,7 +6,7 @@ use crate::{
     csr::CsrMatrix,
     sample_weight::{self, Rules},
 };
-use ndarray::{ArrayView2, s};
+use ndarray::{ArrayView2, ArrayViewMut1, s};
 
 pub(super) fn weights(w: Option<&Vector>, n: usize) -> Result<Option<Vector>> {
     let Some(w) = w else { return Ok(None) };
@@ -63,32 +63,44 @@ pub(super) fn dense(
             dst.assign(&src.t());
         }
     }
-    for (j, mut col) in columns.rows_mut().into_iter().enumerate() {
-        let shift = if let Some(i) = anchor {
-            let origin = col[i];
-            let shift = if let Some(w) = weights {
-                for (v, &w) in col.iter_mut().zip(w) {
-                    *v = if w == 0. { 0. } else { *v - origin };
-                }
-                col.dot(w) / n as f64
-            } else {
-                col -= origin;
-                col.sum() / n as f64
-            };
-            mean[j] = origin + shift;
-            shift
-        } else {
-            0.
-        };
-        if let Some(w) = weights {
-            // Fuse the remaining subtraction and scaling. No second
-            // row-sized allocation is needed for the square roots.
-            col.zip_mut_with(w, |v, &weight| *v = (*v - shift) * weight.sqrt());
-        } else if shift != 0. {
-            col -= shift;
-        }
+    for (j, col) in columns.rows_mut().into_iter().enumerate() {
+        mean[j] = center_scale(col, anchor, weights);
     }
     (columns, mean)
+}
+
+/// Use identical arithmetic when refilling one independent response.
+pub(super) fn center_scale(
+    mut col: ArrayViewMut1<'_, f64>,
+    anchor: Option<usize>,
+    weights: Option<&Vector>,
+) -> f64 {
+    let n = col.len();
+    let mut mean = 0.;
+    let shift = if let Some(i) = anchor {
+        let origin = col[i];
+        let shift = if let Some(w) = weights {
+            for (v, &w) in col.iter_mut().zip(w) {
+                *v = if w == 0. { 0. } else { *v - origin };
+            }
+            col.dot(w) / n as f64
+        } else {
+            col -= origin;
+            col.sum() / n as f64
+        };
+        mean = origin + shift;
+        shift
+    } else {
+        0.
+    };
+    if let Some(w) = weights {
+        // Fuse the remaining subtraction and scaling. No second
+        // row-sized allocation is needed for the square roots.
+        col.zip_mut_with(w, |v, &weight| *v = (*v - shift) * weight.sqrt());
+    } else if shift != 0. {
+        col -= shift;
+    }
+    mean
 }
 
 /// A coordinate with implicit observations stores only its scaled nonzeros.

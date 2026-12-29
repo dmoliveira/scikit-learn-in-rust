@@ -1,11 +1,11 @@
 //! Cyclic block coordinate descent. The one-target case reduces to soft
 //! thresholding. The same workspace can follow a descending penalty path.
 use super::{
-    ElasticNet, MultiTaskFit,
+    ElasticNet, MultiCoordinateFit, MultiLinearModel, MultiTaskFit,
     design::{self, Center},
 };
 use crate::{
-    Matrix, Result, Vector,
+    Axis, Matrix, Result, Vector,
     csr::{CsrMatrix, Features},
 };
 use ndarray::{ArrayView1, ArrayView2};
@@ -79,7 +79,6 @@ impl Solver {
         intercept: bool,
         order: Option<&[usize]>,
     ) -> Result<Self> {
-        let p = x.shape().1;
         let w = if let Some(rows) = order {
             let selected = w.map(|w| Vector::from_iter(rows.iter().map(|&i| w[i])));
             design::weights(selected.as_ref(), rows.len())?
@@ -87,6 +86,17 @@ impl Solver {
             design::weights(w, y.nrows())?
         };
         let anchor = intercept.then(|| design::anchor(w.as_ref()));
+        Self::prepared(x, y, w, anchor, order)
+    }
+
+    fn prepared(
+        x: Features<'_>,
+        y: ArrayView2<'_, f64>,
+        w: Option<Vector>,
+        anchor: Option<usize>,
+        order: Option<&[usize]>,
+    ) -> Result<Self> {
+        let p = x.shape().1;
         let (residual, target_mean) = design::dense(y, order, anchor, w.as_ref());
         let mut norms = Vector::zeros(p);
         let (columns, mean, center) = match x {
@@ -117,6 +127,53 @@ impl Solver {
             center,
             energy,
         })
+    }
+
+    /// Prepare X once and keep just one response in the solver. In particular
+    /// neither the residual nor the stopping tolerance carries between targets.
+    pub(super) fn independent(
+        x: Features<'_>,
+        y: &Matrix,
+        weights: Option<&Vector>,
+        options: ElasticNet,
+    ) -> Result<MultiCoordinateFit> {
+        Self::check_data(x, y.view())?;
+        let (p, q) = (x.shape().1, y.ncols());
+        if p > (isize::MAX as usize / size_of::<f64>()) / q {
+            return Err("coefficient matrix is too large");
+        }
+        let w = design::weights(weights, y.nrows())?;
+        let anchor = options.fit_intercept.then(|| design::anchor(w.as_ref()));
+        let first = y.column(0).insert_axis(Axis(1));
+        let mut solver = Self::prepared(x, first, w.clone(), anchor, None)?;
+        let mut result = MultiCoordinateFit {
+            model: MultiLinearModel {
+                coef: Matrix::zeros((q, p)),
+                intercept: Vector::zeros(q),
+            },
+            n_iter: Vec::with_capacity(q),
+            dual_gap: Vector::zeros(q),
+            converged: Vec::with_capacity(q),
+        };
+        for (t, target) in y.columns().into_iter().enumerate() {
+            if t > 0 {
+                solver.coef.fill(0.);
+                let mut r = solver.residual.row_mut(0);
+                r.assign(&target);
+                solver.target_mean[0] = design::center_scale(r.view_mut(), anchor, w.as_ref());
+                solver.energy = r.dot(&r);
+                if !solver.energy.is_finite() {
+                    return Err("coordinate descent overflow; rescale training data");
+                }
+            }
+            let (steps, gap, ok) = solver.solve(options)?;
+            result.model.intercept[t] = solver.intercept()?[0];
+            result.model.coef.row_mut(t).assign(&solver.coef.column(0));
+            result.n_iter.push(steps);
+            result.dual_gap[t] = gap;
+            result.converged.push(ok);
+        }
+        Ok(result)
     }
 
     fn implicit(&self, j: usize) -> bool {
