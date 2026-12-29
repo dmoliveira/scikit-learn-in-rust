@@ -642,9 +642,11 @@ or inspect the [weighted fits and optimality checks](tests/glm.rs).
 
 ## 🔎 Neighbors and outliers
 
-`NearestNeighbors` defaults to Euclidean distance. Try [changing the closest
+`NearestNeighbors`, the k and radius estimators and `LocalOutlierFactor`
+default to Euclidean distance. Try [changing the closest
 row](docs/fitted-state.md#can-one-setting-reverse-the-nearest-neighbor)
-with `metric="manhattan"`. Low-dimensional dense rows can use a KD-tree.
+with `metric="manhattan"`. In Rust, pass the fitted index to `fit_index`
+or `fit_multiple_index`. Low-dimensional dense rows can use a KD-tree.
 If either input is sparse, the search scans rows without expanding them.
 Try [an unseen word and an empty document](docs/fitted-state.md#what-is-the-nearest-document-to-an-unseen-word).
 Omit `X` in `kneighbors` or `radius_neighbors`

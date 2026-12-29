@@ -151,6 +151,50 @@ impl Snapshot<'_> {
     }
 }
 
+// Supervised fits replace the query limits but retain the index layout,
+// chosen distance and search algorithm.
+struct Search {
+    rule: NearestNeighbors,
+    distance: DistanceMetric,
+    algorithm: SearchAlgorithm,
+}
+
+impl Search {
+    fn new(options: Option<(&str, &str)>) -> PyResult<Self> {
+        let (distance, algorithm) = options.unwrap_or(("euclidean", "auto"));
+        let distance = match distance {
+            "sqeuclidean" => DistanceMetric::SquaredEuclidean,
+            name => metric(name)?,
+        };
+        let algorithm = match algorithm {
+            "auto" => SearchAlgorithm::Auto,
+            "brute" => SearchAlgorithm::Brute,
+            "kd_tree" => SearchAlgorithm::KdTree,
+            _ => return Err(invalid("expected algorithm='auto', 'brute' or 'kd_tree'")),
+        };
+        Ok(Self {
+            rule: NearestNeighbors::new(),
+            distance,
+            algorithm,
+        })
+    }
+
+    fn dense(&self, x: Matrix) -> sklearn_rust::Result<Index> {
+        self.rule
+            .fit_owned_with_algorithm(x, self.distance, self.algorithm)
+    }
+
+    fn sparse(&self, x: &CsrMatrix) -> sklearn_rust::Result<SparseIndex> {
+        if self.distance == DistanceMetric::SquaredEuclidean {
+            return Err("sqeuclidean requires dense training rows");
+        }
+        if self.algorithm == SearchAlgorithm::KdTree {
+            return Err("kd_tree requires dense training rows");
+        }
+        self.rule.fit_sparse_with_metric(x, self.distance)
+    }
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Model {
     Search(Index),
@@ -184,32 +228,54 @@ fn sparse_graph(
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct NeighborIndex(Model);
 
+enum FittedIndex<'a> {
+    Dense(&'a Index),
+    Sparse(&'a SparseIndex),
+}
+
 impl NeighborIndex {
+    fn index(&self) -> FittedIndex<'_> {
+        use FittedIndex::{Dense, Sparse};
+        match &self.0 {
+            Model::SparseSearch(index) => Sparse(index),
+            Model::SparseVotes(m) => Sparse(m.index()),
+            Model::SparseMean(m) => Sparse(m.index()),
+            Model::SparseOutlier(m) => Sparse(m.index()),
+            Model::SparseMultiVotes(m) => Sparse(m.index()),
+            Model::SparseMultiMean(m) => Sparse(m.index()),
+            Model::Search(index) => Dense(index),
+            Model::Votes(m) => Dense(m.index()),
+            Model::Mean(m) => Dense(m.index()),
+            Model::Outlier(m) => Dense(m.index()),
+            Model::MultiVotes(m) => Dense(m.index()),
+            Model::MultiMean(m) => Dense(m.index()),
+        }
+    }
+
+    // Apply Python's dense-only squared distance contract to responses
+    // and graphs alike. The native Rust API also supports compressed rows.
+    fn query_rows<'a>(&self, x: &'a Rows<'_>) -> PyResult<Snapshot<'a>> {
+        if matches!(x, Rows::Compressed(_))
+            && let FittedIndex::Dense(index) = self.index()
+            && index.effective_metric() == DistanceMetric::SquaredEuclidean
+        {
+            return Err(invalid("sqeuclidean requires dense queries"));
+        }
+        x.snapshot()
+    }
+
     fn graph(
         &self,
         x: Option<Features<'_>>,
         k: Option<usize>,
         radius: Option<f64>,
     ) -> sklearn_rust::Result<Graph> {
-        let index = match &self.0 {
-            Model::SparseSearch(index) => return sparse_graph(index, x, k, radius),
-            Model::SparseVotes(m) => return sparse_graph(m.index(), x, k, radius),
-            Model::SparseMean(m) => return sparse_graph(m.index(), x, k, radius),
-            Model::SparseOutlier(m) => return sparse_graph(m.index(), x, k, radius),
-            Model::SparseMultiVotes(m) => return sparse_graph(m.index(), x, k, radius),
-            Model::SparseMultiMean(m) => return sparse_graph(m.index(), x, k, radius),
-            Model::Search(index) => index,
-            Model::Votes(m) => m.index(),
-            Model::Mean(m) => m.index(),
-            Model::Outlier(m) => m.index(),
-            Model::MultiVotes(m) => m.index(),
-            Model::MultiMean(m) => m.index(),
+        let index = match self.index() {
+            FittedIndex::Sparse(index) => return sparse_graph(index, x, k, radius),
+            FittedIndex::Dense(index) => index,
         };
         let dense = match x {
             Some(Features::Sparse(q)) => {
-                if index.effective_metric() == DistanceMetric::SquaredEuclidean {
-                    return Err("sqeuclidean requires dense queries");
-                }
                 return if k.is_some() {
                     index.kneighbors_sparse(q, k)
                 } else {
@@ -247,39 +313,20 @@ impl NeighborIndex {
         distance: &str,
         algorithm: &str,
     ) -> PyResult<Self> {
-        let distance = match distance {
-            "sqeuclidean" => DistanceMetric::SquaredEuclidean,
-            name => metric(name)?,
-        };
-        let algorithm = match algorithm {
-            "auto" => SearchAlgorithm::Auto,
-            "brute" => SearchAlgorithm::Brute,
-            "kd_tree" => SearchAlgorithm::KdTree,
-            _ => return Err(invalid("expected algorithm='auto', 'brute' or 'kd_tree'")),
-        };
-        let rule = NearestNeighbors {
+        let mut search = Search::new(Some((distance, algorithm)))?;
+        search.rule = NearestNeighbors {
             n_neighbors: k,
             radius,
         };
         match x.snapshot()? {
-            Snapshot::Dense(x) => py
-                .detach(move || rule.fit_owned_with_algorithm(x, distance, algorithm))
-                .map(Model::Search),
-            Snapshot::Sparse(x) => {
-                if distance == DistanceMetric::SquaredEuclidean {
-                    return Err(invalid("sqeuclidean requires dense training rows"));
-                }
-                if algorithm == SearchAlgorithm::KdTree {
-                    return Err(invalid("kd_tree requires dense training rows"));
-                }
-                py.detach(|| rule.fit_sparse_with_metric(x, distance))
-                    .map(Model::SparseSearch)
-            }
+            Snapshot::Dense(x) => py.detach(move || search.dense(x)).map(Model::Search),
+            Snapshot::Sparse(x) => py.detach(|| search.sparse(x)).map(Model::SparseSearch),
         }
         .map(Self)
         .map_err(invalid)
     }
     #[staticmethod]
+    #[pyo3(signature = (x, y, settings, weights, outlier_label, search=None))]
     fn classifier(
         py: Python<'_>,
         x: Rows<'_>,
@@ -287,7 +334,9 @@ impl NeighborIndex {
         settings: (Option<usize>, f64),
         weights: &str,
         outlier_label: Option<usize>,
+        search: Option<(&str, &str)>,
     ) -> PyResult<Self> {
+        let search = Search::new(search)?;
         let weights = weighting(weights)?;
         let (k, radius) = settings;
         let y = y.as_array().to_owned();
@@ -299,8 +348,10 @@ impl NeighborIndex {
                     weights,
                 };
                 match x {
-                    Snapshot::Dense(x) => rule.fit_owned(x, y).map(Model::Votes),
-                    Snapshot::Sparse(x) => rule.fit_sparse(x, &y).map(Model::SparseVotes),
+                    Snapshot::Dense(x) => rule.fit_index(search.dense(x)?, y).map(Model::Votes),
+                    Snapshot::Sparse(x) => {
+                        rule.fit_index(search.sparse(x)?, y).map(Model::SparseVotes)
+                    }
                 }
             }
             None => {
@@ -310,8 +361,10 @@ impl NeighborIndex {
                     outlier_label,
                 };
                 match x {
-                    Snapshot::Dense(x) => rule.fit_owned(x, y).map(Model::Votes),
-                    Snapshot::Sparse(x) => rule.fit_sparse(x, &y).map(Model::SparseVotes),
+                    Snapshot::Dense(x) => rule.fit_index(search.dense(x)?, y).map(Model::Votes),
+                    Snapshot::Sparse(x) => {
+                        rule.fit_index(search.sparse(x)?, y).map(Model::SparseVotes)
+                    }
                 }
             }
         })
@@ -319,6 +372,7 @@ impl NeighborIndex {
         .map_err(invalid)
     }
     #[staticmethod]
+    #[pyo3(signature = (x, y, settings, weights, outliers, search=None))]
     fn multi_classifier(
         py: Python<'_>,
         x: Rows<'_>,
@@ -326,7 +380,9 @@ impl NeighborIndex {
         settings: (Option<usize>, f64),
         weights: &str,
         outliers: Option<Vec<usize>>,
+        search: Option<(&str, &str)>,
     ) -> PyResult<Self> {
+        let search = Search::new(search)?;
         let weights = weighting(weights)?;
         let (k, radius) = settings;
         let y = y.as_array().to_owned();
@@ -339,9 +395,11 @@ impl NeighborIndex {
                         weights,
                     };
                     match x {
-                        Snapshot::Dense(x) => Model::MultiVotes(rule.fit_multiple_owned(x, y)?),
+                        Snapshot::Dense(x) => {
+                            Model::MultiVotes(rule.fit_multiple_index(search.dense(x)?, y)?)
+                        }
                         Snapshot::Sparse(x) => {
-                            Model::SparseMultiVotes(rule.fit_multiple_sparse(x, &y)?)
+                            Model::SparseMultiVotes(rule.fit_multiple_index(search.sparse(x)?, y)?)
                         }
                     }
                 }
@@ -350,9 +408,11 @@ impl NeighborIndex {
                         .with_radius(radius)
                         .with_weights(weights);
                     match x {
-                        Snapshot::Dense(x) => Model::MultiVotes(rule.fit_multiple_owned(x, y)?),
+                        Snapshot::Dense(x) => {
+                            Model::MultiVotes(rule.fit_multiple_index(search.dense(x)?, y)?)
+                        }
                         Snapshot::Sparse(x) => {
-                            Model::SparseMultiVotes(rule.fit_multiple_sparse(x, &y)?)
+                            Model::SparseMultiVotes(rule.fit_multiple_index(search.sparse(x)?, y)?)
                         }
                     }
                 }
@@ -371,13 +431,16 @@ impl NeighborIndex {
         .map_err(invalid)
     }
     #[staticmethod]
+    #[pyo3(signature = (x, y, settings, weights, search=None))]
     fn regressor(
         py: Python<'_>,
         x: Rows<'_>,
         y: Y<'_>,
         settings: (Option<usize>, f64),
         weights: &str,
+        search: Option<(&str, &str)>,
     ) -> PyResult<Self> {
+        let search = Search::new(search)?;
         let weights = weighting(weights)?;
         let (k, radius) = settings;
         let y = y.as_array().to_owned();
@@ -389,15 +452,19 @@ impl NeighborIndex {
                     weights,
                 };
                 match x {
-                    Snapshot::Dense(x) => rule.fit_owned(x, y).map(Model::Mean),
-                    Snapshot::Sparse(x) => rule.fit_sparse(x, &y).map(Model::SparseMean),
+                    Snapshot::Dense(x) => rule.fit_index(search.dense(x)?, y).map(Model::Mean),
+                    Snapshot::Sparse(x) => {
+                        rule.fit_index(search.sparse(x)?, y).map(Model::SparseMean)
+                    }
                 }
             }
             None => {
                 let rule = RadiusNeighborsRegressor { radius, weights };
                 match x {
-                    Snapshot::Dense(x) => rule.fit_owned(x, y).map(Model::Mean),
-                    Snapshot::Sparse(x) => rule.fit_sparse(x, &y).map(Model::SparseMean),
+                    Snapshot::Dense(x) => rule.fit_index(search.dense(x)?, y).map(Model::Mean),
+                    Snapshot::Sparse(x) => {
+                        rule.fit_index(search.sparse(x)?, y).map(Model::SparseMean)
+                    }
                 }
             }
         })
@@ -405,13 +472,16 @@ impl NeighborIndex {
         .map_err(invalid)
     }
     #[staticmethod]
+    #[pyo3(signature = (x, y, settings, weights, search=None))]
     fn multi_regressor(
         py: Python<'_>,
         x: Rows<'_>,
         y: X<'_>,
         settings: (Option<usize>, f64),
         weights: &str,
+        search: Option<(&str, &str)>,
     ) -> PyResult<Self> {
+        let search = Search::new(search)?;
         let weights = weighting(weights)?;
         let (k, radius) = settings;
         let y = y.as_array().to_owned();
@@ -423,19 +493,23 @@ impl NeighborIndex {
                     weights,
                 };
                 match x {
-                    Snapshot::Dense(x) => rule.fit_multiple_owned(x, y).map(Model::MultiMean),
-                    Snapshot::Sparse(x) => {
-                        rule.fit_multiple_sparse(x, &y).map(Model::SparseMultiMean)
-                    }
+                    Snapshot::Dense(x) => rule
+                        .fit_multiple_index(search.dense(x)?, y)
+                        .map(Model::MultiMean),
+                    Snapshot::Sparse(x) => rule
+                        .fit_multiple_index(search.sparse(x)?, y)
+                        .map(Model::SparseMultiMean),
                 }
             }
             None => {
                 let rule = RadiusNeighborsRegressor { radius, weights };
                 match x {
-                    Snapshot::Dense(x) => rule.fit_multiple_owned(x, y).map(Model::MultiMean),
-                    Snapshot::Sparse(x) => {
-                        rule.fit_multiple_sparse(x, &y).map(Model::SparseMultiMean)
-                    }
+                    Snapshot::Dense(x) => rule
+                        .fit_multiple_index(search.dense(x)?, y)
+                        .map(Model::MultiMean),
+                    Snapshot::Sparse(x) => rule
+                        .fit_multiple_index(search.sparse(x)?, y)
+                        .map(Model::SparseMultiMean),
                 }
             }
         })
@@ -443,20 +517,23 @@ impl NeighborIndex {
         .map_err(invalid)
     }
     #[staticmethod]
+    #[pyo3(signature = (x, n_neighbors, contamination, search=None))]
     fn outlier(
         py: Python<'_>,
         x: Rows<'_>,
         n_neighbors: usize,
         contamination: Option<f64>,
+        search: Option<(&str, &str)>,
     ) -> PyResult<Self> {
+        let search = Search::new(search)?;
         let rule = LocalOutlierFactor {
             n_neighbors,
             contamination,
         };
         let x = x.snapshot()?;
         py.detach(move || match x {
-            Snapshot::Dense(x) => rule.fit_owned(x).map(Model::Outlier),
-            Snapshot::Sparse(x) => rule.fit_sparse(x).map(Model::SparseOutlier),
+            Snapshot::Dense(x) => rule.fit_index(search.dense(x)?).map(Model::Outlier),
+            Snapshot::Sparse(x) => rule.fit_index(search.sparse(x)?).map(Model::SparseOutlier),
         })
         .map(Self)
         .map_err(invalid)
@@ -477,7 +554,7 @@ impl NeighborIndex {
         py: Python<'py>,
         x: Rows<'_>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let x = x.snapshot()?;
+        let x = self.query_rows(&x)?;
         Ok(py
             .detach(|| match &self.0 {
                 Model::Outlier(m) => m.score_rows(x.view()),
@@ -488,7 +565,7 @@ impl NeighborIndex {
             .into_pyarray(py))
     }
     fn predict<'py>(&self, py: Python<'py>, x: Rows<'_>) -> PyResult<Bound<'py, PyAny>> {
-        let x = x.snapshot()?;
+        let x = self.query_rows(&x)?;
         // Each variant returns a NumPy array with the fitted response dtype and rank.
         macro_rules! predict {
             ($m:ident, $method:ident) => {
@@ -515,7 +592,7 @@ impl NeighborIndex {
         py: Python<'py>,
         x: Rows<'_>,
     ) -> PyResult<Vec<Bound<'py, PyArray2<f64>>>> {
-        let x = x.snapshot()?;
+        let x = self.query_rows(&x)?;
         let values = py
             .detach(|| match &self.0 {
                 Model::MultiVotes(m) => m.predict_proba(x.view()),
@@ -530,7 +607,7 @@ impl NeighborIndex {
         py: Python<'py>,
         x: Rows<'_>,
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let x = x.snapshot()?;
+        let x = self.query_rows(&x)?;
         Ok(py
             .detach(|| match &self.0 {
                 Model::Votes(m) => m.predict_proba_rows(x.view()),
@@ -550,7 +627,7 @@ impl NeighborIndex {
         radius: Option<f64>,
         sort: bool,
     ) -> PyResult<Edges<'py>> {
-        let snapshot = x.as_ref().map(Rows::snapshot).transpose()?;
+        let snapshot = x.as_ref().map(|q| self.query_rows(q)).transpose()?;
         let x = snapshot.as_ref().map(Snapshot::view);
         let (distances, indices, ptr) = py
             .detach(|| {
