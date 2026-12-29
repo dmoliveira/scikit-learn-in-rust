@@ -2,7 +2,7 @@
 //!
 //! See `docs/mlp.md` for options, continuation semantics and an example.
 use crate::{
-    Array1, Axis, Labels, Matrix, Result, Vector,
+    Array1, Array2, Axis, Labels, Matrix, Result, Vector,
     csr::Features,
     finite_matrix,
     mt19937::Mt19937,
@@ -16,6 +16,8 @@ use std::borrow::Cow;
 mod batch;
 #[cfg(feature = "serde")]
 mod checkpoint;
+mod multiple;
+pub use multiple::{MlpMultiRegressorFit, MlpMultilabelFit};
 mod optimizer;
 pub mod rbm;
 /// The original FerroLearn neural-network backend.
@@ -118,15 +120,61 @@ impl Layer {
 enum Targets<'a> {
     Regression(&'a Vector),
     Classes(&'a Labels),
+    Responses(&'a Matrix),
+    Indicators(&'a Array2<usize>),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Output {
+    Linear,
+    Logistic,
+    Softmax,
+}
+
+impl Output {
+    fn classification(width: usize) -> Self {
+        if width == 1 {
+            Self::Logistic
+        } else {
+            Self::Softmax
+        }
+    }
+}
+
+fn binary_delta(p: &mut f64, target: usize, weight: f64) -> f64 {
+    let clipped = p.clamp(f64::EPSILON, 1. - f64::EPSILON);
+    let correct = if target == 1 { clipped } else { 1. - clipped };
+    *p = (*p - target as f64) * weight;
+    -weight * correct.ln()
 }
 
 impl Targets<'_> {
-    fn validate(self, n: usize, weights: Option<&Vector>) -> Result<()> {
+    fn output(self, width: usize) -> Output {
+        match self {
+            Self::Classes(_) => Output::classification(width),
+            Self::Indicators(_) => Output::Logistic,
+            Self::Regression(_) | Self::Responses(_) => Output::Linear,
+        }
+    }
+
+    fn validate(self, n: usize, outputs: usize, weights: Option<&Vector>) -> Result<()> {
         match self {
             Self::Regression(y) if y.len() != n || y.iter().any(|v| !v.is_finite()) => {
                 return Err("expected one finite target per sample");
             }
             Self::Classes(y) if y.len() != n => return Err("expected one label per sample"),
+            Self::Responses(y)
+                if outputs == 0 || y.dim() != (n, outputs) || !finite_matrix(y.view()) =>
+            {
+                return Err("expected one finite response per sample and output");
+            }
+            Self::Indicators(y)
+                if outputs < 2 || y.dim() != (n, outputs) || y.iter().any(|&v| v > 1) =>
+            {
+                return Err(
+                    "expected a binary indicator matrix with matching rows and at least two outputs",
+                );
+            }
             _ => {}
         }
         sample_weight::check(
@@ -163,16 +211,32 @@ impl Targets<'_> {
             Self::Classes(indices) if output.ncols() == 1 => {
                 let mut loss = 0.;
                 for (p, i) in output.column_mut(0).iter_mut().zip(rows) {
-                    let clipped = p.clamp(f64::EPSILON, 1. - f64::EPSILON);
-                    let correct = if indices[i] == 1 {
-                        clipped
-                    } else {
-                        1. - clipped
-                    };
-                    loss -= weight(i) * correct.ln();
-                    *p = (*p - indices[i] as f64) * weight(i);
+                    loss += binary_delta(p, indices[i], weight(i));
                 }
                 loss / n
+            }
+            Self::Indicators(y) => {
+                let mut loss = 0.;
+                for (mut row, i) in output.rows_mut().into_iter().zip(rows) {
+                    for (p, &label) in row.iter_mut().zip(y.row(i)) {
+                        loss += binary_delta(p, label, weight(i));
+                    }
+                }
+                loss / n
+            }
+            Self::Responses(y) => {
+                // The reference averages the reported half squared error over
+                // outputs. Each output's update retains its full residual.
+                let mut squared = Vector::zeros(y.ncols());
+                for (mut row, i) in output.rows_mut().into_iter().zip(rows) {
+                    let w = weight(i);
+                    for ((p, &v), s) in row.iter_mut().zip(y.row(i)).zip(&mut squared) {
+                        *p -= v;
+                        *s += w * p.powi(2);
+                        *p *= w;
+                    }
+                }
+                0.5 * squared.iter().map(|s| s / n).sum::<f64>() / y.ncols() as f64
             }
             Self::Classes(indices) => {
                 let mut log_likelihood = 0.;
@@ -249,7 +313,7 @@ impl Network {
     }
 
     // The input is borrowed: only the layer outputs are needed by backprop.
-    fn forward(&self, x: Batch<'_>, classification: bool, cache: bool) -> Vec<Matrix> {
+    fn forward(&self, x: Batch<'_>, output: Output, cache: bool) -> Vec<Matrix> {
         let mut activations: Vec<Matrix> = Vec::with_capacity(self.layers.len());
         for (i, layer) in self.layers.iter().enumerate() {
             let mut z = match activations.last() {
@@ -259,9 +323,9 @@ impl Network {
             z += &layer.biases;
             if i + 1 < self.layers.len() {
                 z.mapv_inplace(|v| activate(v, self.options.activation));
-            } else if classification && z.ncols() == 1 {
+            } else if output == Output::Logistic {
                 z.mapv_inplace(|v| activate(v, Activation::Logistic));
-            } else if classification {
+            } else if output == Output::Softmax {
                 for mut row in z.rows_mut() {
                     let max = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                     row.mapv_inplace(|v| (v - max).exp());
@@ -275,6 +339,19 @@ impl Network {
             activations.push(z);
         }
         activations
+    }
+
+    fn outputs(&self) -> usize {
+        self.layers.last().unwrap().weights.ncols()
+    }
+
+    fn predict(&self, x: Features<'_>, output: Output) -> Result<Matrix> {
+        batch::validate(x, self.layers[0].weights.nrows())?;
+        let result = self.forward(x.into(), output, false).pop().unwrap();
+        if !finite_matrix(result.view()) {
+            return Err("non-finite MLP prediction");
+        }
+        Ok(result)
     }
 
     fn penalty(&self, n: f64) -> f64 {
@@ -296,7 +373,7 @@ impl Network {
         rows: impl Iterator<Item = usize> + Clone,
         sample_weights: Option<&Vector>,
     ) -> (f64, Vec<Layer>) {
-        let mut acts = self.forward(x, matches!(y, Targets::Classes(_)), true);
+        let mut acts = self.forward(x, y.output(self.outputs()), true);
         let mut delta = acts.pop().unwrap();
         let n = sample_weights.map_or_else(
             || delta.nrows() as f64,
@@ -359,7 +436,7 @@ fn derivative(a: f64, activation: Activation) -> f64 {
     }
 }
 
-/// Single-output squared-error regressor.
+/// Squared-error regressor. Use [`Self::fit_multiple`] for matrix responses.
 #[derive(Clone, Debug, Default)]
 pub struct MLPRegressor {
     pub options: MlpOptions,
@@ -399,18 +476,10 @@ impl MLPRegressor {
 
 impl MlpRegressorFit {
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
-        let x = x.into();
-        batch::validate(x, self.network.layers[0].weights.nrows())?;
-        let result = self
+        Ok(self
             .network
-            .forward(x.into(), false, false)
-            .pop()
-            .unwrap()
-            .index_axis_move(Axis(1), 0);
-        if result.iter().any(|v| !v.is_finite()) {
-            return Err("non-finite MLP prediction");
-        }
-        Ok(result)
+            .predict(x.into(), Output::Linear)?
+            .index_axis_move(Axis(1), 0))
     }
     /// Continue with the original options for up to `max_iter` additional epochs.
     /// On error the original fitted model is unchanged.
@@ -470,7 +539,8 @@ impl MlpRegressorFit {
     }
 }
 
-/// Multiclass softmax classifier for nonnegative integer labels.
+/// Classification of nonnegative integer labels or, with
+/// [`Self::fit_multilabel`], simultaneous binary indicators.
 #[derive(Clone, Debug, Default)]
 pub struct MLPClassifier {
     pub options: MlpOptions,
@@ -568,12 +638,9 @@ impl MLPClassifier {
 
 impl MlpClassifierFit {
     pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
-        let x = x.into();
-        batch::validate(x, self.network.layers[0].weights.nrows())?;
-        let result = self.network.forward(x.into(), true, false).pop().unwrap();
-        if !finite_matrix(result.view()) {
-            return Err("non-finite MLP prediction");
-        }
+        let result = self
+            .network
+            .predict(x.into(), Output::classification(self.network.outputs()))?;
         if result.ncols() == 1 {
             return Ok(Matrix::from_shape_fn((result.nrows(), 2), |(i, j)| {
                 let p = result[[i, 0]];
@@ -664,42 +731,50 @@ mod tests {
     #[test]
     fn gradients_match_finite_differences() {
         let x = array![[0.2, -0.5], [0.8, 0.3], [-0.4, 0.7]];
+        let labels = array![0, 1, 0];
+        let values = array![0.1, -0.2, 0.4];
+        let indicators = array![[0, 0], [0, 1], [1, 1]];
+        let responses = array![[0.1, -0.5], [-0.2, 0.8], [0.4, -0.7]];
         for activation in [
             Activation::Identity,
             Activation::Logistic,
             Activation::Tanh,
             Activation::Relu,
         ] {
-            for classification in [false, true] {
+            for (targets, width) in [
+                (Targets::Regression(&values), 1),
+                (Targets::Classes(&labels), 2),
+                (Targets::Indicators(&indicators), 2),
+                (Targets::Responses(&responses), 2),
+            ] {
                 let options = MlpOptions {
                     hidden_layer_sizes: vec![3],
                     activation,
                     alpha: 0.2,
                     ..Default::default()
                 };
-                let mut net = Network::new(
-                    2,
-                    if classification { 2 } else { 1 },
-                    &options,
-                    MlpTraining::default(),
-                );
-                let labels = array![0, 1, 0];
-                let values = array![0.1, -0.2, 0.4];
-                let targets = if classification {
-                    Targets::Classes(&labels)
-                } else {
-                    Targets::Regression(&values)
-                };
+                let mut net = Network::new(2, width, &options, MlpTraining::default());
                 let (_, grad) = net.backprop(Batch::Dense(x.view()), targets, 0..x.nrows(), None);
                 let loss = |net: &Network| {
                     let output = net
-                        .forward(Batch::Dense(x.view()), classification, false)
+                        .forward(Batch::Dense(x.view()), targets.output(net.outputs()), false)
                         .pop()
                         .unwrap();
-                    let data = if classification {
-                        -output[[0, 0]].ln() - output[[1, 1]].ln() - output[[2, 0]].ln()
-                    } else {
-                        0.5 * (&output.column(0) - &values).mapv(|d| d * d).sum()
+                    let data = match targets {
+                        Targets::Classes(_) => {
+                            -output[[0, 0]].ln() - output[[1, 1]].ln() - output[[2, 0]].ln()
+                        }
+                        Targets::Regression(y) => {
+                            0.5 * (&output.column(0) - y).mapv(|d| d * d).sum()
+                        }
+                        Targets::Indicators(y) => output
+                            .iter()
+                            .zip(y)
+                            .map(|(&p, &v)| if v == 1 { -p.ln() } else { -(1. - p).ln() })
+                            .sum(),
+                        // The update differentiates the sum over responses;
+                        // only the published data loss averages over columns.
+                        Targets::Responses(y) => 0.5 * (&output - y).mapv(|d| d * d).sum(),
                     };
                     data / 3. + net.penalty(3.)
                 };
@@ -758,7 +833,7 @@ mod tests {
         assert_eq!(loss, -f64::EPSILON.ln());
         assert_eq!(grad[0].biases, array![1., -1.]);
         assert_eq!(
-            net.forward(Batch::Dense(x.view()), true, false)
+            net.forward(Batch::Dense(x.view()), Output::Softmax, false)
                 .last()
                 .unwrap(),
             &array![[1., 0.]]

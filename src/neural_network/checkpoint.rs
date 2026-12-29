@@ -9,7 +9,7 @@ impl Layer {
 }
 
 impl Network {
-    fn validate_snapshot(&self, outputs: usize) -> crate::Result<()> {
+    pub(super) fn validate_snapshot(&self, outputs: usize) -> crate::Result<()> {
         self.options.validate()?;
         self.training.validate()?;
         let hidden = &self.options.hidden_layer_sizes;
