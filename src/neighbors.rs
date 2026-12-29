@@ -207,7 +207,7 @@ impl KernelDensity {
                 let mut max = f64::NEG_INFINITY;
                 let mut sum = 0.;
                 for row in self.train.rows() {
-                    let log = -0.5 * distance2(query, row) / self.bandwidth / self.bandwidth;
+                    let log = gaussian_exponent(query, row, self.bandwidth);
                     if log > max {
                         sum = sum * (max - log).exp() + 1.;
                         max = log;
@@ -220,6 +220,33 @@ impl KernelDensity {
             .collect();
         Ok(Vector::from_vec(values))
     }
+}
+
+fn gaussian_exponent(
+    query: ndarray::ArrayView1<'_, f64>,
+    row: ndarray::ArrayView1<'_, f64>,
+    bandwidth: f64,
+) -> f64 {
+    let squared = distance2(query, row);
+    if squared.is_normal() {
+        return -0.5 * squared / bandwidth / bandwidth;
+    }
+    // Squaring can overflow or erase a gap of exactly one bandwidth.
+    // Divide the difference first, scaling the endpoints separately only
+    // when subtraction itself overflows. Halve before the final product.
+    query
+        .iter()
+        .zip(row)
+        .map(|(&a, &b)| {
+            let gap = a - b;
+            let z = if gap.is_finite() {
+                gap / bandwidth
+            } else {
+                a / bandwidth - b / bandwidth
+            };
+            -0.5 * z * z
+        })
+        .sum()
 }
 
 /// Learn a linear embedding maximizing leave-one-out stochastic neighbor accuracy.

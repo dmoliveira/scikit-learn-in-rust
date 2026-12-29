@@ -246,6 +246,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   intermediate sums overflow in dense or CSR neighborhoods. A final score
   outside the `f64` range now returns an error
   ([#966](https://github.com/dmoliveira/scikit-learn-in-rust/issues/966)).
+- `KernelDensity` preserves finite Gaussian log densities when squaring
+  the distance before scaling by the bandwidth would overflow or underflow
+  ([#976](https://github.com/dmoliveira/scikit-learn-in-rust/issues/976)).
 - Gradient boosting keeps finite training and out-of-bag losses when
   multiplying row losses by very large or small weights would overflow
   or round away the error
