@@ -36,6 +36,58 @@ fn linear_fixture() -> (Matrix, Matrix, Matrix, Matrix) {
 }
 
 #[test]
+fn common_offsets_preserve_fractional_contrasts_in_either_row_order() -> Result<()> {
+    for c in [0., 2f64.powi(52)] {
+        for values in [[0., 1.], [1., 0.]] {
+            let k = Matrix::from_shape_fn((2, 2), |(i, j)| c + values[i] * values[j]);
+            let y = Matrix::from_shape_fn((2, 1), |(i, _)| c + values[i]);
+            let centered = Matrix::from_shape_fn((2, 1), |(i, _)| values[i] - 0.5);
+            let expected = centered.dot(&centered.t());
+            let fit = GroupKernelCenterer::fit(&k, &[0, 0])?;
+            let train = fit.transform_training(&k)?;
+            assert_eq!(train, expected);
+            assert_eq!(train, train.t());
+            assert!(train.rows().into_iter().all(|row| row.sum() == 0.));
+            assert_eq!(fit.transform_query(&k)?, expected);
+            assert_eq!(fit.transform_targets(&y)?, centered);
+            for (&mean, value) in fit.column_mean().iter().zip(values) {
+                assert_eq!(mean, c + 0.5 * value);
+            }
+            // A query without the shared offset still uses the fitted contrasts.
+            let q = Matrix::zeros((1, 2));
+            assert_eq!(fit.transform_query(&q)?, -0.5 * &centered.t());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn common_offsets_cancel_in_interleaved_groups_including_singletons() -> Result<()> {
+    let groups = [0, 1, 0, 1, 2];
+    let x = array![[0.], [4.], [1.], [7.], [3.]];
+    let k = x.dot(&x.t());
+    let r = array![[0.], [2.]].dot(&x.t());
+    let h = projector(&groups);
+    let c = 2f64.powi(52);
+    let shifted = &k + c;
+    let fit = GroupKernelCenterer::fit(&shifted, &groups)?;
+    close(
+        &fit.transform_training(&shifted)?,
+        &h.dot(&k).dot(&h),
+        1e-12,
+    );
+    close(&fit.transform_targets(&(&x + c))?, &h.dot(&x), 1e-12);
+    let expected = reference_query(&k, &r, &groups);
+    for offset in [0., c] {
+        close(&fit.transform_query(&(&r + offset))?, &expected, 1e-12);
+    }
+    let huge = Matrix::from_elem((3, 3), f64::MAX);
+    let fit = GroupKernelCenterer::fit(&huge, &[1; 3])?;
+    assert_eq!(fit.transform_query(&huge)?, Matrix::zeros((3, 3)));
+    Ok(())
+}
+
+#[test]
 fn supplied_example_matches_projector_and_centered_features() -> Result<()> {
     let (_, _, k, r) = linear_fixture();
     let groups = [8, 8, 4, 4, 9];
@@ -288,6 +340,22 @@ fn rejects_bad_training_queries_targets_and_nonfinite_results() -> Result<()> {
 
 #[cfg(feature = "serde")]
 #[test]
+fn checkpoint_keeps_sub_ulp_query_contrasts() -> std::result::Result<(), Box<dyn std::error::Error>>
+{
+    let c = 2f64.powi(52);
+    let k = array![[c, c], [c, c + 1.]];
+    let fit = GroupKernelCenterer::fit(&k, &[0, 0])?;
+    let restored: GroupKernelCenterer = serde_json::from_slice(&serde_json::to_vec(&fit)?)?;
+    assert_eq!(restored.column_mean(), fit.column_mean());
+    assert_eq!(
+        restored.transform_query(&k)?,
+        array![[0.25, -0.25], [-0.25, 0.25]]
+    );
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
 fn checkpoint_round_trip_and_corruption() -> std::result::Result<(), Box<dyn std::error::Error>> {
     use sklearn_rust::Vector;
     let (_, _, k, r) = linear_fixture();
@@ -305,6 +373,17 @@ fn checkpoint_round_trip_and_corruption() -> std::result::Result<(), Box<dyn std
         0.,
     );
     let saved: serde_json::Value = serde_json::from_slice(&bytes)?;
+    let mut old = saved.clone();
+    old.as_object_mut().unwrap().remove("query_reference");
+    let old: GroupKernelCenterer = serde_json::from_value(old)?;
+    close(
+        &old.transform_query(&r)?,
+        &fitted.transform_query(&r)?,
+        1e-12,
+    );
+    let mut bad = saved.clone();
+    bad["query_reference"] = serde_json::to_value(Vector::zeros(2))?;
+    assert!(serde_json::from_value::<GroupKernelCenterer>(bad).is_err());
     let mut bad = saved.clone();
     bad["group_index"] = serde_json::json!([0, 0, 7, 1, 2]);
     assert!(serde_json::from_value::<GroupKernelCenterer>(bad).is_err());

@@ -1,5 +1,6 @@
 //! Within-group training contrasts and independently centered kernel queries.
-use crate::{Matrix, Result, Vector};
+use crate::{Axis, Matrix, Result, Vector};
+use ndarray::ArrayViewMut1;
 use std::collections::HashMap;
 use std::hash::Hash;
 
@@ -19,6 +20,9 @@ use std::hash::Hash;
 pub struct GroupKernelCenterer {
     group_index: Vec<usize>,
     column_mean: Vector,
+    // mean_rows(K H) retains contrasts lost by rounding mean_rows(K).
+    // Older checkpoints only have the absolute column means.
+    query_reference: Option<Vector>,
     #[cfg_attr(feature = "serde", serde(skip))]
     group_size: Vec<usize>,
 }
@@ -40,14 +44,30 @@ impl GroupKernelCenterer {
             let next = ids.len();
             group_index.push(*ids.entry(group).or_insert(next));
         }
-        let mut column_mean = Vector::zeros(n);
-        let weight = 1. / n as f64;
-        for j in 0..n {
-            for i in 0..n {
-                column_mean[j] += kernel[[i, j]].midpoint(kernel[[j, i]]) * weight;
+        let mut fitted = Self::from_parts(group_index, Vector::zeros(n), None)?;
+        let mut reference = Vector::zeros(n);
+        let mut row = Vector::zeros(n);
+        let mut work = vec![Center::default(); fitted.group_count()];
+        for i in 0..n {
+            for j in 0..n {
+                row[j] = kernel[[i, j]].midpoint(kernel[[j, i]]);
+                update_mean(&mut fitted.column_mean[j], row[j], i + 1);
+            }
+            fitted.center(row.view_mut(), &mut work);
+            for j in 0..n {
+                update_mean(&mut reference[j], row[j], i + 1);
             }
         }
-        Self::from_parts(group_index, column_mean)
+        if fitted
+            .column_mean
+            .iter()
+            .chain(&reference)
+            .any(|v| !v.is_finite())
+        {
+            return Err("group kernel centering overflow");
+        }
+        fitted.query_reference = Some(reference);
+        Ok(fitted)
     }
 
     /// Number of rows in the training kernel.
@@ -60,7 +80,8 @@ impl GroupKernelCenterer {
         self.group_size.len()
     }
 
-    /// Training column means used as the global query reference.
+    /// Training column means, rounded to `f64`. For queries, the fit also
+    /// retains the mean of the within-group contrasts before this rounding.
     pub fn column_mean(&self) -> &Vector {
         &self.column_mean
     }
@@ -78,23 +99,42 @@ impl GroupKernelCenterer {
         let n = self.training_len();
         let mut output =
             Matrix::from_shape_fn((n, n), |(i, j)| kernel[[i, j]].midpoint(kernel[[j, i]]));
-        self.center_column_groups(&mut output)?;
-        self.center_row_groups(&mut output)?;
+        self.center_groups(&mut output, Axis(0))?;
+        self.center_groups(&mut output, Axis(1))?;
         Ok(output)
     }
 
     /// Transform query-by-training kernels independently of query siblings.
     /// A zero-row query is permitted.
     pub fn transform_query(&self, kernel: &Matrix) -> Result<Matrix> {
-        if kernel.ncols() != self.training_len() || kernel.iter().any(|v| !v.is_finite()) {
+        if kernel.ncols() != self.training_len() {
             return Err("expected finite query kernel with one column per training row");
         }
+        // Check the subtraction in the public definition even when the
+        // projected form below avoids evaluating it to produce the result.
+        for row in kernel.rows() {
+            if row
+                .iter()
+                .zip(&self.column_mean)
+                .any(|(x, m)| !(x - m).is_finite())
+            {
+                return Err("expected a finite query kernel and finite differences");
+            }
+        }
         let mut output = kernel.clone();
-        for mut row in output.rows_mut() {
-            row -= &self.column_mean;
+        if let Some(reference) = &self.query_reference {
+            // (R - mean_rows(K)) H = R H - mean_rows(K H).
+            self.center_groups(&mut output, Axis(0))?;
+            for mut row in output.rows_mut() {
+                row -= reference;
+            }
+        } else {
+            for mut row in output.rows_mut() {
+                row -= &self.column_mean;
+            }
+            self.center_groups(&mut output, Axis(0))?;
         }
         finite(&output)?;
-        self.center_column_groups(&mut output)?;
         Ok(output)
     }
 
@@ -104,14 +144,21 @@ impl GroupKernelCenterer {
             return Err("expected one finite target row per training row");
         }
         let mut output = targets.clone();
-        self.center_row_groups(&mut output)?;
+        self.center_groups(&mut output, Axis(1))?;
         Ok(output)
     }
 
-    fn from_parts(group_index: Vec<usize>, column_mean: Vector) -> Result<Self> {
+    fn from_parts(
+        group_index: Vec<usize>,
+        column_mean: Vector,
+        query_reference: Option<Vector>,
+    ) -> Result<Self> {
         if group_index.is_empty()
             || column_mean.len() != group_index.len()
             || column_mean.iter().any(|v| !v.is_finite())
+            || query_reference
+                .as_ref()
+                .is_some_and(|r| r.len() != group_index.len() || r.iter().any(|v| !v.is_finite()))
         {
             return Err("invalid fitted group kernel state");
         }
@@ -127,37 +174,61 @@ impl GroupKernelCenterer {
         Ok(Self {
             group_index,
             column_mean,
+            query_reference,
             group_size,
         })
     }
 
-    fn center_column_groups(&self, matrix: &mut Matrix) -> Result<()> {
-        let mut means = vec![0.; self.group_count()];
-        for mut row in matrix.rows_mut() {
-            means.fill(0.);
-            for (j, &group) in self.group_index.iter().enumerate() {
-                means[group] += row[j] / self.group_size[group] as f64;
-            }
-            for (j, &group) in self.group_index.iter().enumerate() {
-                row[j] -= means[group];
-            }
+    fn center_groups(&self, matrix: &mut Matrix, axis: Axis) -> Result<()> {
+        let mut work = vec![Center::default(); self.group_count()];
+        for values in matrix.axis_iter_mut(axis) {
+            self.center(values, &mut work);
         }
         finite(matrix)
     }
 
-    fn center_row_groups(&self, matrix: &mut Matrix) -> Result<()> {
-        let mut means = vec![0.; self.group_count()];
-        for mut column in matrix.columns_mut() {
-            means.fill(0.);
-            for (i, &group) in self.group_index.iter().enumerate() {
-                means[group] += column[i] / self.group_size[group] as f64;
-            }
-            for (i, &group) in self.group_index.iter().enumerate() {
-                column[i] -= means[group];
+    fn center(&self, mut values: ArrayViewMut1<'_, f64>, work: &mut [Center]) {
+        // A local origin keeps the fractional mean of a small contrast.
+        // Use the group member nearest zero, or zero itself for mixed signs
+        // so subtraction cannot overflow even at opposite finite extremes.
+        work.fill(Center {
+            origin: f64::NAN,
+            offset: 0.,
+        });
+        for (&v, &g) in values.iter().zip(&self.group_index) {
+            let origin = &mut work[g].origin;
+            if origin.is_nan() {
+                *origin = v;
+            } else if v.is_sign_negative() != origin.is_sign_negative() {
+                *origin = 0.;
+            } else if v.abs() < origin.abs() {
+                *origin = v;
             }
         }
-        finite(matrix)
+        for (&v, &g) in values.iter().zip(&self.group_index) {
+            work[g].offset += (v - work[g].origin) / self.group_size[g] as f64;
+        }
+        for (v, &g) in values.iter_mut().zip(&self.group_index) {
+            *v = (*v - work[g].origin) - work[g].offset;
+        }
     }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Center {
+    origin: f64,
+    offset: f64,
+}
+
+fn update_mean(mean: &mut f64, value: f64, count: usize) {
+    let delta = value - *mean;
+    let n = count as f64;
+    // The mean of identical values stays fixed, even at f64::MAX.
+    *mean += if delta.is_finite() {
+        delta / n
+    } else {
+        value / n - *mean / n
+    };
 }
 
 fn check_training(kernel: &Matrix) -> Result<()> {
@@ -192,8 +263,11 @@ impl<'de> serde::Deserialize<'de> for GroupKernelCenterer {
         struct State {
             group_index: Vec<usize>,
             column_mean: Vector,
+            #[serde(default)]
+            query_reference: Option<Vector>,
         }
         let state = State::deserialize(d)?;
-        Self::from_parts(state.group_index, state.column_mean).map_err(serde::de::Error::custom)
+        Self::from_parts(state.group_index, state.column_mean, state.query_reference)
+            .map_err(serde::de::Error::custom)
     }
 }

@@ -25,6 +25,13 @@ queries use the query rule. Use the same training kernel for `fit` and
 `transform_training` when pairing those contrasts with transformed queries.
 The fitted object does not retain the original kernel or test its identity.
 
+Subtracting a rounded mean can erase a contrast: the mean of `2^52` and
+`2^52 + 1` rounds to `2^52`, even though the centered values are `−0.5`
+and `0.5`. The implementation subtracts a local origin within each group
+before averaging. For queries it evaluates the equivalent expression
+`R H − 1 mean_rows(K H)`. The fit keeps this projected reference alongside
+the ordinary `column_mean()` values.
+
 ## Small example
 
 ```rust
@@ -75,8 +82,9 @@ O(mn) time for `m` queries, and fitted state takes O(n) space. The algorithm
 uses group accumulators rather than a dense projector, and returned matrices
 occupy their usual dense output space. These are complexity properties, not
 measured speedup claims. With the `serde` feature, a checkpoint validates
-group indices and the finite training means before restoring the fitted
-state.
+group indices and the length and finiteness of both reference vectors.
+Older JSON checkpoints with only `column_mean` still load and use their
+stored precision. Refit to recover small contrasts from the original kernel.
 
 Run the focused checks with:
 

@@ -306,6 +306,11 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
     ) -> Result<(TargetMap<T>, Option<Matrix>)> {
         let (n, p) = x.dim();
         let t = self.validate(x, y)?;
+        // Fixed regression needs sums, not variances. Use the same exact fold
+        // totals as a unit-weight fit, including for inferred continuous data.
+        if let (TargetType::Continuous, Some(smooth)) = (t.kind, self.smooth) {
+            return self.learn_fixed(x, &t, split, smooth, &Vector::ones(1));
+        }
         let width = if t.kind == TargetType::Multiclass {
             t.classes.len()
         } else {

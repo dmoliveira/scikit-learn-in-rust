@@ -31,6 +31,9 @@ pub enum SplineExtrapolation {
 /// Expand each feature independently. With `include_bias`, bases for each
 /// nonconstant feature sum to one. Drop the last basis for a model with an
 /// intercept. Periodic bases identify the two ends of the training interval.
+/// At a repeated upper quantile, nonperiodic bases use the left limit of the
+/// last nonempty interval. This preserves the unit sum where scikit-learn
+/// 1.10.0 can return an all-zero block.
 ///
 /// ```
 /// use sklearn_rust::{array, preprocessing::{SplineExtrapolation, SplineTransformer}};
@@ -266,7 +269,14 @@ impl SplineMap {
                 SplineExtrapolation::Continue => (v, 0.),
                 _ => (edge, 0.),
             };
-            let start = base[1..end].partition_point(|&b| b <= x);
+            // Continue can evaluate outside the knots. Choose the span at the
+            // nearest edge but evaluate its polynomial at the requested x.
+            let interior = &base[1..end];
+            let start = if x >= hi {
+                interior.partition_point(|&b| b < hi)
+            } else {
+                interior.partition_point(|&b| b <= x.max(lo))
+            };
             basis(t, start + d, x, tangent, work);
             // Fold periodic columns before dropping the bias. When the
             // degree equals the period in spans, both ends hit one column.

@@ -1,11 +1,12 @@
-//! Fixed-smoothing weighted regression with explicitly assigned folds.
-use super::{Split, TargetEncoder, TargetMap, TargetType, compare};
+//! Fixed-smoothing regression with explicit or implicit unit weights.
+use super::{Split, TargetEncoder, TargetMap, TargetType, Targets, compare};
 use crate::{
     Array2, Labels, Matrix, Result, Vector,
     binary_units::{common_unit, integer, scaled},
     sample_weight::{self, Rules},
 };
 use libm::scalbn;
+use ndarray::ArrayView1;
 use num_bigint::{BigInt, Sign};
 
 // Exact binary units keep both products and fold complements independent of
@@ -60,7 +61,7 @@ fn ratio(numerator: &BigInt, denominator: &BigInt, unit: i32) -> f64 {
 fn aggregate(
     rows: &[usize],
     folds: &Labels,
-    mass: &[BigInt],
+    mass: ArrayView1<'_, BigInt>,
     sums: &[BigInt],
     scratch: &mut Vec<(usize, Moments, Moments)>,
     mut exclude: impl FnMut(&[usize], usize, &Moments),
@@ -155,31 +156,45 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
             }
         };
         let t = self.validate(x, y)?;
+        sample_weight::check(Some(weights), x.nrows(), Rules::POSITIVE)?;
+        self.learn_fixed(x, &t, split, smooth, weights)
+    }
+
+    pub(super) fn learn_fixed(
+        &self,
+        x: &Array2<T>,
+        t: &Targets<'_>,
+        split: Split<'_>,
+        smooth: f64,
+        weights: &Vector,
+    ) -> Result<(TargetMap<T>, Option<Matrix>)> {
         let (n, p) = x.dim();
-        sample_weight::check(Some(weights), n, Rules::POSITIVE)?;
         let training = !matches!(split, Split::Full);
-        let folds = self.partition(&t, split)?;
+        let folds = self.partition(t, split)?;
         let count = folds.iter().max().unwrap() + 1;
         if p > isize::MAX as usize / size_of::<f64>() / n {
             return Err("encoded design too wide");
         }
 
         let weight_unit = common_unit(weights.iter().copied().chain([smooth])).unwrap();
-        let target_unit = common_unit(y.iter().copied()).unwrap();
+        let target_unit = common_unit(t.y.iter().copied()).unwrap();
         let smooth = integer(smooth, weight_unit);
-        let mass: Vec<_> = weights.iter().map(|&w| integer(w, weight_unit)).collect();
-        let sums: Vec<_> = y
-            .iter()
-            .zip(&mass)
-            .map(|(&v, w)| integer(v, target_unit) * w)
-            .collect();
+        // The unweighted path broadcasts a single exact unit across all rows.
+        // User-supplied weights have already been checked for length n.
+        let mass = weights.mapv(|w| integer(w, weight_unit));
+        let mass = mass.broadcast(n).unwrap();
+        let sums: Vec<_> =
+            t.y.iter()
+                .zip(&mass)
+                .map(|(&v, w)| integer(v, target_unit) * w)
+                .collect();
 
         let mut output = training.then(|| Matrix::zeros((p, n)));
         let mut order: Vec<_> = (0..n).collect();
         order.sort_unstable_by_key(|&i| (folds[i], i));
         let mut priors = vec![Moments::default(); count];
         let mut scratch = Vec::new();
-        let global = aggregate(&order, &folds, &mass, &sums, &mut scratch, |_, f, m| {
+        let global = aggregate(&order, &folds, mass, &sums, &mut scratch, |_, f, m| {
             priors[f] = m.clone()
         });
         if training && priors.iter().any(Moments::empty) {
@@ -204,26 +219,19 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
                 } else {
                     Some(idx)
                 };
-                let all = aggregate(
-                    rows,
-                    &folds,
-                    &mass,
-                    &sums,
-                    &mut scratch,
-                    |held, f, train| {
-                        if let Some(z) = &mut output {
-                            let prior = &priors[f];
-                            let estimate = if code.is_some() {
-                                train.estimate(prior, &smooth, target_unit)
-                            } else {
-                                prior.mean(target_unit)
-                            };
-                            for &i in held {
-                                z[[j, i]] = estimate;
-                            }
+                let all = aggregate(rows, &folds, mass, &sums, &mut scratch, |held, f, train| {
+                    if let Some(z) = &mut output {
+                        let prior = &priors[f];
+                        let estimate = if code.is_some() {
+                            train.estimate(prior, &smooth, target_unit)
+                        } else {
+                            prior.mean(target_unit)
+                        };
+                        for &i in held {
+                            z[[j, i]] = estimate;
                         }
-                    },
-                );
+                    }
+                });
                 if let Some(k) = code {
                     table[[k, 0]] = all.estimate(&global, &smooth, target_unit);
                 }

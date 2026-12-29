@@ -4,6 +4,60 @@ use sklearn_rust::{
 };
 
 #[test]
+fn cancelling_targets_keep_the_same_prior_and_fold_complements() -> Result<()> {
+    let x = array![["A"], ["A"], ["A"], ["A"], ["A"]];
+    let query = array![["A"], ["new"]];
+    let unit = Vector::ones(5);
+    for power in [40, 52, 100] {
+        let a = 2f64.powi(power);
+        for [u, v, w] in [
+            [a, 1., -a],
+            [a, -a, 1.],
+            [1., a, -a],
+            [1., -a, a],
+            [-a, a, 1.],
+            [-a, 1., a],
+        ] {
+            let y = array![u, v, w, 0., 0.];
+            for smooth in [0., 2.5] {
+                let cfg = TargetEncoder {
+                    target_type: TargetType::Continuous,
+                    smooth: Some(smooth),
+                    cv: 2,
+                    shuffle: false,
+                    ..Default::default()
+                };
+                let full = cfg.fit(&x, &y)?;
+                assert_eq!(full.target_mean(), &array![0.2]);
+                assert_eq!(full.transform(&query)?, array![[0.2], [0.2]]);
+                let (_, auto) = cfg.fit_transform(&x, &y)?;
+                assert_eq!(auto.column(0), array![0., 0., 0., 1. / 3., 1. / 3.]);
+                // Exercise one fold, merging three folds, and a middle holdout.
+                for folds in [
+                    array![0, 0, 0, 1, 1],
+                    array![0, 1, 2, 3, 3],
+                    array![0, 2, 2, 1, 1],
+                ] {
+                    let (map, z) = cfg.fit_transform_with_folds(&x, &y, &folds)?;
+                    let (_, weighted) =
+                        cfg.fit_transform_with_folds_weighted(&x, &y, &folds, &unit)?;
+                    assert_eq!(map.target_mean(), full.target_mean());
+                    assert_eq!(map.transform(&query)?, full.transform(&query)?);
+                    assert_eq!(z, weighted);
+                    let (_, changed) =
+                        cfg.fit_transform_with_folds(&x, &array![u, v, w, -1e120, 1e-120], &folds)?;
+                    for i in [3, 4] {
+                        assert_eq!(z[[i, 0]], 1. / 3.);
+                        assert_eq!(changed.row(i), z.row(i));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn empirical_bayes_is_invariant_to_small_target_units() -> Result<()> {
     let x = array![
         [0.],
