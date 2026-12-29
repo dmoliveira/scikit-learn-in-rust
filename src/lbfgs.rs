@@ -38,15 +38,33 @@ fn subgradient(g: f64, w: f64, l1: f64) -> f64 {
     }
 }
 
+/// Positive definite initial inverse Hessian for the two-loop recursion.
+/// Both operations act on the original parameter coordinates.
+pub(super) trait InitialInverse {
+    fn apply(&self, v: &mut [f64]);
+    fn quadratic(&self, v: &[f64]) -> f64;
+}
+
 // The two-loop recursion stores a fixed number of vectors, never a square Hessian.
-fn direction(history: &mut VecDeque<Pair>, gradient: &[f64]) -> Vec<f64> {
+fn direction(
+    history: &mut VecDeque<Pair>,
+    gradient: &[f64],
+    initial: Option<&dyn InitialInverse>,
+) -> Vec<f64> {
     let mut d = gradient.to_vec();
     for pair in history.iter_mut().rev() {
         pair.alpha = dot(&pair.step, &d) / pair.curvature;
         add(&mut d, -pair.alpha, &pair.change);
     }
+    if let Some(h) = initial {
+        h.apply(&mut d);
+    }
     if let Some(pair) = history.back() {
-        let scale = pair.curvature / dot(&pair.change, &pair.change);
+        let norm2 = match initial {
+            Some(h) => h.quadratic(&pair.change),
+            None => dot(&pair.change, &pair.change),
+        };
+        let scale = pair.curvature / norm2;
         for v in &mut d {
             *v *= scale;
         }
@@ -72,13 +90,26 @@ pub(super) fn minimize(
 /// The evaluator supplies only the smooth part. Keep curvature pairs smooth
 /// but use the minimum-norm subgradient for descent and stopping.
 pub(super) fn minimize_l1(
+    params: Vec<f64>,
+    max_iter: usize,
+    tol: f64,
+    width: usize,
+    l1: f64,
+    evaluate: impl FnMut(&[f64], &mut [f64]) -> f64,
+) -> Result<Solution> {
+    minimize_with_inverse(params, max_iter, tol, width, l1, None, evaluate)
+}
+
+pub(super) fn minimize_with_inverse(
     mut params: Vec<f64>,
     max_iter: usize,
     tol: f64,
     width: usize,
     l1: f64,
+    initial: Option<&dyn InitialInverse>,
     mut evaluate: impl FnMut(&[f64], &mut [f64]) -> f64,
 ) -> Result<Solution> {
+    debug_assert!(initial.is_none() || l1 == 0.);
     let width = if l1 == 0. { 0 } else { width };
     let mut objective = |w: &[f64], g: &mut [f64]| {
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
@@ -109,7 +140,7 @@ pub(super) fn minimize_l1(
         if iterations >= max_iter || norm <= tol {
             break norm;
         }
-        let mut d = direction(&mut history, g);
+        let mut d = direction(&mut history, g, initial);
         for j in 0..width {
             if d[j] * g[j] >= 0. {
                 d[j] = 0.;
@@ -118,7 +149,7 @@ pub(super) fn minimize_l1(
         let mut slope = dot(g, &d);
         if !slope.is_finite() || slope >= 0. {
             history.clear();
-            d = direction(&mut history, g);
+            d = direction(&mut history, g, None);
             slope = dot(g, &d);
         }
         if !slope.is_finite() {
@@ -251,7 +282,7 @@ pub(super) fn minimize_bounded<T>(
         if iterations >= max_iter || norm <= tol {
             break norm;
         }
-        let mut d = direction(&mut history, &g);
+        let mut d = direction(&mut history, &g, None);
         for i in 0..n {
             if g[i] == 0.
                 || (params[i] <= lower[i] && d[i] < 0.)

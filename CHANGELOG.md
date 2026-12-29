@@ -23,6 +23,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#859](https://github.com/dmoliveira/scikit-learn-in-rust/issues/859)).
 - Rust crossed paired-regression plans can report the fixed-forecast change
   after leaving out each observed intersection or axis group (#824).
+- Rust `LogisticRegression::fit_with_preconditioner` can center and scale
+  search directions for binary CSR L2 fits. The experimental method reports
+  the selected preconditioner and objective evaluation count
+  ([#835](https://github.com/dmoliveira/scikit-learn-in-rust/issues/835)).
 - Rust `ranked_decision_costs` reports realized shortlist costs and per-row
   excess against an observed oracle. See the
   [five-job example](https://dmoliveira.github.io/scikit-learn-in-rust/research/decision-cost.md)
