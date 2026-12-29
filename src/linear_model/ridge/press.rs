@@ -1,9 +1,11 @@
 //! Centered products for ridge fits and prediction sum of squares (PRESS).
-//! A single eigensystem supplies all deleted residuals and penalties.
+//! Share an eigensystem across penalties; refit unstable primal deletions.
 use super::{MultiLinearModel, RegressionData, RidgeCV, RidgeSelection};
 use crate::{
-    Matrix, Result, Vector, covariance::symmetric_eigen, csr::Features,
-    linear_model::least_squares::Centering, metrics::pairwise,
+    Matrix, Result, Vector,
+    covariance::symmetric_eigen,
+    csr::Features,
+    linear_model::least_squares::{Centering, Mean},
 };
 use nalgebra::DMatrix;
 use ndarray::{Array3, ArrayView1, ArrayView2, ArrayViewMut2, Zip, linalg::general_mat_mul, s};
@@ -15,13 +17,17 @@ fn center_rows(
     mut block: ArrayViewMut2<'_, f64>,
     rows: ArrayView2<'_, f64>,
     roots: ArrayView1<'_, f64>,
-    mean: &Vector,
+    mean: &Mean,
     start: usize,
     indices: Option<&[usize]>,
 ) {
     if indices.is_none()
-        && let (Some(dst), Some(src), Some(offset)) =
-            (block.as_slice_mut(), rows.as_slice(), mean.as_slice())
+        && let (Some(dst), Some(src), Some(offset), Some(tail)) = (
+            block.as_slice_mut(),
+            rows.as_slice(),
+            mean.high.as_slice(),
+            mean.low.as_slice(),
+        )
     {
         let width = offset.len();
         let input = src[start * width..].chunks_exact(width);
@@ -29,8 +35,8 @@ fn center_rows(
             if root == 0. {
                 out.fill(0.);
             } else {
-                for ((v, &x), &m) in out.iter_mut().zip(row).zip(offset) {
-                    *v = root * (x - m);
+                for (((v, &x), &m), &t) in out.iter_mut().zip(row).zip(offset).zip(tail) {
+                    *v = root * ((x - m) - t);
                 }
             }
         }
@@ -44,8 +50,9 @@ fn center_rows(
             let src = rows.row(indices.map_or(start + i, |ids| ids[start + i]));
             Zip::from(dst)
                 .and(src)
-                .and(mean)
-                .for_each(|v, &x, &m| *v = root * (x - m));
+                .and(&mean.high)
+                .and(&mean.low)
+                .for_each(|v, &x, &m, &t| *v = root * ((x - m) - t));
         }
     }
 }
@@ -118,7 +125,7 @@ impl TallRidge {
         // Cholesky reads only the lower triangle.
         let solution = shifted.cholesky()?.solve(&self.rhs);
         let coef = Matrix::from_shape_fn((p, solution.ncols()), |ij| solution[ij]).reversed_axes();
-        MultiLinearModel::from_centered(coef, &self.center.mx, self.center.my.clone()).ok()
+        self.center.model(coef).ok()
     }
 }
 
@@ -152,11 +159,7 @@ fn products(
                 if dual {
                     for ((j, i), v) in a.indexed_iter_mut() {
                         let j = start + j;
-                        *v = if c.root[i] == 0. {
-                            0.
-                        } else {
-                            c.root[i] * (x[[i, j]] - c.mx[j])
-                        };
+                        *v = c.mx.weighted(j, x[[i, j]], c.root[i]);
                     }
                 } else {
                     let roots = c.root.slice(s![start..start + size]);
@@ -183,14 +186,28 @@ fn products(
             }
         }
         Features::Sparse(a) if dual => {
-            let offsets = Vector::from_shape_fn(n, |i| a.row(i).map(|(j, v)| v * c.mx[j]).sum());
-            let center = c.mx.dot(&c.mx);
+            let offsets = Vector::from_shape_fn(n, |i| {
+                if c.root[i] == 0. {
+                    return 0.;
+                }
+                a.row(i).map(|(j, v)| v * c.implicit[j]).sum()
+            });
+            let center = c.implicit.dot(&c.implicit);
             for i in 0..n {
                 for j in 0..=i {
                     if c.root[i] == 0. || c.root[j] == 0. {
                         continue;
                     }
-                    let dot = pairwise::sum(x, i, x, j, |v, w| v * w);
+                    // Intersect supports. Complete columns have already
+                    // contributed their means inside the stored products.
+                    let mut right = a.row(j).peekable();
+                    let mut dot = 0.;
+                    for (k, v) in a.row(i) {
+                        while right.next_if(|&(l, _)| l < k).is_some() {}
+                        if let Some((_, w)) = right.next_if(|&(l, _)| l == k) {
+                            dot += c.stored(k, v) * c.stored(k, w);
+                        }
+                    }
                     let value = c.root[i] * c.root[j] * (dot - offsets[i] - offsets[j] + center);
                     gram[[i, j]] = value;
                     gram[[j, i]] = value;
@@ -204,16 +221,17 @@ fn products(
                     continue;
                 }
                 for (j, x) in a.row(i) {
+                    let x = c.stored(j, x);
                     rhs.row_mut(j).scaled_add(r * x, &b.row(i));
                     for (l, y) in a.row(i) {
-                        gram[[j, l]] += (r * x) * (r * y);
+                        gram[[j, l]] += (r * x) * (r * c.stored(l, y));
                     }
                 }
             }
             let mass = c.root.dot(&c.root);
             let offset = c.root.dot(&b);
-            for (j, &m) in c.mx.iter().enumerate() {
-                gram.row_mut(j).scaled_add(-mass * m, &c.mx);
+            for (j, &m) in c.implicit.iter().enumerate() {
+                gram.row_mut(j).scaled_add(-mass * m, &c.implicit);
                 rhs.row_mut(j).scaled_add(-m, &offset);
             }
         }
@@ -235,9 +253,9 @@ fn coefficients(
             if r != 0. {
                 x.visit(i, |j, a| {
                     let value = if matches!(x, Features::Dense(_)) {
-                        a - c.mx[j]
+                        c.mx.delta(j, a)
                     } else {
-                        a
+                        c.stored(j, a)
                     };
                     coef.column_mut(j).scaled_add(r * value, &solution.row(i))
                 });
@@ -246,18 +264,14 @@ fn coefficients(
         if matches!(x, Features::Sparse(_)) {
             let offset = c.root.dot(&solution);
             for (mut row, &s) in coef.rows_mut().into_iter().zip(&offset) {
-                row.scaled_add(-s, &c.mx);
+                row.scaled_add(-s, &c.implicit);
             }
         }
         coef
     } else {
         solution.reversed_axes()
     };
-    let intercept = &c.my - &coef.dot(&c.mx);
-    if coef.iter().chain(&intercept).any(|v| !v.is_finite()) {
-        return Err("ridge coefficients overflow; rescale data");
-    }
-    Ok(MultiLinearModel { coef, intercept })
+    c.model(coef)
 }
 
 pub(super) fn fit(
@@ -394,7 +408,7 @@ fn blocked(
                 }
             }
             for (t, fit) in row.chunks_exact(count).enumerate() {
-                let target = root * (y[t] - c.my[t]);
+                let target = root * c.my.delta(t, y[t]);
                 let offset = if opts.alpha_per_target { t * count } else { 0 };
                 let sums = &mut totals[offset..offset + count];
                 let losses = fit
@@ -452,11 +466,7 @@ fn deleted(
     let mut scores = Matrix::zeros((inverse.nrows(), if opts.alpha_per_target { k } else { 1 }));
     let mut q = Vector::zeros(dim);
     let mut residual = Vector::zeros(k);
-    let mean = if dual {
-        Vector::zeros(dim)
-    } else {
-        c.mx.dot(vectors)
-    };
+    let mean = (!dual && matches!(data.x, Features::Sparse(_))).then(|| c.implicit.dot(vectors));
     for (i, &r) in c.root.iter().enumerate() {
         if r == 0. {
             continue;
@@ -468,16 +478,16 @@ fn deleted(
         } else {
             match data.x {
                 Features::Sparse(x) => {
-                    q.assign(&mean);
+                    q.assign(mean.as_ref().unwrap());
                     q *= -r;
                     for (j, x) in x.row(i) {
-                        q.scaled_add(r * x, &vectors.row(j));
+                        q.scaled_add(r * c.stored(j, x), &vectors.row(j));
                     }
                 }
                 Features::Dense(x) => {
                     q.fill(0.);
                     for (j, &x) in x.row(i).iter().enumerate() {
-                        q.scaled_add(r * (x - c.mx[j]), &vectors.row(j));
+                        q.scaled_add(r * c.mx.delta(j, x), &vectors.row(j));
                     }
                 }
             }
@@ -490,7 +500,8 @@ fn deleted(
                 0.
             } else {
                 residual.assign(&data.y.row(i));
-                residual -= &c.my;
+                residual -= &c.my.high;
+                residual -= &c.my.low;
                 residual *= r;
                 if opts.fit_intercept {
                     1. - r * r / mass
@@ -502,6 +513,26 @@ fn deleted(
                 let f = if dual { q[j] * inv[j] } else { -q[j] * inv[j] };
                 denom += q[j] * f;
                 residual.scaled_add(f, &z.row(j));
+            }
+            // Both the residual and 1 - h lose significant digits near
+            // unit leverage. Once at least half the precision is at risk,
+            // evaluate the held-out row from its own training subset.
+            // The dual denominator is an inverse diagonal, not 1 - h.
+            if !dual && denom < f64::EPSILON.sqrt() {
+                let train: Vec<_> = (0..n).filter(|&j| j != i).collect();
+                let fit = data.ridge(
+                    &train,
+                    opts.fit_intercept,
+                    super::tolerance(data.x),
+                    opts.alphas[a],
+                )?;
+                residual.assign(&fit.intercept);
+                data.x.visit(i, |j, value| {
+                    residual.scaled_add(value, &fit.coef.column(j))
+                });
+                residual -= &data.y.row(i);
+                residual *= r;
+                denom = 1.;
             }
             if !denom.is_finite() || denom <= 0. {
                 return Err("singular ridge deletion; rescale features or increase alpha");

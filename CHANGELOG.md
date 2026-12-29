@@ -224,6 +224,16 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `LinearRegression` and `Ridge` keep constant CSR columns centered,
+  preserve fractional means after a large translation, and retain rows
+  whose relative weight underflows before taking its square root
+  ([#894](https://github.com/dmoliveira/scikit-learn-in-rust/issues/894),
+  [#897](https://github.com/dmoliveira/scikit-learn-in-rust/issues/897),
+  [#900](https://github.com/dmoliveira/scikit-learn-in-rust/issues/900)).
+- `RidgeCV` refits a held-out row when near-unit leverage makes the
+  deleted error unreliable. Small errors can still differ by rounding
+  when subtracting two large predictions
+  ([#896](https://github.com/dmoliveira/scikit-learn-in-rust/issues/896)).
 - Weighted F-beta scores retain the proportions of very small class
   counts, including for fractional beta
   ([#866](https://github.com/dmoliveira/scikit-learn-in-rust/issues/866)).

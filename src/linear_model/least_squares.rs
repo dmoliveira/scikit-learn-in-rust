@@ -8,18 +8,11 @@ use crate::{
     sample_weight::{self, Rules},
 };
 use nalgebra::{DMatrix, Dyn, linalg::SVD};
-use ndarray::{ArrayView2, Zip};
+use ndarray::ArrayView2;
 
+mod center;
+pub(super) use center::{Centering, Mean};
 mod positive;
-
-fn weighted_delta(root: f64, value: f64, mean: f64) -> f64 {
-    // An excluded row must not overflow even when value - mean would.
-    if root == 0. {
-        0.
-    } else {
-        root * (value - mean)
-    }
-}
 
 fn dense_solve(
     design: impl Fn() -> DMatrix<f64>,
@@ -233,32 +226,6 @@ pub(super) struct RegressionData<'a> {
     pub weights: Option<&'a Vector>,
 }
 
-/// Normalize weights before centering. Penalties in the summed objective
-/// must be divided by `scale` as well.
-pub(super) struct Centering {
-    pub root: Vector,
-    pub mx: Vector,
-    pub my: Vector,
-    pub scale: f64,
-}
-
-// Match the weighted loop's first-row offset and summation order without
-// constructing two views per observation. The caller supplies contiguous rows.
-fn dense_mean(values: &[f64], width: usize) -> Vector {
-    let base = &values[..width];
-    let mut sums = vec![0.; width];
-    for row in values.chunks_exact(width) {
-        for ((s, &x), &b) in sums.iter_mut().zip(row).zip(base) {
-            *s += x - b;
-        }
-    }
-    let n = (values.len() / width) as f64;
-    for (s, &b) in sums.iter_mut().zip(base) {
-        *s = *s / n + b;
-    }
-    Vector::from_vec(sums)
-}
-
 impl<'a> RegressionData<'a> {
     pub fn new(
         x: Features<'a>,
@@ -271,85 +238,6 @@ impl<'a> RegressionData<'a> {
         }
         sample_weight::check(weights, y.nrows(), Rules::POSITIVE)?;
         Ok(Self { x, y, weights })
-    }
-
-    pub fn center_all(&self, intercept: bool) -> Result<Centering> {
-        let (n, p) = self.x.shape();
-        if self.weights.is_none()
-            && let Features::Dense(x) = self.x
-            && let (Some(x), Some(y)) = (x.as_slice(), self.y.as_slice())
-        {
-            let k = self.y.ncols();
-            let (mx, my) = if intercept {
-                (dense_mean(x, p), dense_mean(y, k))
-            } else {
-                (Vector::zeros(p), Vector::zeros(k))
-            };
-            if mx.iter().chain(&my).any(|v| !v.is_finite()) {
-                return Err("weighted centering overflow");
-            }
-            return Ok(Centering {
-                root: Vector::ones(n),
-                mx,
-                my,
-                scale: 1.,
-            });
-        }
-        self.center(&(0..n).collect::<Vec<_>>(), intercept)
-    }
-
-    pub fn center(&self, rows: &[usize], intercept: bool) -> Result<Centering> {
-        let (p, k) = (self.x.shape().1, self.y.ncols());
-        let mut root = Vector::from_iter(rows.iter().map(|&i| self.weights.map_or(1., |w| w[i])));
-        let largest = root.iter().copied().fold(0., f64::max);
-        if largest == 0. {
-            return Err("selected rows have zero mass");
-        }
-        root /= largest;
-        let mut mx = Vector::zeros(p);
-        let mut my = Vector::zeros(k);
-        if intercept {
-            let mass = root.sum();
-            let first = rows[root.iter().position(|v| *v > 0.).unwrap()];
-            for (&i, &w) in rows.iter().zip(&root) {
-                if w == 0. {
-                    continue;
-                }
-                match self.x {
-                    Features::Dense(x) => {
-                        Zip::from(&mut mx)
-                            .and(x.row(i))
-                            .and(x.row(first))
-                            .for_each(|m, &v, &base| *m += w * (v - base));
-                    }
-                    Features::Sparse(x) => {
-                        for (j, v) in x.row(i) {
-                            mx[j] += w * v;
-                        }
-                    }
-                }
-                Zip::from(&mut my)
-                    .and(self.y.row(i))
-                    .and(self.y.row(first))
-                    .for_each(|m, &v, &base| *m += w * (v - base));
-            }
-            mx /= mass;
-            my /= mass;
-            if let Features::Dense(x) = self.x {
-                mx += &x.row(first);
-            }
-            my += &self.y.row(first);
-        }
-        root.mapv_inplace(f64::sqrt);
-        if mx.iter().chain(&my).any(|v| !v.is_finite()) {
-            return Err("weighted centering overflow");
-        }
-        Ok(Centering {
-            root,
-            mx,
-            my,
-            scale: largest,
-        })
     }
 
     pub fn solve(&self, rows: &[usize], intercept: bool, tol: f64) -> Result<MultiLinearModel> {
@@ -379,35 +267,30 @@ impl<'a> RegressionData<'a> {
             return Err("expected positive finite tolerance and nonnegative finite alpha");
         }
         let (n, p, k) = (rows.len(), self.x.shape().1, self.y.ncols());
-        let Centering {
-            root,
-            mx,
-            my,
-            scale,
-        } = self.center(rows, intercept)?;
-        let damp = alpha.sqrt() / scale.sqrt();
+        let c = self.center(rows, intercept)?;
+        let root = &c.root;
+        let damp = alpha.sqrt() / c.scale.sqrt();
         if !damp.is_finite() {
             return Err("ridge penalty overflow; rescale weights");
         }
-        let centered = |i: usize, j: usize| weighted_delta(root[i], self.y[[rows[i], j]], my[j]);
+        let centered = |i: usize, j: usize| c.my.weighted(j, self.y[[rows[i], j]], root[i]);
         let mut reports = Vec::new();
         let coef = match self.x {
             Features::Dense(x) => {
-                let design = || {
-                    DMatrix::from_fn(n, p, |i, j| weighted_delta(root[i], x[[rows[i], j]], mx[j]))
-                };
+                let design =
+                    || DMatrix::from_fn(n, p, |i, j| c.mx.weighted(j, x[[rows[i], j]], root[i]));
                 let solution = dense_solve(design, DMatrix::from_fn(n, k, centered), tol, damp)?;
                 Matrix::from_shape_fn((k, p), |(i, j)| solution[(j, i)])
             }
             Features::Sparse(x) => {
                 let apply = |v: &Vector, u: &mut Vector, scale: f64| {
-                    let offset = mx.dot(v);
+                    let offset = c.implicit.dot(v);
                     for (i, &row) in rows.iter().enumerate() {
                         if root[i] == 0. {
                             u[i] = 0.;
                             continue;
                         }
-                        let dot = x.row(row).map(|(j, a)| a * v[j]).sum::<f64>();
+                        let dot = x.row(row).map(|(j, a)| c.stored(j, a) * v[j]).sum::<f64>();
                         u[i] = scale * u[i] + root[i] * (dot - offset);
                     }
                     // Append sqrt(alpha) I implicitly. This also keeps the
@@ -422,13 +305,16 @@ impl<'a> RegressionData<'a> {
                     *v *= scale;
                     let mut sum = 0.;
                     for (i, &row) in rows.iter().enumerate() {
-                        let c = root[i] * u[i];
-                        sum += c;
+                        if root[i] == 0. {
+                            continue;
+                        }
+                        let factor = root[i] * u[i];
+                        sum += factor;
                         for (j, a) in x.row(row) {
-                            v[j] += c * a;
+                            v[j] += factor * c.stored(j, a);
                         }
                     }
-                    v.scaled_add(-sum, &mx);
+                    v.scaled_add(-sum, &c.implicit);
                     if damp != 0. {
                         for j in 0..p {
                             v[j] += damp * u[n + j];
@@ -450,7 +336,7 @@ impl<'a> RegressionData<'a> {
                 coef
             }
         };
-        Ok((MultiLinearModel::from_centered(coef, &mx, my)?, reports))
+        Ok((c.model(coef)?, reports))
     }
 }
 

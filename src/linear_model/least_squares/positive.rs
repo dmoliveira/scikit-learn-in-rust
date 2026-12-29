@@ -1,6 +1,6 @@
 //! Lawson–Hanson nonnegative least squares on the weighted, centered design.
 //! Reuse the incremental QR from pursuit and LARS, including column deletion.
-use super::{LinearRegression, MultiLinearModel, RegressionData, weighted_delta};
+use super::{LinearRegression, MultiLinearModel, RegressionData};
 use crate::{
     Matrix, Result, Vector,
     linear_model::active::{Active, Design},
@@ -24,9 +24,8 @@ impl LinearRegression {
         let root = &mut center.root;
         let contributors = root.iter().filter(|&&v| v > 0.).count();
         let rank = p.min(contributors - usize::from(fit_intercept));
-        let mut a = Matrix::from_shape_fn((n, p), |(i, j)| {
-            weighted_delta(root[i], x[[i, j]], center.mx[j])
-        });
+        let mut a =
+            Matrix::from_shape_fn((n, p), |(i, j)| center.mx.weighted(j, x[[i, j]], root[i]));
         // Keep the QR norms and correlations in range, even when different
         // features have very different units. Constant columns stay zero.
         let mut units = Vector::ones(p);
@@ -42,8 +41,7 @@ impl LinearRegression {
         }
         let mut coef = Matrix::zeros((y.ncols(), p));
         for (k, mut slopes) in coef.rows_mut().into_iter().enumerate() {
-            let mut b =
-                Vector::from_shape_fn(n, |i| weighted_delta(root[i], y[[i, k]], center.my[k]));
+            let mut b = Vector::from_shape_fn(n, |i| center.my.weighted(k, y[[i, k]], root[i]));
             let target_unit = normalize(b.view_mut())?;
             let design = Design::new((&a).into(), &b, false, 0..0)?;
             let (columns, values) = solve(&design, &units, rank)?;
@@ -56,7 +54,7 @@ impl LinearRegression {
                 };
             }
         }
-        MultiLinearModel::from_centered(coef, &center.mx, center.my)
+        center.model(coef)
     }
 }
 
