@@ -1275,6 +1275,17 @@ smoothing are not supported by these methods.
 [Weighted and fold-complement checks →](tests/weighted_target_encoding.rs)
 · [Exact-fraction reference →](benchmarks/check_weighted_target.py)
 
+To distinguish an estimate backed by many observations from a fallback,
+`fit_transform_with_folds_and_support` returns a `TargetEncoding` with
+`values` and `support` matrices. Each support is the matching category's
+weight outside the row's fold, before smoothing. For new rows use the
+returned `WeightedTargetMap::transform_with_support`, which counts all
+training folds. `fit_weighted_with_stats` builds the same map without
+cross-fitting. These opt-in methods retain sums and weights per category.
+A requested support above `f64::MAX` returns an error; ordinary mean-only
+queries via `map().transform` still work.
+[Support examples →](tests/target_support.rs)
+
 ```rust
 use sklearn_rust::{array, preprocessing::{DropCategory, OneHotEncoder}};
 

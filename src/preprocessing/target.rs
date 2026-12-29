@@ -8,6 +8,7 @@ use crate::{
 use std::cmp::Ordering;
 
 mod weighted;
+pub use weighted::{TargetEncoding, WeightedTargetMap};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TargetType {
@@ -309,7 +310,7 @@ impl<T: PartialOrd + Clone> TargetEncoder<T> {
         // Fixed regression needs sums, not variances. Use the same exact fold
         // totals as a unit-weight fit, including for inferred continuous data.
         if let (TargetType::Continuous, Some(smooth)) = (t.kind, self.smooth) {
-            return self.learn_fixed(x, &t, split, smooth, &Vector::ones(1));
+            return self.learn_fixed(x, &t, split, smooth, &Vector::ones(1), None);
         }
         let width = if t.kind == TargetType::Multiclass {
             t.classes.len()
@@ -426,19 +427,30 @@ impl<T: PartialOrd> TargetMap<T> {
         self.target_type
     }
 
-    pub fn transform(&self, x: &Array2<T>) -> Result<Matrix> {
-        let width = self.means.len();
+    fn check_input(&self, x: &Array2<T>) -> Result<()> {
         if x.is_empty()
             || x.ncols() != self.categories.len()
-            || width > isize::MAX as usize / size_of::<f64>() / x.len()
+            || self.means.len() > isize::MAX as usize / size_of::<f64>() / x.len()
         {
             return Err("invalid target encoding dimensions");
         }
+        Ok(())
+    }
+
+    fn lookup(&self, j: usize, key: &T) -> Option<usize> {
+        self.categories[j]
+            .binary_search_by(|a| compare(a, key))
+            .ok()
+    }
+
+    pub fn transform(&self, x: &Array2<T>) -> Result<Matrix> {
+        self.check_input(x)?;
+        let width = self.means.len();
         let mut z = Matrix::zeros((x.nrows(), x.ncols() * width));
         for ((i, j), v) in x.indexed_iter() {
-            let row = match self.categories[j].binary_search_by(|a| compare(a, v)) {
-                Ok(k) => self.encodings[j].row(k),
-                Err(_) => self.means.view(),
+            let row = match self.lookup(j, v) {
+                Some(k) => self.encodings[j].row(k),
+                None => self.means.view(),
             };
             for (c, &y) in row.iter().enumerate() {
                 z[[i, j * width + c]] = y;
