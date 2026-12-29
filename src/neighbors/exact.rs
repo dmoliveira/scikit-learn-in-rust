@@ -5,6 +5,9 @@ use crate::{
 };
 use ndarray::ArrayViewMut1;
 
+mod average;
+pub(crate) use average::neighbor_mean;
+
 #[cfg(feature = "full")]
 pub use ferrolearn_neighbors::Weights;
 
@@ -251,7 +254,7 @@ radius_options!(
 
 // Scale inverse distances by the smallest one to keep all weights in [0, 1].
 // With exact matches, only those rows receive weight, including duplicates.
-pub(crate) fn weighted(
+fn weighted(
     edges: &[(usize, f64)],
     weights: Weights,
 ) -> impl Iterator<Item = (usize, f64)> + Clone {
@@ -454,9 +457,7 @@ impl<I: ResponseIndex> FittedKNeighborsRegressor<I> {
                 if edges.is_empty() {
                     return Ok(f64::NAN);
                 }
-                let neighbors = weighted(edges, self.weights);
-                let total: f64 = neighbors.clone().map(|(_, w)| w).sum();
-                Ok(neighbors.map(|(i, w)| self.targets[i] * (w / total)).sum())
+                neighbor_mean(edges, self.weights, |i| self.targets[i])
             })
             .map(Vector::from_vec)
     }

@@ -9,6 +9,26 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("weights", ["uniform", "distance"])
+def test_neighbor_regression_and_imputation_retain_finite_means(weights, restore):
+    a = 2.**60
+    tiny = np.nextafter(0., 1.)
+    largest = np.finfo(np.float64).max
+    for values, expected in [([a, 3., -a], 1.), ([a, -a, 3.], 1.),
+                             ([tiny] * 3, tiny), ([largest] * 11, largest)]:
+        n = len(values)
+        x = np.ones((n, 1))
+        for model in (rust.KNeighborsRegressor(n_neighbors=n, weights=weights),
+                      rust.RadiusNeighborsRegressor(radius=1., weights=weights)):
+            fit = restore(model.fit(sparse.csr_matrix(x), values))
+            assert_array_equal(fit.predict([[1.]]), [expected])
+            assert_array_equal(fit.predict(sparse.csc_array([[1.]])), [expected])
+        imputer = rust.KNNImputer(n_neighbors=n, weights=weights)
+        fit = restore(imputer.fit(np.column_stack((x, values))))
+        filled = fit.transform([[1., np.nan], [np.nan, np.nan]])
+        assert_array_equal(filled[:, 1], [expected, expected])
+
+
 @pytest.mark.parametrize("width", [3, 17])
 @pytest.mark.parametrize("metric", ["euclidean", "manhattan"])
 def test_exact_queries_and_training_self_exclusion(width, metric):
