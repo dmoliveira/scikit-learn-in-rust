@@ -257,6 +257,19 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#864](https://github.com/dmoliveira/scikit-learn-in-rust/issues/864),
   [#867](https://github.com/dmoliveira/scikit-learn-in-rust/issues/867),
   [#873](https://github.com/dmoliveira/scikit-learn-in-rust/issues/873)).
+- `BayesianRidge` retains coefficient and prediction uncertainty when
+  unused features make a design wide. Zero-weight observations are
+  validated and excluded before computing the initial target variance
+  ([#899](https://github.com/dmoliveira/scikit-learn-in-rust/issues/899),
+  [#903](https://github.com/dmoliveira/scikit-learn-in-rust/issues/903)).
+- `BayesianRidge` checks the fitted directions of a rank-deficient
+  design and retries an inaccurate decomposition. Reordering the
+  [three example rows](https://github.com/dmoliveira/scikit-learn-in-rust/issues/907)
+  now changes predictions only by rounding.
+- Linear predictions retry nonfinite results with exact products and
+  sums, including the intercept. Borrowed rows, dense and CSR batches,
+  and multiple responses report an overflow error if the result still
+  exceeds the finite range ([#902](https://github.com/dmoliveira/scikit-learn-in-rust/issues/902)).
 - Python `OneVsRestClassifier` fits a single binary member, returns complementary
   probabilities, and exposes margins and probabilities to ranking scorers when
   supported by its members

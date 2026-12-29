@@ -6,7 +6,7 @@ use crate::{
     sample_weight::{self, Rules},
     supervised,
 };
-use nalgebra::{DMatrix, DVector};
+use nalgebra::{DMatrix, DVector, Dyn, linalg::SVD};
 use rayon::prelude::*;
 
 mod ard;
@@ -41,8 +41,8 @@ impl Default for BayesianOptions {
     }
 }
 
-/// Learn one shared shrinkage strength. A single thin SVD serves every
-/// update. Fitting does not allocate a square feature matrix for wide data.
+/// Learn one shared shrinkage strength. All updates reuse a thin SVD.
+/// Fitting does not allocate a square feature matrix for wide data.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BayesianRidge {
     pub options: BayesianOptions,
@@ -50,11 +50,42 @@ pub struct BayesianRidge {
     pub lambda_init: Option<f64>,
 }
 
-/// Coefficient covariance is `rootᵀ root`, or `diag(prior) - rootᵀ root`
-/// when a smaller dual system preserves variance in the null space.
+/// Without a prior term the covariance is `rootᵀ root`.
 struct Posterior {
     root: DMatrix<f64>,
-    prior: Option<DVector<f64>>,
+    prior: Option<WidePrior>,
+}
+
+enum WidePrior {
+    /// ARD's Woodbury correction to a diagonal prior.
+    Ard(DVector<f64>),
+    /// For wide Ridge, `root` holds unscaled rows of Vᵀ. Store standard
+    /// deviations separately inside and outside this orthonormal basis.
+    Ridge { along: DVector<f64>, outside: f64 },
+}
+
+// For P = I - V Vᵀ, the covariance is V diag(along²) Vᵀ + outside² PᵀP.
+// P is an orthogonal projector. Its small diagonal entries need the
+// squared residual, not 1 - ||Vᵀ e_j||², which can round to zero.
+fn wide_covariance(vt: &DMatrix<f64>, along: &DVector<f64>, outside: f64) -> Matrix {
+    let mut p = -vt.tr_mul(vt);
+    for j in 0..p.ncols() {
+        p[(j, j)] += 1.;
+    }
+    let mut observed = vt.clone();
+    for (mut row, &sd) in observed.row_iter_mut().zip(along) {
+        row.scale_mut(sd);
+    }
+    Matrix::from_shape_fn(p.shape(), |(i, j)| {
+        // Only O(n) columns can have more than half their norm in the
+        // n-dimensional basis. Avoid a cubic product in the feature count.
+        let null = if p[(i, i)] < 0.5 && p[(j, j)] < 0.5 {
+            p.column(i).dot(&p.column(j))
+        } else {
+            p[(i, j)]
+        };
+        observed.column(i).dot(&observed.column(j)) + outside * (outside * null)
+    })
 }
 
 pub struct BayesianFit {
@@ -90,10 +121,13 @@ impl BayesianFit {
     /// Materialize the square posterior covariance in active feature order.
     pub fn covariance(&self) -> Matrix {
         let Posterior { root, prior } = &self.posterior;
+        if let Some(WidePrior::Ridge { along, outside }) = prior {
+            return wide_covariance(root, along, *outside);
+        }
         let cov = root.tr_mul(root);
         Matrix::from_shape_fn(cov.shape(), |(i, j)| match prior {
             None => cov[(i, j)],
-            Some(v) if i == j => (v[i] - cov[(i, i)]).max(0.),
+            Some(WidePrior::Ard(v)) if i == j => (v[i] - cov[(i, i)]).max(0.),
             Some(_) => -cov[(i, j)],
         })
     }
@@ -120,10 +154,22 @@ impl BayesianFit {
                         q[k] = x[[i, j]] - self.offset[j];
                     }
                     t.gemv(1., root, q, 0.);
-                    let v = t.norm_squared();
                     let uncertainty = match prior {
-                        Some(d) => q.iter().zip(d).map(|(&a, &b)| a * a * b).sum::<f64>() - v,
-                        None => v,
+                        Some(WidePrior::Ridge { along, outside }) => {
+                            // Work with the residual vector before squaring:
+                            // two nearly equal squared norms can lose the
+                            // entire uncertainty in an observed direction.
+                            for (value, col) in q.iter_mut().zip(root.column_iter()) {
+                                *value = (*value - col.dot(t)) * outside;
+                            }
+                            t.component_mul_assign(along);
+                            q.norm_squared() + t.norm_squared()
+                        }
+                        Some(WidePrior::Ard(d)) => {
+                            q.iter().zip(d).map(|(&a, &b)| a * a * b).sum::<f64>()
+                                - t.norm_squared()
+                        }
+                        None => t.norm_squared(),
                     };
                     if !mean[i].is_finite() || !uncertainty.is_finite() {
                         return Err("prediction overflow; rescale features");
@@ -170,8 +216,24 @@ impl BayesianOptions {
             return Err("expected positive max_iter and finite nonnegative tolerance and priors");
         }
         let (n, p) = x.dim();
-        let mass = sample_weight::check(weights, n, Rules::FINITE_MASS)?;
-        let w = weights.cloned().unwrap_or_else(|| Vector::ones(n));
+        let mut mass = sample_weight::check(weights, n, Rules::FINITE_MASS)?;
+        // Validate even excluded rows above. Remove them before computing
+        // any moments, centered differences or the shape of the thin SVD.
+        let (kept_x, kept_y);
+        let (x, y, w) = if let Some(weights) = weights
+            && weights.iter().any(|&v| v == 0.)
+        {
+            let rows: Vec<_> = (0..n).filter(|&i| weights[i] > 0.).collect();
+            kept_x = x.select(Axis(0), &rows);
+            kept_y = y.select(Axis(0), &rows);
+            let kept_w = weights.select(Axis(0), &rows);
+            // Use the same summation order as fitting the active rows alone.
+            mass = sample_weight::check(Some(&kept_w), rows.len(), Rules::FINITE_MASS)?;
+            (&kept_x, &kept_y, kept_w)
+        } else {
+            (x, y, weights.cloned().unwrap_or_else(|| Vector::ones(n)))
+        };
+        let n = x.nrows();
         let mean = w.dot(y) / mass;
         let variance = w
             .iter()
@@ -206,6 +268,60 @@ fn change(a: &DVector<f64>, b: &DVector<f64>) -> f64 {
     a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum()
 }
 
+type ThinSvd = SVD<f64, Dyn, Dyn>;
+
+// Check the original design, including directions absent from the response.
+// Reconstruct in blocks so a wide fit needs only a small scratch matrix.
+fn reconstructs(x: &DMatrix<f64>, svd: &ThinSvd, tolerance: f64) -> bool {
+    let u = svd.u.as_ref().unwrap();
+    let vt = svd.v_t.as_ref().unwrap();
+    for start in (0..x.ncols()).step_by(32) {
+        let width = 32.min(x.ncols() - start);
+        let mut block = vt.columns(start, width).into_owned();
+        for (mut row, &s) in block.row_iter_mut().zip(&svd.singular_values) {
+            row.scale_mut(s);
+        }
+        let difference = u * block - x.columns(start, width);
+        if !difference.iter().all(|v| v.abs() <= tolerance) {
+            return false;
+        }
+    }
+    true
+}
+
+// Bidiagonal deflation near a zero can corrupt even the large singular
+// directions. Keep an accurate decomposition, including any tiny values:
+// shrinkage can still give those directions substantial weight.
+fn ridge_svd(x: DMatrix<f64>) -> Result<ThinSvd> {
+    let factor = |a: DMatrix<f64>| {
+        a.try_svd(true, true, 5. * f64::EPSILON, 10_000)
+            .ok_or("SVD did not converge")
+    };
+    let svd = factor(x.clone())?;
+    let scale = svd.singular_values.max();
+    let roundoff = f64::EPSILON * x.nrows().max(x.ncols()) as f64 * scale;
+    if scale == 0. || svd.singular_values.min() > roundoff || reconstructs(&x, &svd, 16. * roundoff)
+    {
+        return Ok(svd);
+    }
+    drop(svd);
+    // As in dense least squares, isolate the numerical null space with
+    // pivoted QR before retrying. Reintroduce the omitted directions at
+    // their prior variance, including for a square or tall input.
+    let (q, mut r, permutation) = x.col_piv_qr().unpack();
+    let last = (0..r.nrows())
+        .rfind(|&i| r.row(i).amax() > roundoff)
+        .ok_or("unresolved Bayesian design rank")?;
+    r.resize_vertically_mut(last + 1, 0.);
+    permutation.inv_permute_columns(&mut r);
+    let mut reduced = factor(r.clone())?;
+    if !reconstructs(&r, &reduced, 16. * roundoff) {
+        return Err("inaccurate Bayesian design SVD");
+    }
+    reduced.u = Some(q.columns(0, r.nrows()) * reduced.u.take().unwrap());
+    Ok(reduced)
+}
+
 impl BayesianRidge {
     pub fn fit(&self, x: &Matrix, y: &Vector) -> Result<BayesianFit> {
         self.train(self.options.prepare(x, y, None)?)
@@ -228,12 +344,10 @@ impl BayesianRidge {
             alpha,
         } = data;
         let cfg = self.options;
-        let (n, p) = x.shape();
+        let p = x.ncols();
         let mut alpha = precision(self.alpha_init.unwrap_or(alpha))?;
         let mut lambda = precision(self.lambda_init.unwrap_or(1.))?;
-        let svd = x
-            .try_svd(true, true, 5. * f64::EPSILON, 10_000)
-            .ok_or("SVD did not converge")?;
+        let svd = ridge_svd(x)?;
         let (u, vt, s) = (svd.u.unwrap(), svd.v_t.unwrap(), svd.singular_values);
         let response = u.tr_mul(&y);
         // The part of y outside the column space is unaffected by shrinkage.
@@ -289,14 +403,17 @@ impl BayesianRidge {
             previous = coef;
         };
         let mut root = vt;
-        for (j, mut row) in root.row_iter_mut().enumerate() {
-            row.scale_mut(if n < p {
-                (alpha * spectrum[j] / denom[j] / lambda).sqrt()
-            } else {
-                denom[j].sqrt().recip()
-            });
-        }
-        let prior = (n < p).then(|| DVector::from_element(p, lambda.recip()));
+        let prior = if root.nrows() < p {
+            Some(WidePrior::Ridge {
+                along: denom.map(|d| d.sqrt().recip()),
+                outside: lambda.sqrt().recip(),
+            })
+        } else {
+            for (j, mut row) in root.row_iter_mut().enumerate() {
+                row.scale_mut(denom[j].sqrt().recip());
+            }
+            None
+        };
         let coef = Vector::from_iter(coef.iter().copied());
         let intercept = my - mx.dot(&coef);
         if !intercept.is_finite() {

@@ -82,6 +82,8 @@ pub struct LinearModel {
 impl LinearModel {
     /// Predict one dense observation without allocating an output vector.
     /// Accepts a borrowed slice or an ndarray row, including strided views.
+    /// Nonfinite products or sums trigger an exact retry. A prediction
+    /// outside the finite range of `f64` returns an error.
     ///
     /// ```
     /// use sklearn_rust::{array, linear_model::SGDRegressor};
@@ -99,25 +101,52 @@ impl LinearModel {
         if row.iter().any(|v| !v.is_finite()) {
             return Err("X must be finite");
         }
-        Ok(row.dot(&self.coef) + self.intercept)
+        let value = row.dot(&self.coef) + self.intercept;
+        if value.is_finite() {
+            return Ok(value);
+        }
+        crate::binary_units::affine(
+            row.iter().copied().zip(self.coef.iter().copied()),
+            self.intercept,
+        )
     }
 
     pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
-        Ok(self.raw_scores(x)? + self.intercept)
+        self.scores(x.into(), self.intercept)
     }
 
-    fn raw_scores<'a>(&self, x: impl Into<Features<'a>>) -> Result<Vector> {
-        let x = x.into();
+    fn scores(&self, x: Features<'_>, bias: f64) -> Result<Vector> {
         if x.shape().1 != self.coef.len() {
             return Err("feature count mismatch");
         }
         x.validate(|_| true)?;
-        match x {
-            Features::Dense(x) => Ok(x.dot(&self.coef)),
-            Features::Sparse(x) => Ok(Vector::from_shape_fn(x.shape().0, |i| {
+        let mut scores = match x {
+            Features::Dense(x) => x.dot(&self.coef),
+            Features::Sparse(x) => Vector::from_shape_fn(x.shape().0, |i| {
                 x.row(i).map(|(j, v)| self.coef[j] * v).sum::<f64>()
-            })),
+            }),
+        };
+        for (i, score) in scores.iter_mut().enumerate() {
+            *score += bias;
+            if !score.is_finite() {
+                *score = retry_prediction(x, i, self.coef.view(), bias)?;
+            }
         }
+        Ok(scores)
+    }
+}
+
+#[cold]
+fn retry_prediction(
+    x: Features<'_>,
+    i: usize,
+    coef: ArrayView1<'_, f64>,
+    bias: f64,
+) -> Result<f64> {
+    use crate::binary_units::affine;
+    match x {
+        Features::Dense(x) => affine(x.row(i).iter().copied().zip(coef.iter().copied()), bias),
+        Features::Sparse(x) => affine(x.row(i).map(|(j, v)| (v, coef[j])), bias),
     }
 }
 
