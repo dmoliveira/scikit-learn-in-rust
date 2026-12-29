@@ -11,6 +11,40 @@ from sklearn.metrics.pairwise import nan_euclidean_distances
 import sklearn_rust as rust
 
 
+def test_median_fills_keep_the_middle_readings_at_both_float_limits(restore):
+    from scipy.sparse import csr_matrix
+
+    t = np.nextafter(0., 1.)
+    normal = np.nextafter(np.finfo(float).tiny, 1.)
+    m = np.finfo(float).max
+    x = np.array([[t, -t, normal, -normal, t, m, -m], [t, -t, normal, -normal, 5*t, m, m]])
+    expected = [t, -t, normal, -normal, 3*t, m, 0.]
+    query = np.full((1, len(expected)), np.nan)
+    for train in (x, np.asfortranarray(x), csr_matrix(x)):
+        simple = restore(rust.SimpleImputer(strategy="median").fit(train))
+        assert_array_equal(simple.statistics_, expected)
+        assert_array_equal(simple.transform(query), [expected])
+    initial = restore(rust.IterativeImputer(initial_strategy="median", max_iter=0).fit(x))
+    assert_array_equal(initial.initial_statistics_, expected)
+    assert_array_equal(initial.transform(query), [expected])
+
+
+@pytest.mark.parametrize("rounds", [0, 1])
+def test_empty_query_replays_the_fitted_chain_even_on_its_own(rounds, restore):
+    x = [[0., -1.], [0., 0.], [0., 1.], [4., 0.]]
+    model = restore(rust.IterativeImputer(initial_strategy="median", max_iter=rounds).fit(x))
+    empty = [np.nan, np.nan]
+    observed = [4., 0.]
+    filled = [float(rounds), 0.]
+    for query, expected in [
+        ([empty], [filled]),
+        ([empty, empty], [filled, filled]),
+        ([observed, empty], [observed, filled]),
+        ([empty, observed], [filled, observed]),
+    ]:
+        assert_allclose(model.transform(query), expected, rtol=0, atol=1e-12)
+
+
 def masked_rows():
     rng = np.random.RandomState(672)
     x = rng.normal(size=(84, 9))

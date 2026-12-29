@@ -2,7 +2,7 @@
 use crate::{
     Matrix, Result, Vector, array_all,
     binary_units::{integer, rounded_ratio},
-    preprocessing::quantile,
+    preprocessing::quantiles::landmark,
 };
 use num_bigint::BigInt;
 #[cfg(feature = "serde")]
@@ -176,7 +176,9 @@ impl SimpleImputer {
                 .filter(|v| !v.is_nan())
                 .collect();
             values.sort_unstable_by(f64::total_cmp);
-            let median = (!values.is_empty()).then(|| quantile(&values, 0.5));
+            // The median is the middle value or the midpoint of the two
+            // middle values. Halving each reading first can round both to zero.
+            let median = (!values.is_empty()).then(|| landmark(&values, 0, 0.5));
             (values.len(), median)
         })
     }

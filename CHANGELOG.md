@@ -228,6 +228,13 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- Dense median fills in `SimpleImputer` and `IterativeImputer` preserve
+  identical readings down to the smallest positive `f64`, matching CSR
+  ([#935](https://github.com/dmoliveira/scikit-learn-in-rust/issues/935)).
+- `IterativeImputer` replays fitted predictions for a fully missing row
+  even when it is the only row in the query. Scikit-learn 1.10.0 can
+  return the initial fills in that case
+  ([#937](https://github.com/dmoliveira/scikit-learn-in-rust/issues/937)).
 - Balanced `NuSVC` fits at `nu=1` keep feasible class weights when the
   minority row comes first
   ([#933](https://github.com/dmoliveira/scikit-learn-in-rust/issues/933)).

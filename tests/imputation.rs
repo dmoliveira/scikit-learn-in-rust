@@ -1,5 +1,6 @@
 use sklearn_rust::{
     Matrix, Result, array,
+    csr::CsrMatrix,
     impute::{
         ImputationOrder, IterativeImputer, KNNImputer, MissingIndicator, SimpleImputer, Strategy,
     },
@@ -7,6 +8,52 @@ use sklearn_rust::{
     neighbors::Weights,
 };
 const NA: f64 = f64::NAN;
+
+#[test]
+fn median_preserves_tiny_readings_and_avoids_overflow() -> Result<()> {
+    let t = f64::from_bits(1);
+    let normal = f64::MIN_POSITIVE.next_up();
+    let m = f64::MAX;
+    let x = array![
+        [t, -t, normal, -normal, t, t, 0., m, m, -m],
+        [t, -t, normal, -normal, 5. * t, 3. * t, 2. * t, m, -m, -m],
+        [NA, NA, NA, NA, NA, 9. * t, NA, NA, NA, NA],
+    ];
+    let expected = array![t, -t, normal, -normal, 3. * t, 3. * t, t, m, 0., -m];
+    let q = Matrix::from_elem((1, x.ncols()), NA);
+    let strided = x.t().as_standard_layout().into_owned().reversed_axes();
+    let rule = SimpleImputer::new(Strategy::Median);
+    let mut offsets = vec![0];
+    let mut columns = Vec::new();
+    let mut data = Vec::new();
+    for row in x.rows() {
+        for (j, &v) in row.iter().enumerate() {
+            if v != 0. {
+                columns.push(j);
+                data.push(v);
+            }
+        }
+        offsets.push(data.len());
+    }
+    let sparse = CsrMatrix::with_missing(x.dim(), offsets, columns, data)?;
+    for fit in [
+        rule.fit(&x)?,
+        rule.fit(&strided)?,
+        rule.fit_sparse(&sparse)?,
+    ] {
+        assert_eq!(fit.statistics(), &expected);
+        assert_eq!(fit.transform(&q)?.row(0), expected);
+    }
+    let chain = IterativeImputer {
+        initial_strategy: Strategy::Median,
+        max_iter: 0,
+        ..Default::default()
+    }
+    .fit(&x)?;
+    assert_eq!(chain.initial_statistics(), &expected);
+    assert_eq!(chain.transform(&q)?.row(0), expected);
+    Ok(())
+}
 
 #[test]
 fn simple_flags_refer_to_input_columns_before_dropping_values() -> Result<()> {
@@ -25,6 +72,44 @@ fn simple_flags_refer_to_input_columns_before_dropping_values() -> Result<()> {
             array![[2., 7., 0., 1.], [5., 4., 1., 0.]]
         );
         assert!(fit.transform(&array![[1., 2.]]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_queries_replay_the_same_chain_in_any_batch() -> Result<()> {
+    // The two retained columns are orthogonal after centering. Their
+    // regressions predict the means [1, 0], while both medians are zero.
+    let train = array![[0., NA, -1.], [0., NA, 0.], [0., NA, 1.], [4., NA, 0.]];
+    for (max_iter, skip_complete, steps) in [(0, false, 0), (1, true, 0), (1, false, 2)] {
+        let fit = IterativeImputer {
+            initial_strategy: Strategy::Median,
+            add_indicator: true,
+            max_iter,
+            skip_complete,
+            ..Default::default()
+        }
+        .fit(&train)?;
+        assert_eq!(fit.sequence().len(), steps);
+        assert_eq!(fit.retained_features(), [0, 2]);
+        assert_eq!(fit.indicator_features(), [1]);
+        let empty = array![NA, NA, NA];
+        let observed = array![4., 8., 0.];
+        for ids in [&[0][..], &[0, 0], &[0, 1], &[1, 0]] {
+            let query = Matrix::from_shape_fn((ids.len(), 3), |(i, j)| {
+                if ids[i] == 0 { empty[j] } else { observed[j] }
+            });
+            let values = fit.transform(&query)?;
+            for (&id, row) in ids.iter().zip(values.rows()) {
+                if id == 0 {
+                    assert!((row[0] - f64::from(steps > 0)).abs() < 1e-12);
+                    assert!(row[1].abs() < 1e-12);
+                    assert_eq!(row[2], 1.);
+                } else {
+                    assert_eq!(row, array![4., 0., 0.]);
+                }
+            }
+        }
     }
     Ok(())
 }
