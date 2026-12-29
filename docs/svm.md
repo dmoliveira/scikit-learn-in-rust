@@ -499,7 +499,13 @@ and `sigmoid`. Supply a dense symmetric positive semidefinite matrix
 for `precomputed`; the fit checks shape, symmetry and the diagonal.
 Weights must be finite and nonnegative with positive total mass.
 `gamma="scale"` uses **all** training values, including implicit zeros
-and zero-weight rows. The [two integer-weight checks](https://scikit-learn.org/stable/modules/generated/sklearn.utils.estimator_checks.check_estimator.html)
+and zero-weight rows. If every entry has the same value, Rust and Python
+use `gamma=1` even when summing repeated decimals would move their mean.
+For example, eight copies of `0.1` give a default `OneClassSVM` score of
+`4 × exp(−0.01)` at `0.2`. Scikit-learn 1.10.0 can choose a different
+scale for some repeat counts, including three copies of `0.1`.
+
+The [two integer-weight checks](https://scikit-learn.org/stable/modules/generated/sklearn.utils.estimator_checks.check_estimator.html)
 also fail upstream: repeating rows changes this variance estimate.
 Even at fixed `gamma=.5`, the largest decision gap on those inputs fell
 from `5.24e-4` at the default tolerance to `6.36e-9` at `tol=1e-8`;
