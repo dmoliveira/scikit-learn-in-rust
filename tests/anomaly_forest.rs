@@ -1,6 +1,6 @@
 use sklearn_rust::{
     Axis, Matrix, Result, array,
-    csr::CsrMatrix,
+    csr::{CsrMatrix, Features},
     ensemble::{IsolationForest, RandomTreesEmbedding},
 };
 
@@ -290,6 +290,117 @@ fn sparse_leaf_encoding_is_stable_for_new_rows() -> Result<()> {
             .fit(&x)
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn sparse_embeddings_preserve_feature_draws_and_indicator_columns() -> Result<()> {
+    let x = Matrix::from_shape_fn((61, 17), |(i, j)| match j {
+        0 => (i % 5) as f64 - 2.,
+        6 | 12 if i % 3 == 1 => i as f64,
+        9 => 5.,
+        _ => 0.,
+    });
+    let csr = Features::from(&x).to_csr()?;
+    let mut held = Matrix::zeros((3, 17));
+    held[[0, 6]] = 10.;
+    held[[1, 0]] = -3.;
+    let query = Features::from(&held).to_csr()?;
+    for seed in [0, 6, 37] {
+        let cfg = RandomTreesEmbedding::new()
+            .with_n_estimators(9)
+            .with_max_depth(4)
+            .with_random_state(seed);
+        for (dense, sparse) in [
+            (cfg.fit(&x)?, cfg.fit(&csr)?),
+            (
+                cfg.fit_with_replacement(&x, 5)?,
+                cfg.fit_with_replacement(&csr, 5)?,
+            ),
+        ] {
+            assert_eq!(sparse.n_samples(), 61);
+            assert!(dense.columns().eq(sparse.columns()));
+            assert_eq!(dense.apply(&x)?, sparse.apply(&csr)?);
+            assert_eq!(dense.apply_nodes(&csr)?, sparse.apply_nodes(&x)?);
+            assert_eq!(dense.apply(&query)?, sparse.apply(&held)?);
+            assert_eq!(
+                dense.transform(&csr)?.into_parts(),
+                sparse.transform(&x)?.into_parts()
+            );
+            assert_eq!(
+                dense.transform(&held)?.into_parts(),
+                sparse.transform(&query)?.into_parts()
+            );
+            #[cfg(feature = "serde")]
+            {
+                let state = serde_json::to_vec(&sparse).unwrap();
+                assert_eq!(state, serde_json::to_vec(&dense).unwrap());
+                let saved: sklearn_rust::ensemble::FittedRandomTreesEmbedding =
+                    serde_json::from_slice(&state).unwrap();
+                assert_eq!(saved.apply_nodes(&x)?, sparse.apply_nodes(&csr)?);
+                assert!(saved.columns().eq(sparse.columns()));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn implicit_zeros_share_a_leaf_and_width_overflow_is_rejected() -> Result<()> {
+    // Materializing this input would cost 16 GiB. Repeated feature
+    // draws must still skip structurally empty columns cheaply.
+    let (n, width) = (32768, 65536);
+    let mut offsets = vec![0; n + 1];
+    offsets[n] = 1;
+    let x = CsrMatrix::new((n, width), offsets, vec![width - 1], vec![-2.])?;
+    let cfg = RandomTreesEmbedding::new()
+        .with_n_estimators(1)
+        .with_max_depth(1);
+    let model = cfg.fit(&x)?;
+    assert_eq!(model.n_features_out(), 2);
+    assert_eq!(model.apply(&x)?[[0, 0]], 1);
+    let z = model.transform(&x)?;
+    assert_eq!(z.row(n - 1).next(), Some((0, 1.)));
+    assert_eq!(z.row(0).next(), Some((1, 1.)));
+    let blank = CsrMatrix::new((2, width), vec![0, 0, 0], vec![], vec![])?;
+    assert_eq!(model.apply_nodes(&blank)?, array![[2], [2]]);
+    assert_eq!(cfg.fit_with_replacement(&blank, 2)?.n_features_out(), 1);
+    let huge = CsrMatrix::new((2, usize::MAX), vec![0, 0, 0], vec![], vec![])?;
+    assert!(cfg.fit(&huge).is_err());
+    assert!(cfg.fit_with_replacement(&huge, 2).is_err());
+    assert!(model.apply_nodes(&huge).is_err());
+    assert!(model.apply(&huge).is_err());
+    assert!(model.transform(&huge).is_err());
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn reloading_embedding_checks_leaf_ranks_and_rebuilds_offsets() -> Result<()> {
+    use serde_json::{from_value, json, to_value};
+    use sklearn_rust::ensemble::FittedRandomTreesEmbedding;
+    let model = RandomTreesEmbedding::new()
+        .with_n_estimators(2)
+        .fit(&array![[0.], [1.]])?;
+    let state = to_value(model).unwrap();
+    assert!(state.get("offsets").is_none());
+    for (path, value) in [
+        ("/trees/0/nodes/0/Split/right", json!(15)),
+        ("/trees/0/nodes/0/Split/feature", json!(1)),
+        ("/trees/1/nodes/1/Leaf/id", json!(1)),
+        ("/trees/1/nodes/2/Leaf/count", json!(2)),
+        ("/trees/0/leaves", json!(usize::MAX)),
+        ("/samples", json!(3)),
+        ("/width", json!(0)),
+        ("/trees", json!([])),
+    ] {
+        let mut bad = state.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(
+            from_value::<FittedRandomTreesEmbedding>(bad).is_err(),
+            "{path}"
+        );
+    }
     Ok(())
 }
 
