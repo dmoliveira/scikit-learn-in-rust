@@ -61,6 +61,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#967](https://github.com/dmoliveira/scikit-learn-in-rust/issues/967)).
 - Rust crossed paired-regression plans can report the fixed-forecast change
   after leaving out each observed intersection or axis group (#824).
+- Rust `PairedRegressionBootstrap` evaluates optional row-weighted MSE
+  changes on the [same whole-item draws](docs/research/grouped-statistics.md#how-does-the-mse-margin-change)
+  ([#1003](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1003)).
 - `DecisionTree`, `ExtraTree`, `RandomForest` and `ExtraTrees` classifiers
   and regressors learn shared splits for matrix targets via Rust
   `fit_multiple` and Python `fit`. Multi-output classifiers return one

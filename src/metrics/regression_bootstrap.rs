@@ -1,6 +1,6 @@
 //! Pool fixed forecast errors by item, then resample the items together.
 use super::cluster_bootstrap::{empirical_index, sampled, validate_counts};
-use crate::binary_units::{common_unit, integer, mean, scaled};
+use crate::binary_units::{common_unit, integer, mean, rounded_ratio, scaled};
 use crate::{Result, Vector};
 use libm::scalbn;
 use num_bigint::{BigInt, Sign};
@@ -108,6 +108,23 @@ impl Totals {
         Ok(RegressionChange { mae, rmse })
     }
 
+    fn mse_change(&self, error_unit: i32) -> Result<f64> {
+        let unit = 2 * error_unit;
+        let gap = &self.squared[0] - &self.squared[1];
+        let overflow = "MSE change overflow; rescale targets and forecasts";
+        if gap.bits() as i32 + unit >= 1024 {
+            // Compare in a unit that represents both the squared gap and MAX.
+            // A true excess can be small enough to round back to MAX.
+            let comparison_unit = unit.min(error_unit);
+            let limit = integer(f64::MAX, comparison_unit) * self.rows;
+            let magnitude = gap.magnitude() << (unit - comparison_unit) as usize;
+            if &magnitude > limit.magnitude() {
+                return Err(overflow);
+            }
+        }
+        rounded_ratio(gap, BigInt::from(self.rows), unit).ok_or(overflow)
+    }
+
     #[cold]
     fn check_limit(&self, unit: i32, mae: f64, rmse: f64) -> Result<RegressionChange> {
         let limit = integer(f64::MAX, unit);
@@ -139,6 +156,9 @@ impl Totals {
 /// forecasts. Every item has equal draw probability. An item contributes
 /// all of its rows on every appearance. Divide by the number of sampled
 /// rows, and take the square roots after pooling squared errors.
+///
+/// The opt-in MSE methods report the squared-error gap before taking roots.
+/// They subtract the two exact totals and divide once in squared target units.
 ///
 /// ```
 /// use sklearn_rust::{array, metrics::PairedRegressionBootstrap};
@@ -205,8 +225,28 @@ impl PairedRegressionBootstrap {
         self.observed
     }
 
+    /// Full-sample MSE change in squared target units: incumbent minus
+    /// candidate. An out-of-range change returns an error. The other metrics
+    /// can still be used when the MSE change overflows.
+    pub fn observed_mse(&self) -> Result<f64> {
+        let mut total = Totals::default();
+        for item in &self.items {
+            total.add(item, 1);
+        }
+        total.mse_change(self.unit)
+    }
+
     /// Remove all readings of one known item. Requires at least two items.
     pub fn leave_one_out(&self, key: usize) -> Result<RegressionChange> {
+        self.omit_item(key)?.change(self.unit)
+    }
+
+    /// MSE change after removing all readings of one known item.
+    pub fn leave_one_out_mse(&self, key: usize) -> Result<f64> {
+        self.omit_item(key)?.mse_change(self.unit)
+    }
+
+    fn omit_item(&self, key: usize) -> Result<Totals> {
         let omit = self
             .keys
             .binary_search(&key)
@@ -220,11 +260,21 @@ impl PairedRegressionBootstrap {
                 total.add(item, 1);
             }
         }
-        total.change(self.unit)
+        Ok(total)
     }
 
     /// One shared vector of G multiplicities summing to G, the number of items.
     pub fn difference(&self, counts: &[usize]) -> Result<RegressionChange> {
+        self.draw_totals(counts)?.change(self.unit)
+    }
+
+    /// Paired MSE reduction for one draw, dividing by the sampled row count.
+    /// Validates multiplicities exactly as [`Self::difference`] does.
+    pub fn difference_mse(&self, counts: &[usize]) -> Result<f64> {
+        self.draw_totals(counts)?.mse_change(self.unit)
+    }
+
+    fn draw_totals(&self, counts: &[usize]) -> Result<Totals> {
         validate_counts(counts, self.keys.len())?;
         let mut total = Totals::default();
         for (item, &count) in self.items.iter().zip(counts) {
@@ -232,7 +282,7 @@ impl PairedRegressionBootstrap {
                 total.add(item, count);
             }
         }
-        total.change(self.unit)
+        Ok(total)
     }
 
     /// Stream explicit counts, retaining one pair of changes per draw.
@@ -244,6 +294,23 @@ impl PairedRegressionBootstrap {
         self.summarize(draws.into_iter().map(|d| self.difference(d.as_ref())))
     }
 
+    /// MSE changes in the supplied draw order, aligned with [`Self::resample`]
+    /// on the same multiplicities. An invalid draw fails the operation.
+    pub fn resample_mse<I, T>(&self, draws: I) -> Result<Vec<f64>>
+    where
+        I: IntoIterator<Item = T>,
+        T: AsRef<[usize]>,
+    {
+        let values: Vec<_> = draws
+            .into_iter()
+            .map(|d| self.difference_mse(d.as_ref()))
+            .collect::<Result<_>>()?;
+        if values.is_empty() {
+            return Err("expected at least one bootstrap draw");
+        }
+        Ok(values)
+    }
+
     /// Draw G items with replacement per attempt using MT19937 and masked
     /// rejection sampling. A single item gives the observed changes every time.
     pub fn sample(&self, draws: usize, seed: u32) -> Result<RegressionBootstrapReport> {
@@ -253,6 +320,22 @@ impl PairedRegressionBootstrap {
         self.summarize(sampled(self.keys.len(), draws, seed, |counts| {
             self.difference(counts)
         }))
+    }
+
+    /// MSE changes on the same item draws as [`Self::sample`] for the same
+    /// seed. These changes measure sensitivity of fixed forecasts, excluding
+    /// uncertainty from training and model selection.
+    pub fn sample_mse(&self, draws: usize, seed: u32) -> Result<Vec<f64>> {
+        if draws == 0 {
+            return Err("expected at least one bootstrap draw");
+        }
+        if draws > isize::MAX as usize / size_of::<f64>() {
+            return Err("too many bootstrap draws");
+        }
+        sampled(self.keys.len(), draws, seed, |counts| {
+            self.difference_mse(counts)
+        })
+        .collect()
     }
 
     fn summarize(

@@ -416,6 +416,37 @@ of readings. Sampling takes `O(BG)` work, one `G`-entry count buffer
 and `B` pairs of changes. A quantile query uses a temporary copy of
 the pairs so the original draw order survives.
 
+### How does the MSE margin change?
+
+`difference_mse` uses \((A-B)/n\), with the sampled row count \(n\).
+For two items with three and one rows, suppose the first improves by 1
+per row and the second worsens by 3. Taking both items once gives
+\((3-3)/4=0\). Taking only the larger item improves MSE by 1; taking
+only the smaller item worsens it by 3. Positive still means lower
+candidate loss, measured in squared target units.
+
+```rust
+use sklearn_rust::{array, metrics::PairedRegressionBootstrap};
+
+fn main() -> sklearn_rust::Result<()> {
+    let y = array![0., 0., 0., 0.];
+    let incumbent = array![1., 1., 1., 1.];
+    let candidate = array![0., 0., 0., 2.];
+    let plan = PairedRegressionBootstrap::new(&y, &incumbent, &candidate, &[7, 7, 7, 10])?;
+    assert_eq!(plan.observed_mse()?, 0.);
+    assert_eq!(plan.leave_one_out_mse(7)?, -3.);
+    assert_eq!(plan.resample_mse([[2, 0], [1, 1], [0, 2]])?, [1., 0., -3.]);
+    Ok(())
+}
+```
+
+The changes from `resample_mse` line up with `resample` on the same
+explicit draws. `sample_mse` and `sample` use the same draws for a given
+seed. MSE methods round the exact difference after pooling and can fail
+if that difference is out of range even when MAE and RMSE are available.
+All of these comparisons describe fixed forecasts and exclude variability
+from fitting or model selection.
+
 ### How can six minutes give eight readings?
 
 Suppose two evaluation windows each contain three observed minutes.
