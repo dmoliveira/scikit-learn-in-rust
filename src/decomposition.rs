@@ -22,7 +22,10 @@ pub use nonnegative::{MiniBatchNMF, NMF, NmfInit, NmfModel, NmfOptions, NmfSolve
 pub(crate) use projection::decompose;
 pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
 pub use sparse_axes::{MiniBatchSparsePCA, SparseAxes, SparsePCA, SparseProjection};
-pub use spatial::{CommonSpatialPatterns, CspOrder, CspWeighting, FittedCommonSpatialPatterns};
+pub use spatial::{
+    CommonSpatialPatterns, CspOrder, CspSelectionBoundary, CspWeighting,
+    FittedCommonSpatialPatterns,
+};
 pub use topics::{LatentDirichletAllocation, TopicLearning, TopicModel};
 
 #[cfg(feature = "full")]

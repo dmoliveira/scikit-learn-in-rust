@@ -60,6 +60,16 @@ extremes when selecting only a few components. The model orients each
 filter by its largest loading, but equal eigenvalues identify a subspace:
 individual directions within it need not be unique.
 
+`selection_boundaries()` reports each cut between retained and discarded
+eigenvalues in descending spectral order. With both extremes retained
+this can give two cuts; with all channels retained there are none. In the
+[#1002 example](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1002),
+the leading eigenvalue stays near 0.500000001, with a gap of about \(2\times10^{-9}\).
+Perturbing the class covariances switches the leading direction and
+changes the power on the same query from 0.99 to 0.01. A small gap flags
+sensitivity to training covariances. It does not set a universal cutoff or
+measure held-out performance. Choose any gap policy within training folds.
+
 The optional `shrinkage` mixes each class covariance with its own
 trace divided by the channel count, times the identity. For example,
 10% shrinkage gives \(10/11\) and \(10/29\) above. Fitting rejects a

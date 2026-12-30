@@ -138,6 +138,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   or covariances with [equal trial or equal group weights](docs/research/spatial-patterns.md)
   within each class
   ([#991](https://github.com/dmoliveira/scikit-learn-in-rust/issues/991)).
+- `CommonSpatialPatterns` reports the adjacent retained and discarded eigenvalues
+  at each [truncation boundary](docs/research/spatial-patterns.md)
+  ([#1002](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1002)).
 - Rust `PairedAveragePrecisionBootstrap` compares fixed binary rankings over
   whole-group draws, retaining exact win/tie/loss signs and undefined draws.
   See the [matched study](docs/research/paired-ap-matched.md) (#802).

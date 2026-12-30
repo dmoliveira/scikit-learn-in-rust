@@ -211,7 +211,27 @@ impl CommonSpatialPatterns {
         if values.iter().any(|v| !(-1e-5..=1. + 1e-5).contains(v)) {
             return Err("invalid generalized eigenvalue; increase shrinkage");
         }
-        let eigenvalues = Vector::from_iter(indices.iter().map(|&i| values[i].clamp(0., 1.)));
+        let eigenvalue = |i: usize| values[i].clamp(0., 1.);
+        let eigenvalues = Vector::from_iter(indices.iter().map(|&i| eigenvalue(i)));
+        let selection_boundaries = if components == p {
+            [None, None]
+        } else {
+            let upper = match self.order {
+                CspOrder::Descending => components,
+                CspOrder::Alternating => components.div_ceil(2),
+            };
+            let lower = components - upper;
+            let boundary = |kept_index, dropped_index| CspSelectionBoundary {
+                kept_index,
+                dropped_index,
+                kept_eigenvalue: eigenvalue(kept_index),
+                dropped_eigenvalue: eigenvalue(dropped_index),
+            };
+            [
+                Some(boundary(upper - 1, upper)),
+                (lower > 0).then(|| boundary(p - lower, p - lower - 1)),
+            ]
+        };
         let mut filters = white
             .dot(&vectors.select(Axis(1), &indices))
             .reversed_axes();
@@ -221,6 +241,7 @@ impl CommonSpatialPatterns {
         Ok(FittedCommonSpatialPatterns {
             filters,
             eigenvalues,
+            selection_boundaries,
             classes,
             trace_normalize: self.trace_normalize,
             power_floor: self.power_floor,
@@ -301,11 +322,31 @@ fn finish_covariance(mut covariance: Matrix, normalize: bool) -> Result<Matrix> 
     Ok(covariance)
 }
 
+/// A cut between adjacent retained and discarded generalized eigenvalues.
+///
+/// Indices are zero-based in the full descending spectrum. The values use the
+/// same `[0, 1]` clamp as [`FittedCommonSpatialPatterns::eigenvalues`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CspSelectionBoundary {
+    pub kept_index: usize,
+    pub dropped_index: usize,
+    pub kept_eigenvalue: f64,
+    pub dropped_eigenvalue: f64,
+}
+
+impl CspSelectionBoundary {
+    /// Absolute eigenvalue separation at the cut.
+    pub fn gap(self) -> f64 {
+        (self.kept_eigenvalue - self.dropped_eigenvalue).abs()
+    }
+}
+
 /// Fitted filters and eigenvalues in output order.
 #[derive(Clone, Debug)]
 pub struct FittedCommonSpatialPatterns {
     filters: Matrix,
     eigenvalues: Vector,
+    selection_boundaries: [Option<CspSelectionBoundary>; 2],
     classes: [usize; 2],
     trace_normalize: bool,
     power_floor: f64,
@@ -320,6 +361,27 @@ impl FittedCommonSpatialPatterns {
     /// Generalized eigenvalues in the same order as [`Self::filters`].
     pub fn eigenvalues(&self) -> &Vector {
         &self.eigenvalues
+    }
+
+    /// List truncation cuts in descending spectral order. Alternating
+    /// selection can have two cuts; retaining every channel has none.
+    ///
+    /// A small gap flags a retained direction that may be sensitive to
+    /// perturbations of the training covariances. There is no universal
+    /// threshold or estimate of held-out performance.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, decomposition::CommonSpatialPatterns};
+    /// let a = array![[3., 0.], [0., 1.]];
+    /// let b = array![[1., 0.], [0., 3.]];
+    /// let fit = CommonSpatialPatterns::new(1).fit_covariances(&[a, b], &array![4, 9], None)?;
+    /// let cut = fit.selection_boundaries().next().unwrap();
+    /// assert_eq!((cut.kept_index, cut.dropped_index), (0, 1));
+    /// assert!((cut.gap() - 0.5).abs() < 1e-12);
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn selection_boundaries(&self) -> impl Iterator<Item = CspSelectionBoundary> + '_ {
+        self.selection_boundaries.iter().flatten().copied()
     }
 
     /// Eigenvalues close to one favor the lower label.
