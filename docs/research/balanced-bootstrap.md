@@ -43,3 +43,22 @@ the draw budget.
 This is sensitivity to sampling groups **conditional on fixed predictions**.
 It does not include fitting, tuning or group-selection uncertainty, and the
 fraction of draws favoring either prediction is not a significance test.
+
+## What if recall ties but precision differs?
+
+`PairedMacroF1Bootstrap` compares macro F1 on the same whole-group draws.
+For each original class and each prediction, it pools the true positives,
+actual labels, and predicted labels across all selected rows before computing
+`2 × true positives / (actual + predicted)`. A class with true observations
+but no predictions contributes zero. A draw lacking any original true class
+remains undefined. This plan rejects predictions outside the original true
+class set; single-sample `ClassificationStats::macro_f1` continues to use the
+union of observed and predicted labels.
+
+In the [eight-row example](../../tests/macro_f1_draws.rs), A and B have
+identical balanced accuracy on all 160 valid draws. Macro F1 on the original
+rows is `41/70` for A and `11/18` for B. Taking B minus A on all 256 ordered
+draws gives 122 wins, 24 losses, 14 ties and 96 undefined draws.
+`draws()` preserves the order and marks undefined draws with `None`.
+Use the same sorted keys and seed, or call `group_bootstrap_draws` to
+evaluate several plans with the same explicit multiplicities.
