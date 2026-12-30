@@ -1,10 +1,10 @@
 //! Each query searches a single index and uses its neighbors for every output.
-#[cfg(feature = "serde")]
-use super::WeightState;
 use super::{
     Index, KNeighborsClassifier, KNeighborsRegressor, RadiusNeighborsClassifier,
     RadiusNeighborsRegressor, ResponseIndex, SparseIndex, Voter, Weights, encode, neighbor_mean,
 };
+#[cfg(feature = "serde")]
+use super::{Metric, WeightState};
 use crate::{
     Array2, Labels, Matrix, Result, check,
     csr::{CsrMatrix, Features},
@@ -29,6 +29,9 @@ use crate::{
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MultiNeighborClassifier<I = Index> {
     index: I,
+    #[cfg(feature = "serde")]
+    #[serde(skip_serializing_if = "Metric::is_euclidean")]
+    metric: Metric,
     #[cfg_attr(feature = "serde", serde(with = "WeightState"))]
     weights: Weights,
     classes: Vec<Vec<usize>>,
@@ -42,13 +45,16 @@ pub struct MultiNeighborClassifier<I = Index> {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct MultiNeighborRegressor<I = Index> {
     index: I,
+    #[cfg(feature = "serde")]
+    #[serde(skip_serializing_if = "Metric::is_euclidean")]
+    metric: Metric,
     #[cfg_attr(feature = "serde", serde(with = "WeightState"))]
     weights: Weights,
     targets: Matrix,
 }
 
 macro_rules! fits {
-    ($rule:ident, $model:ident, $target:ty, $search:ident, $limit:ident $(, $fallback:expr)?) => {
+    ($rule:ident, $model:ident, $target:ty, $search:ident, $configure:ident, $limit:ident $(, $fallback:expr)?) => {
         impl $rule {
             /// Fit a nonempty samples-by-outputs target matrix on dense rows.
             pub fn fit_multiple(&self, x: &Matrix, y: &$target) -> Result<$model> {
@@ -65,6 +71,12 @@ macro_rules! fits {
             pub fn fit_multiple_sparse(&self, x: &CsrMatrix, y: &$target) -> Result<$model<SparseIndex>> {
                 $model::new(SparseIndex::$search(x, self.$limit)?, y.clone(), self.weights $(, ($fallback)(self))?)
             }
+
+            /// Take a dense or CSR index and a target matrix in its training-row order.
+            /// Keep its metric and search algorithm; use this rule's k or inclusive radius.
+            pub fn fit_multiple_index<I: ResponseIndex>(&self, index: I, y: $target) -> Result<$model<I>> {
+                $model::new(index.$configure(self.$limit)?, y, self.weights $(, ($fallback)(self))?)
+            }
         }
     };
 }
@@ -74,6 +86,7 @@ fits!(
     MultiNeighborClassifier,
     Array2<usize>,
     knn,
+    for_k,
     n_neighbors,
     |_| None
 );
@@ -82,6 +95,7 @@ fits!(
     MultiNeighborClassifier,
     Array2<usize>,
     radius,
+    for_radius,
     radius,
     |rule: &RadiusNeighborsClassifier| rule.outlier_label
 );
@@ -90,6 +104,7 @@ fits!(
     MultiNeighborRegressor,
     Matrix,
     knn,
+    for_k,
     n_neighbors
 );
 fits!(
@@ -97,6 +112,7 @@ fits!(
     MultiNeighborRegressor,
     Matrix,
     radius,
+    for_radius,
     radius
 );
 
@@ -113,6 +129,8 @@ impl<I: ResponseIndex> MultiNeighborClassifier<I> {
             encoded.push(codes);
         }
         Ok(Self {
+            #[cfg(feature = "serde")]
+            metric: index.metric(),
             index,
             weights,
             classes,
@@ -210,6 +228,8 @@ impl<I: ResponseIndex> MultiNeighborRegressor<I> {
             return Err("expected one finite, nonempty target row per sample");
         }
         Ok(Self {
+            #[cfg(feature = "serde")]
+            metric: index.metric(),
             index,
             targets,
             weights,
@@ -246,8 +266,8 @@ mod checkpoint {
     use super::*;
     use serde::{Deserialize, Deserializer, de::Error};
 
-    fn check_index(index: &impl ResponseIndex) -> Result<()> {
-        if !index.euclidean() || index.limits().0 > index.rows() {
+    fn check_index(index: &impl ResponseIndex, metric: Metric) -> Result<()> {
+        if index.metric() != metric || index.limits().0 > index.rows() {
             return Err("invalid multi-output neighbor index");
         }
         Ok(())
@@ -259,16 +279,19 @@ mod checkpoint {
             #[serde(rename = "MultiNeighborRegressor", deny_unknown_fields)]
             struct State<I> {
                 index: I,
+                #[serde(default)]
+                metric: Metric,
                 #[serde(with = "WeightState")]
                 weights: Weights,
                 targets: Matrix,
             }
             let State {
                 index,
+                metric,
                 weights,
                 targets,
             } = State::<I>::deserialize(d)?;
-            check_index(&index).map_err(D::Error::custom)?;
+            check_index(&index, metric).map_err(D::Error::custom)?;
             Self::new(index, targets, weights).map_err(D::Error::custom)
         }
     }
@@ -279,6 +302,8 @@ mod checkpoint {
             #[serde(rename = "MultiNeighborClassifier", deny_unknown_fields)]
             struct State<I> {
                 index: I,
+                #[serde(default)]
+                metric: Metric,
                 #[serde(with = "WeightState")]
                 weights: Weights,
                 classes: Vec<Vec<usize>>,
@@ -287,12 +312,13 @@ mod checkpoint {
             }
             let State {
                 index,
+                metric,
                 weights,
                 classes,
                 encoded,
                 outlier_labels,
             } = State::<I>::deserialize(d)?;
-            check_index(&index).map_err(D::Error::custom)?;
+            check_index(&index, metric).map_err(D::Error::custom)?;
             if classes.is_empty() || classes.len() != encoded.len() {
                 return Err(D::Error::custom("invalid neighbor output count"));
             }
@@ -302,6 +328,7 @@ mod checkpoint {
             }
             let model = Self {
                 index,
+                metric,
                 weights,
                 classes,
                 encoded,

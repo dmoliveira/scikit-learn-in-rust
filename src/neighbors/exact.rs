@@ -1,3 +1,5 @@
+#[cfg(feature = "serde")]
+use super::search::Metric;
 use super::{Graph, Index, SparseIndex, search::ResponseIndex};
 use crate::{
     Labels, Matrix, Result, Vector, argmax, check, class_ids,
@@ -21,13 +23,20 @@ pub enum Weights {
     Distance,
 }
 
-/// Exact Euclidean voting with deterministic ties (training row, then class ID).
+/// Exact voting with deterministic ties (training row, then class ID).
+/// Fits use Euclidean distance unless you supply an index to [`Self::fit_index`].
 ///
 /// ```
 /// use sklearn_rust::{array, neighbors::{KNeighborsClassifier, Weights}};
 /// let m = KNeighborsClassifier::new().with_n_neighbors(2).with_weights(Weights::Distance)
 ///     .fit(&array![[0.], [3.]], &array![10, 20])?;
 /// assert_eq!(m.predict(&array![[2.]])?, array![20]);
+///
+/// use sklearn_rust::neighbors::{DistanceMetric, NearestNeighbors};
+/// let x = array![[3., 0.], [2., 2.]];
+/// let index = NearestNeighbors::new().fit_with_metric(&x, DistanceMetric::Manhattan)?;
+/// let m = KNeighborsClassifier::new().with_n_neighbors(1).fit_index(index, array![10, 20])?;
+/// assert_eq!(m.predict(&array![[0., 0.]])?, array![10]);
 /// # Ok::<_, sklearn_rust::Error>(())
 /// ```
 #[derive(Clone, Copy, Debug)]
@@ -36,7 +45,7 @@ pub struct KNeighborsClassifier {
     pub weights: Weights,
 }
 
-/// Regression over exact Euclidean neighbors. Use [`Self::fit_multiple`]
+/// Regression over exact neighbors. Use [`Self::fit_multiple`]
 /// to share the search across target columns.
 #[derive(Clone, Copy, Debug)]
 pub struct KNeighborsRegressor {
@@ -44,7 +53,7 @@ pub struct KNeighborsRegressor {
     pub weights: Weights,
 }
 
-/// Vote over every point in a closed Euclidean ball. By default an empty
+/// Vote over every point within an inclusive distance cutoff. By default an empty
 /// neighborhood is an error. An outlier label may be outside the known classes.
 #[derive(Clone, Copy, Debug)]
 pub struct RadiusNeighborsClassifier {
@@ -74,6 +83,9 @@ enum WeightState {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedKNeighborsClassifier<I = Index> {
     index: I,
+    #[cfg(feature = "serde")]
+    #[serde(skip_serializing_if = "Metric::is_euclidean")]
+    metric: Metric,
     #[cfg_attr(feature = "serde", serde(with = "WeightState"))]
     weights: Weights,
     classes: Vec<usize>,
@@ -85,6 +97,9 @@ pub struct FittedKNeighborsClassifier<I = Index> {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct FittedKNeighborsRegressor<I = Index> {
     index: I,
+    #[cfg(feature = "serde")]
+    #[serde(skip_serializing_if = "Metric::is_euclidean")]
+    metric: Metric,
     #[cfg_attr(feature = "serde", serde(with = "WeightState"))]
     weights: Weights,
     targets: Vector,
@@ -118,6 +133,8 @@ mod checkpoint {
             #[serde(rename = "FittedKNeighborsClassifier", deny_unknown_fields)]
             struct State<I> {
                 index: I,
+                #[serde(default)]
+                metric: Metric,
                 #[serde(with = "WeightState")]
                 weights: Weights,
                 classes: Vec<usize>,
@@ -126,6 +143,7 @@ mod checkpoint {
             }
             let State {
                 index,
+                metric,
                 weights,
                 classes,
                 encoded,
@@ -133,12 +151,16 @@ mod checkpoint {
             } = State::<I>::deserialize(d)?;
             let (k, radius) = index.limits();
             let n = index.rows();
-            if !index.euclidean() || k > n || (radius.is_infinite() && outlier_label.is_some()) {
+            if index.metric() != metric
+                || k > n
+                || (radius.is_infinite() && outlier_label.is_some())
+            {
                 return Err(D::Error::custom("invalid neighbor classifier state"));
             }
             validate_codes(n, &classes, &encoded).map_err(D::Error::custom)?;
             Ok(Self {
                 index,
+                metric,
                 weights,
                 classes,
                 encoded,
@@ -153,16 +175,19 @@ mod checkpoint {
             #[serde(rename = "FittedKNeighborsRegressor", deny_unknown_fields)]
             struct State<I> {
                 index: I,
+                #[serde(default)]
+                metric: Metric,
                 #[serde(with = "WeightState")]
                 weights: Weights,
                 targets: Vector,
             }
             let State {
                 index,
+                metric,
                 weights,
                 targets,
             } = State::<I>::deserialize(d)?;
-            if !index.euclidean()
+            if index.metric() != metric
                 || index.limits().0 > index.rows()
                 || targets.len() != index.rows()
                 || targets.iter().any(|v| !v.is_finite())
@@ -171,6 +196,7 @@ mod checkpoint {
             }
             Ok(Self {
                 index,
+                metric,
                 weights,
                 targets,
             })
@@ -274,6 +300,16 @@ fn weighted(
 }
 
 impl KNeighborsClassifier {
+    /// Take a dense or CSR index and labels in its training-row order.
+    /// Keep its distance and search algorithm, replacing its limits with this rule's k.
+    pub fn fit_index<I: ResponseIndex>(
+        &self,
+        index: I,
+        y: Labels,
+    ) -> Result<FittedKNeighborsClassifier<I>> {
+        FittedKNeighborsClassifier::new(index.for_k(self.n_neighbors)?, y, self.weights, None)
+    }
+
     pub fn fit_owned(&self, x: Matrix, y: Labels) -> Result<FittedKNeighborsClassifier> {
         check(&x, x.ncols())?;
         FittedKNeighborsClassifier::new(Index::knn(x, self.n_neighbors)?, y, self.weights, None)
@@ -294,6 +330,21 @@ impl KNeighborsClassifier {
 }
 
 impl RadiusNeighborsClassifier {
+    /// Take a dense or CSR index and labels in its training-row order.
+    /// The radius is in the index's distance units, including squared units.
+    pub fn fit_index<I: ResponseIndex>(
+        &self,
+        index: I,
+        y: Labels,
+    ) -> Result<FittedRadiusNeighborsClassifier<I>> {
+        FittedKNeighborsClassifier::new(
+            index.for_radius(self.radius)?,
+            y,
+            self.weights,
+            self.outlier_label,
+        )
+    }
+
     pub fn with_outlier_label(mut self, label: Option<usize>) -> Self {
         self.outlier_label = label;
         self
@@ -375,6 +426,8 @@ impl<I: ResponseIndex> FittedKNeighborsClassifier<I> {
     fn new(index: I, y: Labels, weights: Weights, outlier_label: Option<usize>) -> Result<Self> {
         let (classes, encoded) = encode(index.rows(), y)?;
         Ok(Self {
+            #[cfg(feature = "serde")]
+            metric: index.metric(),
             index,
             weights,
             classes,
@@ -426,6 +479,16 @@ impl<I: ResponseIndex> FittedKNeighborsClassifier<I> {
 }
 
 impl KNeighborsRegressor {
+    /// Take a dense or CSR index and targets in its training-row order.
+    /// Use this rule's k and weight by the selected distance when requested.
+    pub fn fit_index<I: ResponseIndex>(
+        &self,
+        index: I,
+        y: Vector,
+    ) -> Result<FittedKNeighborsRegressor<I>> {
+        FittedKNeighborsRegressor::new(index.for_k(self.n_neighbors)?, y, self.weights)
+    }
+
     pub fn fit_owned(&self, x: Matrix, y: Vector) -> Result<FittedKNeighborsRegressor> {
         check(&x, x.ncols())?;
         FittedKNeighborsRegressor::new(Index::knn(x, self.n_neighbors)?, y, self.weights)
@@ -445,6 +508,16 @@ impl KNeighborsRegressor {
 }
 
 impl RadiusNeighborsRegressor {
+    /// Take a dense or CSR index and targets in its training-row order.
+    /// Both the radius and inverse-distance weights use the index's distance units.
+    pub fn fit_index<I: ResponseIndex>(
+        &self,
+        index: I,
+        y: Vector,
+    ) -> Result<FittedRadiusNeighborsRegressor<I>> {
+        FittedKNeighborsRegressor::new(index.for_radius(self.radius)?, y, self.weights)
+    }
+
     pub fn fit_owned(&self, x: Matrix, y: Vector) -> Result<FittedRadiusNeighborsRegressor> {
         check(&x, x.ncols())?;
         FittedKNeighborsRegressor::new(Index::radius(x, self.radius)?, y, self.weights)
@@ -469,6 +542,8 @@ impl<I: ResponseIndex> FittedKNeighborsRegressor<I> {
             return Err("expected one finite target per sample");
         }
         Ok(Self {
+            #[cfg(feature = "serde")]
+            metric: index.metric(),
             index,
             targets,
             weights,

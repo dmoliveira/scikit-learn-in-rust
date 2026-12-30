@@ -86,10 +86,12 @@ class _Neighbors(_Estimator):
     _target_multi_output = True
     n_samples_fit_: int
     effective_metric_: str
+    effective_metric_params_: dict[str, Any]
 
     def _store(self, model, x, metric="euclidean"):
         self.n_samples_fit_ = x.shape[0]
         self.effective_metric_ = metric
+        self.effective_metric_params_ = {}
         return super()._store(model, x)
 
     def _query(self, X, *, k=None, radius=None, sort=True):
@@ -172,11 +174,11 @@ class _RadiusQuery(_Neighbors):
 
 
 class _Search(_Neighbors):
-    """Shared fitted distance and owned row index for unsupervised queries."""
+    """Choose the distance and search algorithm once for a fitted index."""
     _sparse_input = True
-    effective_metric_params_: dict[str, Any]
 
-    def __init__(self, algorithm, metric, p, metric_params):
+    def __init__(self, algorithm: _Algorithm, metric: str, p: _Radius | None,
+                 metric_params: dict[str, Any] | None) -> None:
         self.algorithm = algorithm
         self.metric = metric
         self.p = p
@@ -217,7 +219,7 @@ class _Search(_Neighbors):
             raise ValueError("Minkowski distance requires p=1 or p=2")
         return "manhattan" if p == 1 else "euclidean"
 
-    def _fit_index(self, X, *, k=5, radius=1.):
+    def _search_options(self, X):
         metric = self._distance()
         algorithm = self.algorithm
         if not isinstance(algorithm, str) or algorithm not in ("auto", "brute", "kd_tree"):
@@ -225,9 +227,12 @@ class _Search(_Neighbors):
         if algorithm == "kd_tree" and hasattr(X, "tocsr"):
             warnings.warn("cannot use tree with sparse input: using brute force", stacklevel=3)
             algorithm = "brute"
+        return metric, algorithm
+
+    def _fit_index(self, X, *, k=5, radius=1.):
+        metric, algorithm = self._search_options(X)
         x = _search_rows(X, self._sparse_input)
         model = _native.NeighborIndex(x, k, radius, metric, algorithm)
-        self.effective_metric_params_ = {}
         return self._store(model, x, metric)
 
 
@@ -306,11 +311,11 @@ class RadiusNeighborsTransformer(_RadiusQuery, _GraphTransformer):
         return self.radius_neighbors_graph(X, mode=self.mode, sort_results=True)
 
 
-class _KNeighbors(_KQuery):
-    _params = ("n_neighbors", "weights")
-    _sparse_input = True
-
-    def __init__(self, n_neighbors: _Count = 5, *, weights: str = "uniform") -> None:
+class _KNeighbors(_KQuery, _Search):
+    def __init__(self, n_neighbors: _Count = 5, *, weights: str = "uniform",
+                 algorithm: _Algorithm = "auto", p: _Radius | None = 2,
+                 metric: str = "minkowski", metric_params: dict[str, Any] | None = None) -> None:
+        super().__init__(algorithm, metric, p, metric_params)
         self.n_neighbors = n_neighbors
         self.weights = weights
 
@@ -318,11 +323,11 @@ class _KNeighbors(_KQuery):
         return self._k(), 1.
 
 
-class _RadiusNeighbors(_RadiusQuery):
-    _params: tuple[str, ...] = ("radius", "weights")
-    _sparse_input = True
-
-    def __init__(self, radius: _Radius = 1., *, weights: str = "uniform") -> None:
+class _RadiusNeighbors(_RadiusQuery, _Search):
+    def __init__(self, radius: _Radius = 1., *, weights: str = "uniform",
+                 algorithm: _Algorithm = "auto", p: _Radius | None = 2,
+                 metric: str = "minkowski", metric_params: dict[str, Any] | None = None) -> None:
+        super().__init__(algorithm, metric, p, metric_params)
         self.radius = radius
         self.weights = weights
 
@@ -355,7 +360,7 @@ def _vocabulary(column: NDArray[Any], outlier: Any, most_frequent: bool):
     return classes, labels, encoded, fallback, outlier
 
 
-class _Votes(_Classifier):
+class _Votes(_Classifier, _Search):
     outlier_label: Any = None
     classes_: NDArray[Any] | list[NDArray[Any]]
     _labels_with_outlier: NDArray[Any] | list[NDArray[Any]]
@@ -367,6 +372,7 @@ class _Votes(_Classifier):
         return tags
 
     def fit(self: _VoteModel, X: _Rows, y: ArrayLike) -> _VoteModel:
+        search = self._search_options(X)
         x = _search_rows(X, self._sparse_input)
         targets = _label_array(y)
         if targets.ndim == 1:
@@ -385,18 +391,19 @@ class _Votes(_Classifier):
         columns = [_vocabulary(column, label, frequent) for column, label in zip(targets.T, requested)]
         if len(columns) == 1:
             classes, labels, encoded, fallback, _ = columns[0]
-            model = _native.NeighborIndex.classifier(x, encoded, self._settings(), self.weights, fallback)
+            model = _native.NeighborIndex.classifier(x, encoded, self._settings(), self.weights, fallback, search)
         else:
             classes = [c[0] for c in columns]
             labels = [c[1] for c in columns]
             codes = np.column_stack([c[2] for c in columns])
             fallbacks = None if self.outlier_label is None else [c[3] for c in columns]
-            model = _native.NeighborIndex.multi_classifier(x, codes, self._settings(), self.weights, fallbacks)
+            model = _native.NeighborIndex.multi_classifier(x, codes, self._settings(), self.weights,
+                                                           fallbacks, search)
         self.classes_, self._labels_with_outlier = classes, labels
         self.outputs_2d_ = len(columns) > 1
         if isinstance(self, _RadiusQuery):
             self.outlier_label_ = None if self.outlier_label is None else [c[4] for c in columns]
-        return self._store(model, x)
+        return self._store(model, x, search[0])
 
     def predict(self, X: _Rows) -> NDArray[Any]:
         model = self._fitted()
@@ -431,17 +438,18 @@ class _Votes(_Classifier):
         def _settings(self) -> tuple[int | None, float]: ...
 
 
-class _Mean(_Regressor):
+class _Mean(_Regressor, _Search):
     def fit(self: _MeanModel, X: _Rows, y: ArrayLike) -> _MeanModel:
+        search = self._search_options(X)
         x = _search_rows(X, self._sparse_input)
         targets = _real_array(y)
         if targets.ndim == 1:
-            model = _native.NeighborIndex.regressor(x, targets, self._settings(), self.weights)
+            model = _native.NeighborIndex.regressor(x, targets, self._settings(), self.weights, search)
         elif targets.ndim == 2 and targets.shape[1]:
-            model = _native.NeighborIndex.multi_regressor(x, targets, self._settings(), self.weights)
+            model = _native.NeighborIndex.multi_regressor(x, targets, self._settings(), self.weights, search)
         else:
             raise ValueError("Expected a target vector or nonempty matrix")
-        return self._store(model, x)
+        return self._store(model, x, search[0])
 
     def predict(self, X: _Rows) -> NDArray[np.float64]:
         model = self._fitted()
@@ -454,20 +462,22 @@ class _Mean(_Regressor):
 
 
 class KNeighborsClassifier(_Votes, _KNeighbors):
-    """Euclidean k-NN on dense or CSR rows, breaking distance ties by training row."""
+    """Exact k-NN on dense or CSR rows, breaking distance ties by training row."""
 
 
 class KNeighborsRegressor(_Mean, _KNeighbors):
-    """Euclidean k-NN regression with uniform or inverse-distance weights."""
+    """Exact k-NN regression with uniform or inverse-distance weights."""
 
 
 class RadiusNeighborsClassifier(_Votes, _RadiusNeighbors):
     """For empty balls, raise or use a label, one label per output or 'most_frequent'."""
-    _params = _RadiusNeighbors._params + ("outlier_label",)
 
     def __init__(self, radius: _Radius = 1., *, weights: str = "uniform",
+                 algorithm: _Algorithm = "auto", p: _Radius | None = 2,
+                 metric: str = "minkowski", metric_params: dict[str, Any] | None = None,
                  outlier_label: Any = None) -> None:
-        super().__init__(radius, weights=weights)
+        super().__init__(radius, weights=weights, algorithm=algorithm, p=p,
+                         metric=metric, metric_params=metric_params)
         self.outlier_label = outlier_label
 
 
@@ -496,32 +506,34 @@ def _outlier_response(method: _OutlierMethod) -> _OutlierMethod:
     return cast(_OutlierMethod, Available())
 
 
-class LocalOutlierFactor(_KQuery):
+class LocalOutlierFactor(_KQuery, _Search):
     """Detect outliers in training data or score new observations with novelty=True."""
     _estimator_type = "outlier_detector"
-    _params = ("n_neighbors", "contamination", "novelty")
-    _sparse_input = True
     n_neighbors_: int
     offset_: float
     negative_outlier_factor_: NDArray[np.float64]
 
-    def __init__(self, n_neighbors: _Count = 20, *, contamination: _Radius | Literal["auto"] = "auto",
-                 novelty: bool | np.bool_ = False) -> None:
+    def __init__(self, n_neighbors: _Count = 20, *, algorithm: _Algorithm = "auto",
+                 metric: str = "minkowski", p: _Radius | None = 2,
+                 metric_params: dict[str, Any] | None = None,
+                 contamination: _Radius | Literal["auto"] = "auto", novelty: bool | np.bool_ = False) -> None:
+        super().__init__(algorithm, metric, p, metric_params)
         self.n_neighbors = n_neighbors
         self.contamination = contamination
         self.novelty = novelty
 
     def fit(self: _OutlierModel, X: _Rows, y: ArrayLike | None = None) -> _OutlierModel:
+        search = self._search_options(X)
         x = _search_rows(X, self._sparse_input)
         fraction = None if self.contamination == "auto" else self.contamination
         if self.contamination is None:
             raise ValueError("Expected contamination='auto' or a fraction in (0, .5]")
         k = self._k()
-        model = _native.NeighborIndex.outlier(x, k, fraction)
+        model = _native.NeighborIndex.outlier(x, k, fraction, search)
         if k > x.shape[0]:
             warnings.warn("n_neighbors exceeds training size; using n_samples - 1", stacklevel=2)
         self.n_neighbors_, self.offset_, self.negative_outlier_factor_ = model.outlier_stats()
-        return self._store(model, x)
+        return self._store(model, x, search[0])
 
     @_outlier_response
     def fit_predict(self, X: _Rows, y: ArrayLike | None = None) -> NDArray[np.int_]:

@@ -93,16 +93,16 @@ mixture.GaussianMixture init_params means_init precisions_init reg_covar verbose
 model_selection.TunedThresholdClassifierCV n_jobs random_state
 multioutput.ClassifierChain chain_method cv estimator verbose
 multioutput.RegressorChain cv estimator verbose
-neighbors.KNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
-neighbors.KNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
+neighbors.KNeighborsClassifier leaf_size n_jobs
+neighbors.KNeighborsRegressor leaf_size n_jobs
 neighbors.KNeighborsTransformer leaf_size n_jobs
 neighbors.KernelDensity algorithm atol breadth_first kernel leaf_size metric metric_params rtol
-neighbors.LocalOutlierFactor algorithm leaf_size metric metric_params n_jobs p
+neighbors.LocalOutlierFactor leaf_size n_jobs
 neighbors.NearestCentroid metric priors shrink_threshold
 neighbors.NearestNeighbors leaf_size n_jobs
 neighbors.NeighborhoodComponentsAnalysis callback verbose
-neighbors.RadiusNeighborsClassifier algorithm leaf_size metric metric_params n_jobs p
-neighbors.RadiusNeighborsRegressor algorithm leaf_size metric metric_params n_jobs p
+neighbors.RadiusNeighborsClassifier leaf_size n_jobs
+neighbors.RadiusNeighborsRegressor leaf_size n_jobs
 neighbors.RadiusNeighborsTransformer leaf_size n_jobs
 neural_network.BernoulliRBM verbose
 neural_network.MLPClassifier max_fun

@@ -718,9 +718,30 @@ modes. `sort_results` orders radius **distances**; connectivity rows
 keep training-column order. With exact ties, the reference can return
 different IDs depending on its search method.
 
-The same choice applies to `KNeighborsTransformer` and
-`RadiusNeighborsTransformer`. The k and radius classifiers and regressors
-use Euclidean distance with dense or CSR inputs.
+These settings also apply to the k and radius transformers, classifiers,
+regressors and `LocalOutlierFactor`. Give rows 0 and 1 the labels 7 and 4.
+For a one-neighbor classifier, changing the distance changes the answer:
+
+```rust
+use sklearn_rust::{array, neighbors::{DistanceMetric, KNeighborsClassifier, NearestNeighbors}};
+
+let x = array![[3., 0.], [2., 2.]];
+let q = array![[0., 0.]];
+let y = array![7, 4];
+let vote = KNeighborsClassifier::new().with_n_neighbors(1);
+assert_eq!(vote.fit(&x, &y)?.predict(&q)?, array![4]);
+let index = NearestNeighbors::new().fit_with_metric(&x, DistanceMetric::Manhattan)?;
+assert_eq!(vote.fit_index(index, y)?.predict(&q)?, array![7]);
+```
+
+`fit_index` takes ownership of a dense or CSR index. It keeps the distance
+and search algorithm, and sets the limit from the receiving estimator.
+Supply targets in the original training order. For several outputs use
+`fit_multiple_index`. Local outlier detection takes just the index:
+training and novelty scores use the same metric. In Python, pass `p=1`
+or `metric="manhattan"` directly to the estimator. In both APIs the
+[fitted distance](../tests/neighbor_metrics.rs) governs the graph, the
+inclusive radius cutoff and any inverse-distance weights.
 
 ### How many searches does a second target need?
 

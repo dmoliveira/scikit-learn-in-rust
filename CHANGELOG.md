@@ -9,6 +9,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Added
 
+- Rust k and radius classifiers, regressors and `LocalOutlierFactor` accept
+  a fitted dense or CSR index via `fit_index`. For multiple targets use
+  `fit_multiple_index`. Python exposes `metric`, `p`, `metric_params` and
+  `algorithm` on all five estimators. See the [distance example](docs/fitted-state.md#can-one-setting-reverse-the-nearest-neighbor)
+  (#162, #166, #167).
 - `SimpleImputer` and the initial pass of `IterativeImputer` support numeric
   modes and finite constants. In Python, use `most_frequent` or `constant`
   with `fill_value`. In Rust, add `Strategy::MostFrequent` and
