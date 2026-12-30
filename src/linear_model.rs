@@ -72,6 +72,16 @@ pub enum SolverStop {
     Evaluated,
 }
 
+// CSR shape metadata can describe more columns than a dense parameter
+// vector can hold. Include a bias only when it shares the slope storage.
+fn parameter_count(features: usize, intercept: bool, outputs: usize) -> Result<usize> {
+    features
+        .checked_add(usize::from(intercept))
+        .and_then(|width| width.checked_mul(outputs))
+        .filter(|&len| len <= isize::MAX as usize / size_of::<f64>())
+        .ok_or("too many features for linear model")
+}
+
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LinearModel {

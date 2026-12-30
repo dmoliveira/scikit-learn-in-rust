@@ -72,8 +72,8 @@ impl Logit {
         .map_err(invalid)
     }
     #[staticmethod]
-    fn grid(count: usize) -> Vec<f64> {
-        LogisticRegressionCV::grid(count)
+    fn grid(count: usize) -> PyResult<Vec<f64>> {
+        LogisticRegressionCV::try_grid(count).map_err(invalid)
     }
     #[staticmethod]
     fn select<'py>(

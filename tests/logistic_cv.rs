@@ -1,9 +1,51 @@
 use sklearn_rust::{
     Axis, Labels, Matrix, Result, Vector, array,
-    csr::Features,
+    csr::{CsrMatrix, Features},
     linear_model::{LogisticRegression, LogisticRegressionCV, LogisticScore},
     model_selection::Split,
 };
+
+#[test]
+fn logistic_grid_checks_penalties_outputs_and_actual_splits() -> Result<()> {
+    let limit = isize::MAX as usize / size_of::<f64>();
+    for count in [limit + 1, usize::MAX] {
+        assert!(LogisticRegressionCV::try_grid(count).is_err());
+        assert!(LogisticRegressionCV::grid(count).is_empty());
+    }
+    assert_eq!(LogisticRegressionCV::try_grid(0)?, Vec::<f64>::new());
+    assert_eq!(LogisticRegressionCV::try_grid(3)?, vec![1e4, 1., 1e-4]);
+
+    let y = Labels::from_iter((0..12).map(|i| i % 3));
+    let empty = |p| CsrMatrix::new((12, p), vec![0; 13], vec![], vec![]);
+    // Multiplying the slopes alone by the class count would still fit.
+    let x = empty(limit / 3)?;
+    assert_eq!(
+        LogisticRegression::new().fit(&x, &y).map(drop),
+        Err("too many features for linear model")
+    );
+    let cv = LogisticRegressionCV {
+        cv: usize::MAX,
+        alphas: vec![4., 2., 1.],
+        l1_ratios: vec![0., 1.],
+        store_paths: true,
+        ..Default::default()
+    };
+    let splits: Vec<_> = (0..2)
+        .map(|f| Split {
+            train: (0..12).filter(|i| i % 2 == f).collect(),
+            test: (0..12).filter(|i| i % 2 != f).collect(),
+        })
+        .collect();
+    let x = empty(limit / (2 * 2 * 3 * 3))?;
+    assert_eq!(
+        cv.fit_with_splits(&x, &y, &splits, None).map(drop),
+        Err("logistic validation grid is too large")
+    );
+    let fit = cv.fit_with_splits(&empty(7)?, &y, &splits, None)?;
+    assert_eq!(fit.scores.dim(), (2, 2, 3));
+    assert_eq!(fit.coefs_paths.unwrap().dim(), (2, 2, 3, 3, 8));
+    Ok(())
+}
 
 #[test]
 fn slope_subgradients_balance_unpenalized_bias() -> Result<()> {

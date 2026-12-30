@@ -225,6 +225,7 @@ impl SGDRegressor {
     ) -> Result<SgdRegressorFit> {
         validate(x, w)?;
         self.options.validate(self.loss, false)?;
+        super::parameter_count(x.shape().1, false, 1)?;
         if y.len() != x.shape().0 || !array_all(y.view(), f64::is_finite) {
             return Err("expected one finite response per sample");
         }
@@ -491,6 +492,9 @@ impl SGDClassifier {
             one_class: false,
         };
         let binary = k == 2;
+        // weights() assembles the one-vs-rest vectors into one matrix.
+        let outputs = if binary { 1 } else { k };
+        super::parameter_count(x.shape().1, false, outputs)?;
         // Draw in class order before parallel work. The binary dataset
         // uses the original generator; one-vs-rest derives a seed per class.
         let seeds = self.options.shuffle_rng(x.shape().0).map(|mut rng| {
@@ -506,7 +510,7 @@ impl SGDClassifier {
                     .collect()
             }
         });
-        let states = (0..if binary { 1 } else { k })
+        let states = (0..outputs)
             .into_par_iter()
             .map(|j| {
                 let positive = if binary { 1 } else { j };
@@ -694,6 +698,7 @@ impl SGDOneClassSVM {
     ) -> Result<SgdOutlierFit> {
         validate(x, w)?;
         let options = self.solver_options()?;
+        super::parameter_count(x.shape().1, false, 1)?;
         let solver = Solver {
             options,
             loss: SgdLoss::Hinge,

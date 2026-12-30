@@ -1,6 +1,69 @@
 use sklearn_rust::{linear_model::*, *};
 
 #[test]
+fn empty_csr_rows_can_be_too_wide_for_dense_parameters() -> Result<()> {
+    let y = Vector::from_iter((1..=12).map(f64::from));
+    let labels = Labels::from_iter((0..12).map(|i| i % 2));
+    let empty = |p| csr::CsrMatrix::new((12, p), vec![0; 13], vec![], vec![]);
+    let limit = isize::MAX as usize / size_of::<f64>();
+    for width in [limit + 1, usize::MAX] {
+        let x = empty(width)?;
+        for result in [
+            LogisticRegression::default().fit(&x, &labels).map(drop),
+            LogisticRegressionCV::default().fit(&x, &labels).map(drop),
+            PoissonRegressor::default().fit(&x, &y).map(drop),
+            GammaRegressor::default().fit(&x, &y).map(drop),
+            TweedieRegressor::default().fit(&x, &y).map(drop),
+            HuberRegressor::default().fit(&x, &y).map(drop),
+            QuantileRegressor::default().fit(&x, &y).map(drop),
+            SGDClassifier::default().fit(&x, &labels).map(drop),
+            SGDRegressor::default().fit(&x, &y).map(drop),
+            SGDOneClassSVM::default().fit(&x).map(drop),
+            Perceptron { max_iter: 2 }.fit(&x, &labels).map(drop),
+            Lars::default().fit(&x, &y).map(drop),
+            LassoLars::default().fit(&x, &y).map(drop),
+            LarsCV::default().fit(&x, &y).map(drop),
+            LassoLarsCV::default().fit(&x, &y).map(drop),
+            LassoLarsIC::default().fit(&x, &y).map(drop),
+            OrthogonalMatchingPursuit::default().fit(&x, &y).map(drop),
+            OrthogonalMatchingPursuitCV::default().fit(&x, &y).map(drop),
+        ] {
+            assert_eq!(result, Err("too many features for linear model"));
+        }
+    }
+    let q = QuantileRegressor {
+        fit_intercept: false,
+        ..Default::default()
+    };
+    let width = isize::MAX as usize / size_of::<Vec<usize>>() + 1;
+    assert_eq!(
+        q.fit(&empty(width)?, &y).map(drop),
+        Err("too many features for quantile indicator groups")
+    );
+    Ok(())
+}
+
+#[test]
+fn rejected_sgd_update_preserves_all_declared_classes() -> Result<()> {
+    let labels = array![0, 1, 0, 1];
+    let x = array![[1.], [0.], [1.], [0.]];
+    let mut model = SGDClassifier::default().partial_fit(&x, &labels, &[0, 1, 2], None)?;
+    let before = model.weights();
+    // Each row of weights fits separately, but the exported matrix cannot.
+    let p = isize::MAX as usize / size_of::<f64>() / 3 + 1;
+    let wide = csr::CsrMatrix::new((4, p), vec![0; 5], vec![], vec![])?;
+    assert_eq!(
+        model.partial_fit(&wide, &labels, None),
+        Err("too many features for linear model")
+    );
+    assert_eq!(model.samples_seen(), 4);
+    assert_eq!(model.weights(), before);
+    model.partial_fit(&x, &labels, None)?;
+    assert_eq!(model.samples_seen(), 8);
+    Ok(())
+}
+
+#[test]
 fn lasso_centers_even_when_the_mean_is_between_floats() -> Result<()> {
     // At 2^53, the step is 2. The exact mean shift 4/3 rounds to 2.
     // Centered sum of squares = 8/3, cross-product = 4, n*alpha = 4/3.

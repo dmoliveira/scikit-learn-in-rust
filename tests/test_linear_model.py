@@ -1,4 +1,6 @@
 """Independent optimization and held-out prediction checks."""
+import sys
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
@@ -10,6 +12,51 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
 import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("rows", [sparse.csr_matrix, sparse.csr_array])
+@pytest.mark.parametrize("name", [
+    "LogisticRegression", "LogisticRegressionCV", "PoissonRegressor", "GammaRegressor",
+    "TweedieRegressor", "HuberRegressor", "QuantileRegressor", "SGDClassifier",
+    "SGDRegressor", "SGDOneClassSVM", "Perceptron", "Lars", "LassoLars", "LarsCV",
+    "LassoLarsCV", "LassoLarsIC", "OrthogonalMatchingPursuit", "OrthogonalMatchingPursuitCV",
+])
+def test_oversized_linear_refit_keeps_predictions(name, rows):
+    rng = np.random.default_rng(419)
+    x = rng.normal(size=(24, 3))
+    target = np.exp(.3 * x[:, 0] + .1 * rng.normal(size=len(x)))
+    args = (target,)
+    if name in ("LogisticRegression", "LogisticRegressionCV", "SGDClassifier", "Perceptron"):
+        args = (np.arange(len(x)) % 2,)
+    elif name == "SGDOneClassSVM":
+        args = ()
+    options = {"scoring": "accuracy"} if name == "LogisticRegressionCV" else {}
+    model = getattr(rust, name)(**options).fit(x, *args)
+    before = model.predict(x)
+    with pytest.raises(ValueError, match="too many features"):
+        model.fit(rows((len(x), sys.maxsize // 8 + 1)), *args)
+    assert model.n_features_in_ == x.shape[1]
+    np.testing.assert_array_equal(model.predict(x), before)
+
+
+@pytest.mark.parametrize("cls", [rust.LarsCV, rust.LassoLarsCV, rust.OrthogonalMatchingPursuitCV,
+                                 rust.LogisticRegressionCV])
+def test_oversized_linear_cv_leaves_one_shot_folds_available(cls):
+    x = np.random.default_rng(84).normal(size=(24, 3))
+    y = np.arange(len(x)) % 3
+    ready = False
+
+    def folds():
+        assert ready
+        yield np.arange(16), np.arange(16, 24)
+
+    options = {"scoring": "accuracy"} if cls is rust.LogisticRegressionCV else {}
+    model = cls(cv=folds(), **options)
+    with pytest.raises(ValueError, match="too many features"):
+        model.fit(sparse.csr_array((len(x), sys.maxsize)), y)
+    ready = True
+    model.fit(x, y)
+    assert model.n_features_in_ == 3
 
 
 @pytest.mark.parametrize("estimator, slope", [(rust.Lasso, -.75), (rust.ElasticNet, -7/9)])

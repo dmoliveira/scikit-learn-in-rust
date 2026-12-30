@@ -164,7 +164,7 @@ impl TweedieRegressor {
             Link::Auto => Link::Identity,
             link => link,
         };
-        let mut params = vec![0.; p + usize::from(cfg.fit_intercept)];
+        let mut params = vec![0.; super::parameter_count(p, cfg.fit_intercept, 1)?];
         if let Some(initial) = start {
             if initial.coef.len() != p {
                 return Err("warm start feature count mismatch");

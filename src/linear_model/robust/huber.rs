@@ -146,7 +146,7 @@ impl HuberRegressor {
             return Err("require epsilon >= 1, alpha >= 0 and positive max_iter and tol");
         }
         let weight = |i: usize| weights.map_or(1., |w| w[i]);
-        let mut params = vec![0.; p + usize::from(self.fit_intercept)];
+        let mut params = vec![0.; super::super::parameter_count(p, self.fit_intercept, 1)?];
         if let Some(m) = start {
             if m.coef.len() != p {
                 return Err("warm start feature count mismatch");

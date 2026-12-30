@@ -108,6 +108,7 @@ struct Objective<'a> {
     codes: Vec<usize>,
     weights: Vector,
     outputs: usize,
+    parameters: usize,
     options: LogisticRegression,
 }
 
@@ -177,18 +178,14 @@ fn softmax_scores<const C: usize>(
 }
 
 impl Objective<'_> {
-    fn dim(&self) -> usize {
-        (self.x.shape().1 + usize::from(self.options.fit_intercept)) * self.outputs
-    }
-
     fn initial(&self, start: Option<(&Matrix, &Vector)>) -> Result<Vec<f64>> {
         let Some((coef, intercept)) = start else {
-            return Ok(vec![0.; self.dim()]);
+            return Ok(vec![0.; self.parameters]);
         };
         if coef.dim() != (self.outputs, self.x.shape().1) {
             return Err("initial coefficient shape must match outputs and features");
         }
-        let mut params = Vec::with_capacity(self.dim());
+        let mut params = Vec::with_capacity(self.parameters);
         // The public coefficients are class-major, the optimizer is feature-major.
         params.extend(coef.t().iter().copied());
         if self.options.fit_intercept {
@@ -642,6 +639,7 @@ impl LogisticRegression {
             codes,
             weights,
             outputs,
+            parameters: super::parameter_count(x.shape().1, self.fit_intercept, outputs)?,
             options: *self,
         })
     }
