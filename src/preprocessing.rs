@@ -25,7 +25,9 @@ pub use categorical::{
     UnknownCategory,
 };
 mod target;
-pub use target::{TargetEncoder, TargetEncoding, TargetMap, TargetType, WeightedTargetMap};
+pub use target::{
+    CountEncoder, CountMap, TargetEncoder, TargetEncoding, TargetMap, TargetType, WeightedTargetMap,
+};
 mod time_decay;
 pub use time_decay::{GroupTimeDecay, ReadingTime, group_time_decay};
 mod polynomial;
