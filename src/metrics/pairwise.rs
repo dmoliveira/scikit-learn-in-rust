@@ -1,7 +1,7 @@
 //! Kernels on pairs of dense or CSR rows. Projecting onto coefficients
 //! computes the cross-kernel in blocks rather than a test-by-training matrix.
 use crate::{
-    Axis, Matrix, Result, array_all, check,
+    Axis, Matrix, Result, Vector, array_all, check,
     csr::{CsrMatrix, Features},
 };
 use ndarray::linalg::general_mat_mul;
@@ -346,6 +346,47 @@ impl Kernel {
             .for_each(|(i, block)| pairs.fill(i * 32, block));
         check(&k, m)?;
         Ok(k)
+    }
+
+    /// Evaluate specified `(left_row, right_row)` pairs in the supplied order.
+    ///
+    /// Currently supports only [`Kernel::Cosine`]; other kernels, including
+    /// [`Kernel::Precomputed`], return an error. Both feature inputs must be
+    /// nonempty, finite and have the same width, even if `pairs` is empty.
+    /// Repeated pairs are included, and a zero row scores zero.
+    ///
+    /// Only requested rows have norms cached. Sparse inputs stay sparse and
+    /// no left-by-right matrix is allocated.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, metrics::pairwise::Kernel};
+    /// let x = array![[3., 4.], [0., 0.]];
+    /// let y = array![[1., 0.], [0., 1.]];
+    /// let scores = Kernel::Cosine.row_pairs(&x, &y, &[(0, 1), (1, 0), (0, 1)])?;
+    /// assert_eq!(scores, array![0.8, 0., 0.8]);
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn row_pairs<'a>(
+        self,
+        x: impl Into<Features<'a>>,
+        y: impl Into<Features<'a>>,
+        pairs: &[(usize, usize)],
+    ) -> Result<Vector> {
+        if self != Self::Cosine {
+            return Err("row pairs are supported only for the cosine kernel");
+        }
+        let (x, y) = (x.into(), y.into());
+        self.validate(x)?;
+        self.validate(y)?;
+        let (n, width) = x.shape();
+        let (m, other_width) = y.shape();
+        if width != other_width {
+            return Err("kernel feature count mismatch");
+        }
+        if pairs.iter().any(|&(i, j)| i >= n || j >= m) {
+            return Err("kernel row pair index out of range");
+        }
+        Ok(cosine::row_pairs(x, y, pairs))
     }
 
     pub(crate) fn validate_training(self, x: Features<'_>) -> Result<()> {

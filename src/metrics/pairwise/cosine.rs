@@ -1,10 +1,11 @@
 //! Normalize dot products in bounded blocks, both for a full matrix
 //! and for a kernel projection. Sparse inputs stay sparse.
 use crate::{
-    Matrix,
+    Matrix, Vector,
     csr::{CsrMatrix, Features},
 };
 use ndarray::{ArrayViewMut2, Axis, linalg::general_mat_mul, s};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
 struct Norm {
@@ -91,13 +92,7 @@ impl Norms {
                 // Each scalar dot product is complete, so normalize it
                 // immediately instead of walking the output a second time.
                 for ((i, j), entry) in block.indexed_iter_mut() {
-                    let (u, v) = (left[i], self.right[j]);
-                    let dot = if u.scale == 1. && v.scale == 1. {
-                        products(x, start + i, y, j, |a, b| a * b)
-                    } else {
-                        products(x, start + i, y, j, |a, b| (a / u.scale) * (b / v.scale))
-                    };
-                    *entry = dot / (u.length * v.length);
+                    *entry = similarity(x, start + i, y, j, left[i], self.right[j]);
                 }
                 return;
             }
@@ -190,4 +185,23 @@ fn products(
             total
         }
     }
+}
+
+fn similarity(x: Features<'_>, i: usize, y: Features<'_>, j: usize, u: Norm, v: Norm) -> f64 {
+    let product = |a, b| (a / u.scale) * (b / v.scale);
+    let dot = match (x, y) {
+        (Features::Dense(_), Features::Dense(_)) => super::sum(x, i, y, j, product),
+        _ if u.scale == 1. && v.scale == 1. => products(x, i, y, j, |a, b| a * b),
+        _ => products(x, i, y, j, product),
+    };
+    dot / (u.length * v.length)
+}
+
+pub(super) fn row_pairs(x: Features<'_>, y: Features<'_>, pairs: &[(usize, usize)]) -> Vector {
+    let (mut left, mut right) = (HashMap::new(), HashMap::new());
+    Vector::from_iter(pairs.iter().map(|&(i, j)| {
+        let u = *left.entry(i).or_insert_with(|| Norm::for_row(x, i));
+        let v = *right.entry(j).or_insert_with(|| Norm::for_row(y, j));
+        similarity(x, i, y, j, u, v)
+    }))
 }

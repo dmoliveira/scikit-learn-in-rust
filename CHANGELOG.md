@@ -32,6 +32,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   [Exclude a whole visit](docs/sample-weights.md#how-often-was-a-part-used-on-other-visits)
   when generating training features and use the full map for future rows
   ([#980](https://github.com/dmoliveira/scikit-learn-in-rust/issues/980)).
+- Rust `Kernel::Cosine.row_pairs` evaluates [selected dense or CSR row pairs](tests/cosine_pairs.rs),
+  keeping their order and repetitions without allocating a full kernel matrix
+  ([#1007](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1007)).
 - Rust `TargetEncoder::fit_transform_with_folds_and_support` reports the
   category weight outside each held fold. The optional `WeightedTargetMap`
   also returns full training support for future rows
