@@ -1,6 +1,7 @@
 """Ridge validation against an independent solver, including per-row errors."""
 import json
 from pathlib import Path
+import sys
 
 import numpy as np
 import pytest
@@ -14,6 +15,46 @@ from sklearn.model_selection import KFold
 from sklearn.utils import get_tags
 
 import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("rows", [sparse.csr_matrix, sparse.csr_array])
+@pytest.mark.parametrize("cls", [rust.LinearRegression, rust.Ridge, rust.RidgeCV,
+                                 rust.RidgeClassifier, rust.RidgeClassifierCV, rust.RANSACRegressor])
+def test_oversized_csr_refit_preserves_predictions(cls, rows):
+    x = np.arange(4.)[:, None]
+    y = np.array([0, 1, 0, 1])
+    model = cls(min_samples=2, random_state=9) if cls is rust.RANSACRegressor else cls()
+    before = model.fit(x, y).predict(x)
+    with pytest.raises(ValueError, match="too many features"):
+        model.fit(rows((len(x), sys.maxsize)), y)
+    assert model.n_features_in_ == 1
+    assert_array_equal(model.predict(x), before)
+
+
+@pytest.mark.parametrize("cls", [rust.RidgeCV, rust.RidgeClassifierCV])
+def test_oversized_ridge_workspace_leaves_the_split_generator_unused(cls):
+    x = np.arange(6.)[:, None]
+    binary = np.array([0, 1, 0, 1, 0, 1])
+    labels = np.arange(6) % 3
+    multiple = labels if cls is rust.RidgeClassifierCV else np.column_stack([binary, labels, -labels])
+    limit = sys.maxsize // 8
+    ready = False
+
+    def folds():
+        assert ready, "invalid dimensions consumed the split generator"
+        yield from KFold(2).split(x)
+
+    model = cls(cv=folds())
+    # With one output the full refit's damping rows exceed the limit.
+    # With three, the coefficient matrix alone is one column too wide.
+    for width, target in [(limit - len(x) + 1, binary), (limit // 3 + 1, multiple)]:
+        with pytest.raises(ValueError, match="too many features"):
+            model.fit(sparse.csr_array((len(x), width)), target)
+    ready = True
+    model.fit(x, multiple)
+    expected = cls(cv=list(KFold(2).split(x))).fit(x, multiple)
+    assert_array_equal(model.scores_, expected.scores_)
+    assert_array_equal(model.predict(x), expected.predict(x))
 
 
 def test_failed_partial_fit_is_absent_from_the_next_ridge_model(restore):

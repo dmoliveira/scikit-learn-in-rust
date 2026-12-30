@@ -241,6 +241,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Fixed
 
+- `LinearRegression`, Ridge regressors and classifiers (including CV), and
+  `RANSACRegressor` return a fit error when a CSR width would overflow
+  least-squares storage. Python raises `ValueError` and keeps the previous fit
+  ([#985](https://github.com/dmoliveira/scikit-learn-in-rust/issues/985)).
 - Lasso, ElasticNet and their multitask variants reject CSR widths and
   validation paths that overflow the solver's array sizes. In Python,
   `alphas=sys.maxsize` now raises `ValueError`
