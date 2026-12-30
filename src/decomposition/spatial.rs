@@ -162,7 +162,8 @@ impl CommonSpatialPatterns {
             let weight = 1. / (counts[&(class, group)] as f64 * n_groups[class] as f64);
             means[class].scaled_add(weight, &cov);
         }
-        self.solve(means, [*lo, *hi], components)
+        let group_support = grouped.then(|| CspGroupSupport::from_counts(&counts, n_groups));
+        self.solve(means, [*lo, *hi], components, group_support)
     }
 
     fn solve(
@@ -170,6 +171,7 @@ impl CommonSpatialPatterns {
         [mut a, mut b]: [Matrix; 2],
         classes: [usize; 2],
         components: usize,
+        group_support: Option<CspGroupSupport>,
     ) -> Result<FittedCommonSpatialPatterns> {
         // Scale both matrices together so that their sum cannot overflow.
         // Reinsert these covariance units when normalizing the filters.
@@ -243,6 +245,7 @@ impl CommonSpatialPatterns {
             eigenvalues,
             selection_boundaries,
             classes,
+            group_support,
             trace_normalize: self.trace_normalize,
             power_floor: self.power_floor,
         })
@@ -341,6 +344,37 @@ impl CspSelectionBoundary {
     }
 }
 
+/// Training group overlap for a group-weighted spatial pattern fit.
+///
+/// Per-class counts use the fitted model's sorted class labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CspGroupSupport {
+    /// Number of groups observed in each class.
+    pub groups_per_class: [usize; 2],
+    /// Number of groups observed in both classes.
+    pub shared_groups: usize,
+    /// Number of training trials in each class belonging to the shared groups.
+    pub shared_trials_per_class: [usize; 2],
+}
+
+impl CspGroupSupport {
+    fn from_counts(counts: &BTreeMap<(usize, usize), usize>, groups_per_class: [usize; 2]) -> Self {
+        let mut support = Self {
+            groups_per_class,
+            shared_groups: 0,
+            shared_trials_per_class: [0; 2],
+        };
+        for (&(_, group), &lower_count) in counts.range(..(1, 0)) {
+            if let Some(&upper_count) = counts.get(&(1, group)) {
+                support.shared_groups += 1;
+                support.shared_trials_per_class[0] += lower_count;
+                support.shared_trials_per_class[1] += upper_count;
+            }
+        }
+        support
+    }
+}
+
 /// Fitted filters and eigenvalues in output order.
 #[derive(Clone, Debug)]
 pub struct FittedCommonSpatialPatterns {
@@ -348,6 +382,7 @@ pub struct FittedCommonSpatialPatterns {
     eigenvalues: Vector,
     selection_boundaries: [Option<CspSelectionBoundary>; 2],
     classes: [usize; 2],
+    group_support: Option<CspGroupSupport>,
     trace_normalize: bool,
     power_floor: f64,
 }
@@ -387,6 +422,13 @@ impl FittedCommonSpatialPatterns {
     /// Eigenvalues close to one favor the lower label.
     pub fn classes(&self) -> [usize; 2] {
         self.classes
+    }
+
+    /// Count training group overlap in [`Self::classes`] order. Returns
+    /// `None` for trial weighting, and a report with zero shared groups when
+    /// a group-weighted fit has disjoint class support.
+    pub fn group_support(&self) -> Option<CspGroupSupport> {
+        self.group_support
     }
 
     /// One row of log projected powers per query trial. No labels, groups or
