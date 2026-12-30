@@ -1403,6 +1403,20 @@ Chained imputation excludes the marker from observed targets and from
 the scale used to check convergence. A predicted value equal to `-9` is
 still a prediction: the original inputs determine which entries get updated.
 
+### Is there an observed backup reading?
+
+Use Rust's `impute::select_backup_columns` before fitting an imputer when
+explicitly ordered columns report the same quantity in the same units.
+For `[NaN, 40]`, `[8, 8]`, `[12, 99]`, `[NaN, NaN]`, primary-first
+selection produces `[40, 8, 12, NaN]`. The original source indices are
+`[1, 0, 0, None]`; only the third row has a conflict. The audit compares every
+later nonmissing value with the selection, even if an earlier backup agreed.
+
+Filling the primary column first would choose its mean of 10 on the first
+row and lose the observed 40. Fit the imputer after selection and only on
+the training rows. In this example the selected training mean is 20.
+[Run the Rust example and held-out check](../tests/backup_columns.rs).
+
 ### What does a blank sparse reading mean?
 
 The first sensor reported **0, 2, 0** across three rows. CSR can store just

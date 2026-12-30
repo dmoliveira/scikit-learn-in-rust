@@ -295,6 +295,9 @@ Builders and `..Default::default()` keep the existing behavior.
 - Rust preprocessing adds group-aware time decay in batch and streaming
   form, including a strict lag for unavailable current readings (#763).
   See [validation examples](docs/model_selection.md).
+- Rust `select_backup_columns` picks a reading from explicitly ordered columns
+  and reports its source and conflicts before [imputation](docs/fitted-state.md#is-there-an-observed-backup-reading)
+  ([#1019](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1019)).
 - `cargo xtask live --file PATH` rechecks one Pages download against the
   checkout after an interrupted audit ([#740](https://github.com/dmoliveira/scikit-learn-in-rust/issues/740)).
 - Compare two models' Brier scores and log losses on the same resampled
