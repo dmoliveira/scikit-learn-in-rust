@@ -1187,7 +1187,7 @@ class LogisticRegression(_LinearClassifier):
                                 "class_weight", "solver", "warm_start")
 
     def __init__(self, *, alpha: float = 1.0, C: float | Literal["deprecated"] = "deprecated",
-                 l1_ratio: float = 0., fit_intercept: bool = True, max_iter: int = 100,
+                 l1_ratio: float = 0., fit_intercept: bool = True, max_iter: int | np.integer[Any] = 100,
                  tol: float = 1e-4, class_weight: dict[Any, float] | Literal["balanced"] | None = None,
                  solver: Literal["auto", "lbfgs"] = "auto", warm_start: bool = False) -> None:
         self.alpha = alpha
@@ -1288,9 +1288,13 @@ class LogisticRegressionCV(LogisticRegression):
     _params = ("alphas", "l1_ratios", "fit_intercept", "cv", "scoring", "max_iter",
                "tol", "class_weight", "refit", "store_paths", "parallel_folds", "n_jobs")
 
-    def __init__(self, *, alphas=10, l1_ratios=(0.,), fit_intercept=True, cv=None,
-                 scoring="warn", max_iter=100, tol=1e-4, class_weight=None, refit=True,
-                 store_paths=True, parallel_folds=None, n_jobs=None):
+    def __init__(self, *, alphas: ArrayLike = 10, l1_ratios: ArrayLike = (0.,),
+                 fit_intercept: bool = True, cv: Any = None, scoring: str | None = "warn",
+                 max_iter: int | np.integer[Any] = 100, tol: float = 1e-4,
+                 class_weight: dict[Any, float] | Literal["balanced"] | None = None,
+                 refit: bool = True, store_paths: bool = True,
+                 parallel_folds: int | np.integer[Any] | None = None,
+                 n_jobs: int | np.integer[Any] | None = None) -> None:
         self.alphas, self.l1_ratios, self.cv = alphas, l1_ratios, cv
         self.fit_intercept, self.scoring, self.refit = fit_intercept, scoring, refit
         self.max_iter, self.tol, self.class_weight = max_iter, tol, class_weight
@@ -1364,7 +1368,7 @@ class LogisticRegressionCV(LogisticRegression):
         w = None if sample_weight is None else _real_array(sample_weight)
         if w is not None and w.shape != codes.shape:
             raise ValueError("Expected one sample weight per row")
-        if self.scoring in _RANKING_METRICS:
+        if self.scoring is not None and self.scoring in _RANKING_METRICS:
             # Scikit-learn encodes y only inside the path. The public scorer
             # sees the original labels and may need to reverse the margin.
             return float(_ranking_score(_RANKING_METRICS[self.scoring], self, design,

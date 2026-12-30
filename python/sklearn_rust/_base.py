@@ -180,7 +180,7 @@ def _seed(value: Any) -> int:
     return seed
 
 
-def _parallel_limit(n_jobs: int | None, count: int) -> int:
+def _parallel_limit(n_jobs: int | np.integer[Any] | None, count: int) -> int:
     """Bound simultaneous fits: None keeps two workspaces, -1 permits all jobs.
 
     Positive integers set an explicit limit, independent of the Rayon pool.

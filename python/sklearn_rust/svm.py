@@ -2,7 +2,7 @@
 import warnings
 from collections.abc import Callable
 from numbers import Real
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -18,6 +18,7 @@ _SVR = TypeVar("_SVR", bound="LinearSVR")
 _OneClass = TypeVar("_OneClass", bound="OneClassSVM")
 _KernelSVC = TypeVar("_KernelSVC", bound="_KernelClassifier")
 _KernelSVR = TypeVar("_KernelSVR", bound="_KernelRegressor")
+_RealParameter = float | np.floating[Any] | np.integer[Any]
 
 
 def _one_vs_one_coef(dual_coef, n_support, support_vectors):
@@ -166,9 +167,14 @@ class LinearSVC(_Classifier, _Estimator):
     _params = ("penalty", "loss", "dual", "tol", "C", "multi_class", "fit_intercept",
                "intercept_scaling", "class_weight", "max_iter")
 
-    def __init__(self, penalty="l2", loss="squared_hinge", *, dual="auto", tol=1e-4, C=1.0,
-                 multi_class="ovr", fit_intercept=True, intercept_scaling=1, class_weight=None,
-                 max_iter=1000):
+    def __init__(self, penalty: Literal["l1", "l2"] = "l2",
+                 loss: Literal["hinge", "squared_hinge"] = "squared_hinge", *,
+                 dual: bool | np.bool_ | Literal["auto"] = "auto",
+                 tol: _RealParameter = 1e-4, C: _RealParameter = 1.0,
+                 multi_class: Literal["ovr", "crammer_singer"] = "ovr",
+                 fit_intercept: bool | np.bool_ = True, intercept_scaling: _RealParameter = 1,
+                 class_weight: dict[Any, float] | Literal["balanced"] | None = None,
+                 max_iter: int | np.integer[Any] = 1000) -> None:
         self.penalty, self.loss, self.tol, self.C = penalty, loss, tol, C
         self.dual, self.multi_class, self.class_weight = dual, multi_class, class_weight
         self.fit_intercept, self.intercept_scaling, self.max_iter = fit_intercept, intercept_scaling, max_iter
@@ -311,7 +317,7 @@ def _kernel_gamma(x, kernel, gamma):
 
 class _KernelRows(_KernelSvm):
     """Validate kernel settings and preserve training row IDs across layouts."""
-    max_iter: int
+    max_iter: int | np.integer[Any]
     _pairwise_input = property(lambda self: self.kernel == "precomputed")
     _sparse_input = property(lambda self: not self._pairwise_input)
     support_: NDArray[np.intp]
@@ -598,8 +604,13 @@ class OneClassSVM(_SupportExpansion):
     _params = ("kernel", "degree", "gamma", "coef0", "tol", "nu", "shrinking", "cache_size", "max_iter")
     offset_: NDArray[np.float64]
 
-    def __init__(self, *, kernel="rbf", degree=3, gamma="scale", coef0=0.0, tol=1e-3,
-                 nu=0.5, shrinking=True, cache_size=200, max_iter=-1):
+    def __init__(self, *,
+                 kernel: Literal["linear", "rbf", "poly", "sigmoid", "precomputed"] = "rbf",
+                 degree: int | np.integer[Any] = 3,
+                 gamma: _RealParameter | Literal["scale", "auto"] = "scale",
+                 coef0: _RealParameter = 0.0, tol: _RealParameter = 1e-3,
+                 nu: _RealParameter = 0.5, shrinking: bool | np.bool_ = True,
+                 cache_size: _RealParameter = 200, max_iter: int | np.integer[Any] = -1) -> None:
         self.kernel, self.degree, self.gamma, self.coef0 = kernel, degree, gamma, coef0
         self.tol, self.nu, self.shrinking, self.max_iter = tol, nu, shrinking, max_iter
         self.cache_size = cache_size
