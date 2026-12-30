@@ -101,6 +101,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   explicit optional eigenvalue floor. See the
   [method and limits](https://dmoliveira.github.io/scikit-learn-in-rust/research/covariance-log-coordinates.md)
   (#810).
+- Rust `CommonSpatialPatterns` learns binary spatial filters from trials
+  or covariances with [equal trial or equal group weights](docs/research/spatial-patterns.md)
+  within each class
+  ([#991](https://github.com/dmoliveira/scikit-learn-in-rust/issues/991)).
 - Rust `PairedAveragePrecisionBootstrap` compares fixed binary rankings over
   whole-group draws, retaining exact win/tie/loss signs and undefined draws.
   See the [matched study](docs/research/paired-ap-matched.md) (#802).
