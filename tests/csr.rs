@@ -61,6 +61,128 @@ fn document_frequency_ignores_repetition_and_held_out_terms() -> Result<()> {
 }
 
 #[test]
+fn hstack_preserves_sparse_width_and_empty_rows_without_retaining_signed_zeros() -> Result<()> {
+    let a = CsrMatrix::new((3, 2), vec![0, 2, 2, 3], vec![0, 1, 1], vec![-0., 2., 4.])?;
+    let blank = CsrMatrix::new((3, 1_000_000), vec![0; 4], vec![], vec![])?;
+    let b = CsrMatrix::new((3, 3), vec![0, 1, 1, 3], vec![2, 0, 2], vec![3., 5., -1.])?;
+    let joined = CsrMatrix::hstack(&[(&a).into(), (&blank).into(), (&b).into()])?;
+    assert_eq!(joined.shape(), (3, 1_000_005));
+    let (ptr, col, val) = joined.into_parts();
+    assert_eq!(ptr, [0, 2, 2, 5]);
+    assert_eq!(col, [1, 1_000_004, 1, 1_000_002, 1_000_004]);
+    assert_eq!(val, [2., 3., 4., 5., -1.]);
+    assert_eq!(a.nnz(), 3);
+    assert_eq!(a.row(0).next().unwrap().1.to_bits(), (-0_f64).to_bits());
+
+    let single = CsrMatrix::hstack(&[(&a).into()])?;
+    assert_eq!(single.shape(), a.shape());
+    assert_eq!(
+        single.into_parts(),
+        (vec![0, 1, 1, 2], vec![1, 1], vec![2., 4.])
+    );
+    let repeated = CsrMatrix::hstack(&[(&a).into(), (&a).into()])?;
+    assert_eq!(repeated.shape(), (3, 4));
+    assert_eq!(repeated.row(0).collect::<Vec<_>>(), [(1, 2.), (3, 2.)]);
+    let empty = CsrMatrix::hstack(&[(&blank).into()])?;
+    assert_eq!(empty.shape(), blank.shape());
+    assert_eq!(empty.nnz(), 0);
+    Ok(())
+}
+
+#[test]
+fn hstack_matches_literal_dense_concatenation_in_both_block_orders() -> Result<()> {
+    use sklearn_rust::csr::Features;
+
+    let a = array![[9., 1., 9., -0.], [9., 0., 9., 2.], [9., 0., 9., 0.]]
+        .slice_move(ndarray::s![.., 1..;2]);
+    let b = array![[0., 0., -1.], [0., 3., 0.], [4., 0., 0.]];
+    let sa = Features::from(&a).to_csr()?;
+    let sb = Features::from(&b).to_csr()?;
+    let expected = array![
+        [1., 0., 0., 0., -1.],
+        [0., 2., 0., 3., 0.],
+        [0., 0., 4., 0., 0.]
+    ];
+    let reversed = array![
+        [0., 0., -1., 1., 0.],
+        [0., 3., 0., 0., 2.],
+        [4., 0., 0., 0., 0.]
+    ];
+    for left in [Features::from(&a), Features::from(&sa)] {
+        for right in [Features::from(&b), Features::from(&sb)] {
+            assert_eq!(CsrMatrix::hstack(&[left, right])?.to_dense(), expected);
+            assert_eq!(CsrMatrix::hstack(&[right, left])?.to_dense(), reversed);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn hstack_rejects_nonfinite_blocks_mismatched_shapes_and_width_overflow() -> Result<()> {
+    use sklearn_rust::Matrix;
+
+    let x = array![[1.], [0.]];
+    assert!(CsrMatrix::hstack(&[]).is_err());
+    for y in [
+        array![[1.]],
+        array![[0.], [f64::NAN]],
+        array![[0.], [f64::INFINITY]],
+        array![[0.], [f64::NEG_INFINITY]],
+        Matrix::zeros((0, 1)),
+    ] {
+        assert!(CsrMatrix::hstack(&[(&x).into(), (&y).into()]).is_err());
+    }
+    assert!(CsrMatrix::hstack(&[(&Matrix::zeros((0, 1))).into()]).is_err());
+    let empty_columns = Matrix::zeros((2, 0));
+    assert!(CsrMatrix::hstack(&[(&empty_columns).into()]).is_err());
+    assert_eq!(
+        CsrMatrix::hstack(&[(&empty_columns).into(), (&x).into()])?.to_dense(),
+        x,
+    );
+    let wide = CsrMatrix::new(
+        (2, usize::MAX),
+        vec![0, 1, 1],
+        vec![usize::MAX - 1],
+        vec![1.],
+    )?;
+    assert_eq!(CsrMatrix::hstack(&[(&wide).into()])?.shape(), wide.shape());
+    assert!(CsrMatrix::hstack(&[(&wide).into(), (&x).into()]).is_err());
+    Ok(())
+}
+
+#[test]
+fn joined_fitted_text_and_numeric_blocks_feed_sparse_ridge() -> Result<()> {
+    use sklearn_rust::{Axis, linear_model::Ridge};
+
+    let docs = ["red book", "blue tape", "red tape"];
+    let numbers = array![[1.], [3.], [2.]];
+    let y = array![1., 4., 2.5];
+    let tfidf = TfidfVectorizer::fit(&docs)?;
+    let text = tfidf.transform_sparse(&docs)?;
+    let train = CsrMatrix::hstack(&[(&text).into(), (&numbers).into()])?;
+    let reference = ndarray::concatenate![Axis(1), tfidf.transform(&docs), numbers];
+    let ridge = Ridge::new(0.5);
+    let sparse_model = ridge.fit(&train, &y)?;
+    let dense_model = ridge.fit(&reference, &y)?;
+
+    let docs = ["unknown tokens"];
+    let numbers = array![[4.]];
+    let query_text = tfidf.transform_sparse(&docs)?;
+    assert_eq!(query_text.shape(), (1, text.shape().1));
+    assert_eq!(query_text.nnz(), 0);
+    let query = CsrMatrix::hstack(&[(&query_text).into(), (&numbers).into()])?;
+    assert_eq!(query.shape().1, train.shape().1);
+    assert_eq!(query.row(0).collect::<Vec<_>>(), [(text.shape().1, 4.)]);
+    let reference = ndarray::concatenate![Axis(1), tfidf.transform(&docs), numbers];
+    let (sparse, dense) = (
+        sparse_model.predict(&query)?,
+        dense_model.predict(&reference)?,
+    );
+    assert!((sparse[0] - dense[0]).abs() < 1e-12);
+    Ok(())
+}
+
+#[test]
 fn indexed_tfidf_matches_full_products_including_zero_and_negative_scores() -> Result<()> {
     let docs = array![
         [0., 0., 0.],

@@ -173,6 +173,9 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   count-based naive Bayes. Rebuild after editing the source. For one
   prediction, [prefer the original array](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/iteration-parity.md#when-does-reuse-help)
   ([#749](https://github.com/dmoliveira/scikit-learn-in-rust/issues/749)).
+- Rust `CsrMatrix::hstack` joins borrowed [text and numeric feature blocks](tests/csr.rs)
+  without expanding sparse columns and retains each block's declared width
+  ([#998](https://github.com/dmoliveira/scikit-learn-in-rust/issues/998)).
 - Rust `GroupedRidge` fits a trend with a shared error per bench. The
   `survival` module builds discrete risk sets and converts hazards to
   survival curves (#766, #767).
