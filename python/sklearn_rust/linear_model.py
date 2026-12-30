@@ -863,6 +863,17 @@ def _budget(value):
     return None if value is None else _integer(value, "n_nonzero_coefs", 1)
 
 
+_MAX_FLOATS = np.iinfo(np.intp).max // np.dtype(np.float64).itemsize
+
+
+def _cv_parameters(x, outputs=1, intercept=False):
+    # Reject an impossible fit before asking a one-shot splitter for rows.
+    count = (int(x.shape[1]) + int(bool(intercept))) * outputs
+    if count > _MAX_FLOATS:
+        raise ValueError("too many features for linear model")
+    return count
+
+
 class OrthogonalMatchingPursuit(_Independent):
     """Greedy least squares with either a feature budget or a residual energy limit."""
     _params = ("n_nonzero_coefs", "tol", "fit_intercept")
@@ -906,6 +917,7 @@ class OrthogonalMatchingPursuitCV(_Linear):
 
     def fit(self: _PursuitCV, X: _Rows, y: ArrayLike, *, groups: ArrayLike | None = None) -> _PursuitCV:
         x = _features(X)
+        _cv_parameters(x)
         limit = None if self.max_iter is None else _integer(self.max_iter, "max_iter", 0) or None
         cv = _native_cv(self.cv, X, y, groups)
         result = _native.pursuit_cv(x, _targets(y, single=True)[0], cv,
@@ -997,6 +1009,7 @@ class LarsCV(_Angle):
 
     def fit(self: _PathCV, X: _Rows, y: ArrayLike, *, groups: ArrayLike | None = None) -> _PathCV:
         x = _features(X)
+        _cv_parameters(x)
         settings = (self.fit_intercept, _integer(self.max_iter, "max_iter", 1), self.positive)
         cv = _native_cv(self.cv, X, y, groups)
         result = _native.Angle.select(x, _targets(y, single=True)[0], settings, self._lasso,
@@ -1187,16 +1200,26 @@ class LogisticRegressionCV(LogisticRegression):
         weights = _linear_weights(classes, codes, self.class_weight, sample_weight)
         if self.cv is not None and not isinstance(self.cv, Integral) and len(classes) < 2:
             raise ValueError("Logistic regression requires at least two classes")
-        if isinstance(self.alphas, (int, np.integer)):
-            alphas = _array(_native.Logit.grid(_integer(self.alphas, "alphas", 1)))
-        else:
-            alphas = _array(self.alphas).copy()
+        outputs = 1 if len(classes) == 2 else len(classes)
+        parameters = _cv_parameters(design, outputs, self.fit_intercept)
+        auto = isinstance(self.alphas, (int, np.integer))
+        alphas = None if auto else _array(self.alphas).copy()
         ratios = _array(self.l1_ratios).copy()
-        if alphas.ndim != 1 or ratios.ndim != 1:
+        if (alphas is not None and alphas.ndim != 1) or ratios.ndim != 1:
             raise ValueError("Expected one-dimensional alphas and l1_ratios")
+        penalties = _integer(self.alphas, "alphas", 1) if alphas is None else len(alphas)
+        per_fold = penalties * len(ratios) * (parameters if self.store_paths else 1)
+        if penalties > _MAX_FLOATS or per_fold > _MAX_FLOATS:
+            raise ValueError("logistic validation grid is too large")
         x = _cv_features(design, self.cv, weights)
         cv = _native_cv(self.cv, X, y, groups)
         count = cv if isinstance(cv, int) else len(cv)
+        # The actual split count is now known. Check it before expanding
+        # a requested integer grid into a vector of penalties.
+        if count * per_fold > _MAX_FLOATS:
+            raise ValueError("logistic validation grid is too large")
+        if alphas is None:
+            alphas = _array(_native.Logit.grid(penalties))
         parallel = (_parallel_limit(self.n_jobs, count) if self.parallel_folds is None
                     else _integer(self.parallel_folds, "parallel_folds", 1))
         grid = (alphas.tolist(), ratios.tolist(), cv, self.scoring, self.refit)

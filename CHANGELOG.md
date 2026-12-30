@@ -249,6 +249,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   validation paths that overflow the solver's array sizes. In Python,
   `alphas=sys.maxsize` now raises `ValueError`
   ([#981](https://github.com/dmoliveira/scikit-learn-in-rust/issues/981)).
+- Logistic, generalized linear, Huber, quantile, SGD, Perceptron, least-angle
+  and matching pursuit fits reject CSR widths that overflow their work arrays.
+  Rust `LogisticRegressionCV::try_grid` reports oversized penalty grids.
+  Python raises `ValueError` for these sizes
+  ([#986](https://github.com/dmoliveira/scikit-learn-in-rust/issues/986)).
 - `RandomTreesEmbedding` and `IsolationForest` keep valid splits when
   sampling with replacement on dense or CSR rows whose finite endpoints
   are too far apart to subtract. This can change leaf counts and outlier

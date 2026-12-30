@@ -1,5 +1,6 @@
 """Compare complete stratified paths and refits with scikit-learn."""
 import pickle
+import sys
 
 import numpy as np
 import pytest
@@ -12,6 +13,22 @@ from sklearn.metrics import average_precision_score, brier_score_loss, log_loss,
 from sklearn.model_selection import GroupKFold, StratifiedKFold
 
 import sklearn_rust as rust
+
+
+def test_oversized_logistic_grid_keeps_the_fitted_path():
+    x = np.random.default_rng(113).normal(size=(24, 4))
+    y = np.arange(len(x)) % 3
+    model = rust.LogisticRegressionCV(alphas=3, cv=2, scoring="accuracy").fit(x, y)
+    predictions = model.predict(x)
+    paths = model.coefs_paths_.copy()
+    for count in (sys.maxsize, sys.maxsize // 8 // (2 * 3 * 5) + 1):
+        with pytest.raises(ValueError, match="grid is too large"):
+            model.set_params(alphas=count).fit(x, y)
+    width = sys.maxsize // 8 // (2 * 3 * 3)
+    with pytest.raises(ValueError, match="grid is too large"):
+        model.set_params(alphas=3).fit(sparse.csr_array((len(x), width)), y)
+    assert_array_equal(model.predict(x), predictions)
+    assert_array_equal(model.coefs_paths_, paths)
 
 
 def problem(multiclass):

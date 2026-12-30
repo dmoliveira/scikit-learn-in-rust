@@ -47,6 +47,7 @@ impl<'a> Design<'a> {
             return Err("expected finite targets and nonempty training rows");
         }
         let n = rows - test.len();
+        super::parameter_count(p, false, 1)?;
         let mut mean = Vector::zeros(p);
         let mut target_mean = 0.;
         if intercept {

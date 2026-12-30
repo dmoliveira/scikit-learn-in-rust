@@ -210,10 +210,20 @@ struct Fold {
 
 impl LogisticRegressionCV {
     /// Logarithmically spaced from 10⁴ down to 10⁻⁴.
+    /// Returns an empty grid if the allocation fails. Use [`Self::try_grid`]
+    /// to distinguish an allocation error from a request for zero penalties.
     pub fn grid(count: usize) -> Vec<f64> {
-        (0..count)
-            .map(|i| 10_f64.powf(4. - 8. * i as f64 / count.saturating_sub(1).max(1) as f64))
-            .collect()
+        Self::try_grid(count).unwrap_or_default()
+    }
+
+    /// Build the same penalty grid as [`Self::grid`], reporting size errors.
+    pub fn try_grid(count: usize) -> Result<Vec<f64>> {
+        let mut grid = Vec::new();
+        grid.try_reserve_exact(count)
+            .map_err(|_| "logistic penalty grid is too large")?;
+        let steps = count.saturating_sub(1).max(1) as f64;
+        grid.extend((0..count).map(|i| 10_f64.powf(4. - 8. * i as f64 / steps)));
+        Ok(grid)
     }
 
     pub fn new(alphas: impl Into<Vec<f64>>) -> Self {
@@ -315,7 +325,7 @@ impl LogisticRegressionCV {
         mut validate: impl FnMut(&[f64]) -> Result<f64>,
     ) -> Result<Fold> {
         let (nr, na) = (self.l1_ratios.len(), self.alphas.len());
-        let (c, d) = (obj.outputs, obj.dim() / obj.outputs);
+        let (c, d) = (obj.outputs, obj.parameters / obj.outputs);
         let mut fold = Fold {
             scores: Matrix::zeros((nr, na)),
             iterations: Array2::zeros((nr, na)),
@@ -326,7 +336,7 @@ impl LogisticRegressionCV {
         };
         let mut high = f64::NEG_INFINITY;
         for (r, &ratio) in self.l1_ratios.iter().enumerate() {
-            let mut params = vec![0.; obj.dim()];
+            let mut params = vec![0.; obj.parameters];
             for (a, &alpha) in self.alphas.iter().enumerate() {
                 let fit = obj.solve(training, alpha, ratio, params, self.max_iter)?;
                 params = fit.params;
@@ -374,15 +384,21 @@ impl LogisticRegressionCV {
         };
         let obj = opts.prepare(x, y, w)?;
         let plan = Plan::new(y.len(), self.cv, splits)?;
-        let folds = plan.tests(Some(y))?;
         let (nr, na) = (self.l1_ratios.len(), self.alphas.len());
-        let (c, d) = (obj.outputs, obj.dim() / obj.outputs);
+        // Scores and iteration counts need one entry per fit. A retained
+        // path needs all coefficients and intercepts for every actual split.
+        let entries = if self.store_paths { obj.parameters } else { 1 };
+        if na > isize::MAX as usize / size_of::<f64>() / plan.count / nr / entries {
+            return Err("logistic validation grid is too large");
+        }
+        let folds = plan.tests(Some(y))?;
+        let (c, d) = (obj.outputs, obj.parameters / obj.outputs);
         let mut scores = Array3::zeros((plan.count, nr, na));
         let mut n_iter = Array3::zeros(scores.dim());
         let mut paths = self
             .store_paths
             .then(|| Array5::zeros((plan.count, nr, na, c, d)));
-        let mut init = vec![0.; obj.dim()];
+        let mut init = vec![0.; obj.parameters];
         let (mut alpha, mut ratio, mut converged) = (0., 0., true);
         let fraction = 1. / plan.count as f64;
         try_map_bounded(

@@ -221,13 +221,17 @@ impl Problem<'_> {
     }
 
     fn solve(&self) -> Result<QuantileFit> {
-        if !self.cfg.fit_intercept
-            && let Some(fit) = self.indicators()
-        {
-            return Ok(fit);
-        }
         let (n, p) = self.x.shape();
-        let dim = p + usize::from(self.cfg.fit_intercept);
+        let dim = super::super::parameter_count(p, self.cfg.fit_intercept, 1)?;
+        if !self.cfg.fit_intercept {
+            // The indicator shortcut groups row indices by feature.
+            if p > isize::MAX as usize / size_of::<Vec<usize>>() {
+                return Err("too many features for quantile indicator groups");
+            }
+            if let Some(fit) = self.indicators() {
+                return Ok(fit);
+            }
+        }
         let q = self.cfg.quantile;
         let mut basis = Basis {
             rows: vec![],
