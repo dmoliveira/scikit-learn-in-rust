@@ -133,6 +133,9 @@ Builders and `..Default::default()` keep the existing behavior.
 - Rust `PairedRegressionBootstrap` evaluates optional row-weighted MSE
   changes on the [same whole-item draws](docs/research/grouped-statistics.md#how-does-the-mse-margin-change)
   ([#1003](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1003)).
+- Opt in to paired R² changes on those draws, with each draw's own target
+  variance and explicit undefined positions
+  ([#1020](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1020)).
 - `DecisionTree`, `ExtraTree`, `RandomForest` and `ExtraTrees` classifiers
   and regressors learn shared splits for matrix targets via Rust
   `fit_multiple` and Python `fit`. Multi-output classifiers return one

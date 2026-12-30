@@ -10,6 +10,8 @@ mod crossed;
 pub use crossed::{
     CrossedAxisOmission, CrossedIntersectionOmission, CrossedPairedRegressionBootstrap,
 };
+mod r2;
+pub use r2::R2BootstrapReport;
 
 #[cfg(test)]
 mod tests;
@@ -176,6 +178,7 @@ pub struct PairedRegressionBootstrap {
     items: Vec<Totals>,
     unit: i32,
     observed: RegressionChange,
+    target_moments: Option<Vec<r2::TargetMoments>>,
 }
 
 impl PairedRegressionBootstrap {
@@ -183,6 +186,16 @@ impl PairedRegressionBootstrap {
     /// are accumulated in exact binary units before converting the reductions
     /// to `f64`. A nonfinite change is an error. Only per-item totals are kept.
     pub fn new(y: &Vector, incumbent: &Vector, candidate: &Vector, keys: &[usize]) -> Result<Self> {
+        Self::from_rows(y, incumbent, candidate, keys, |_, _| {})
+    }
+
+    fn from_rows(
+        y: &Vector,
+        incumbent: &Vector,
+        candidate: &Vector,
+        keys: &[usize],
+        mut observe_target: impl FnMut(usize, &BigInt),
+    ) -> Result<Self> {
         if y.is_empty() || [incumbent.len(), candidate.len(), keys.len()] != [y.len(); 3] {
             return Err("expected one target, two forecasts and one item key per row");
         }
@@ -192,6 +205,7 @@ impl PairedRegressionBootstrap {
         for (i, &key) in keys.iter().enumerate() {
             let item = by_item.entry(key).or_default();
             let target = integer(y[i], unit);
+            observe_target(key, &target);
             let a = integer(incumbent[i], unit) - &target;
             let b = integer(candidate[i], unit) - target;
             item.rows += 1;
@@ -212,6 +226,7 @@ impl PairedRegressionBootstrap {
             items,
             unit,
             observed: all.change(unit)?,
+            target_moments: None,
         })
     }
 
@@ -246,7 +261,7 @@ impl PairedRegressionBootstrap {
         self.omit_item(key)?.mse_change(self.unit)
     }
 
-    fn omit_item(&self, key: usize) -> Result<Totals> {
+    fn omit_index(&self, key: usize) -> Result<usize> {
         let omit = self
             .keys
             .binary_search(&key)
@@ -254,6 +269,11 @@ impl PairedRegressionBootstrap {
         if self.keys.len() == 1 {
             return Err("omitting the only item would leave no rows");
         }
+        Ok(omit)
+    }
+
+    fn omit_item(&self, key: usize) -> Result<Totals> {
+        let omit = self.omit_index(key)?;
         let mut total = Totals::default();
         for (i, item) in self.items.iter().enumerate() {
             if i != omit {
