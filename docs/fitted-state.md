@@ -707,7 +707,38 @@ different IDs depending on its search method.
 
 The same choice applies to `KNeighborsTransformer` and
 `RadiusNeighborsTransformer`. The k and radius classifiers and regressors
-still use dense Euclidean search.
+use Euclidean distance with dense or CSR inputs.
+
+### How many searches does a second target need?
+
+The same neighbors vote for every target. A fit with two target columns
+stores one search index and two response columns. Each row of `predict`
+contains the two decisions. In this example the first pair of neighbors
+agree on the first label and tie on the second. The smaller label wins.
+
+```python
+from pickle import dumps, loads
+from scipy.sparse import csr_matrix
+from sklearn_rust import KNeighborsClassifier
+
+x = csr_matrix([[0.], [1.], [2.], [6.]])
+y = [[1, 7], [1, 2], [4, 7], [4, 9]]
+fit = loads(dumps(KNeighborsClassifier(2).fit(x, y)))
+assert fit.predict([[.3]]).tolist() == [[1, 2]]
+first, second = fit.predict_proba([[.3]])
+assert first.tolist() == [[1., 0.]]        # classes [1, 4]
+assert second.tolist() == [[.5, .5, 0.]]  # classes [2, 7, 9]
+```
+
+For multilabel indicators, Python `score` counts a row as correct when
+all labels match. Score multiclass outputs separately, as in scikit-learn. Regressors
+return a column for each target, including a single-column matrix.
+Classifiers flatten a single label column. With a radius cutoff, an empty
+neighborhood gives NaN for each regression target. For classification,
+set `outlier_label` to a common value, a list of labels or `"most_frequent"`.
+Each output uses its own training counts. The
+[Rust reader](../src/neighbors/exact/multiple.rs) checks class order, codes,
+target shapes and the fallback count against the shared index.
 
 ### Can a square root change the winner?
 
