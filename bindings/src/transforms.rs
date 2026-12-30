@@ -41,21 +41,22 @@ impl Impute {
     }
 
     #[new]
-    #[pyo3(signature = (x, name, keep_empty_features, add_indicator=false))]
+    #[pyo3(signature = (x, name, keep_empty_features, add_indicator=false, marker=f64::NAN))]
     fn new(
         py: Python<'_>,
         x: &MissingInput,
         name: &str,
         keep_empty_features: bool,
         add_indicator: bool,
+        marker: f64,
     ) -> PyResult<Self> {
         let rule = SimpleImputer {
             strategy: strategy(name)?,
             keep_empty_features,
         };
         py.detach(|| match &x.0 {
-            Storage::Dense(x) => rule.fit_with_options(x, add_indicator),
-            Storage::Sparse(x) => rule.fit_sparse_with_options(x, add_indicator),
+            Storage::Dense(x) => rule.fit_with_marker(x, marker, add_indicator),
+            Storage::Sparse(x) => rule.fit_sparse_with_marker(x, marker, add_indicator),
         })
         .map(Self)
         .map_err(invalid)

@@ -46,7 +46,7 @@ feature_selection.SelectFromModel importance_getter norm_order prefit
 feature_selection.SequentialFeatureSelector n_jobs scoring tol
 impute.IterativeImputer estimator fill_value missing_values sample_posterior verbose
 impute.KNNImputer copy metric missing_values
-impute.SimpleImputer copy fill_value missing_values
+impute.SimpleImputer copy fill_value
 kernel_approximation.Nystroem kernel_params n_jobs
 kernel_ridge.KernelRidge kernel_params
 linear_model.ARDRegression copy_X verbose

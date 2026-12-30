@@ -262,6 +262,21 @@ def test_indicator_legacy_snapshot_defaults_to_nan_and_automatic_output(restore)
     assert_array_equal(loaded.transform(x), [[True], [False]])
 
 
+def test_dense_zero_marker_and_legacy_imputer_reload(restore):
+    x = np.array([[0., 1.], [5., 0.], [3., 7.]])
+    fit = rust.SimpleImputer(missing_values=-0.).fit(x)
+    assert_allclose(restore(fit).transform(x), [[4., 1.], [5., 4.], [3., 7.]])
+    for bad in (None, "?", np.inf):
+        with pytest.raises(ValueError):
+            fit.set_params(missing_values=bad).fit(x)
+    assert_allclose(fit.transform([[0., 0.]]), [[4., 4.]])
+    old = rust.SimpleImputer().fit([[np.nan, 1.], [3., 7.]])
+    del old.missing_values, old._fit_marker
+    saved = restore(old)
+    assert np.isnan(saved.get_params()["missing_values"])
+    assert_allclose(saved.transform([[np.nan, np.nan]]), [[3., 4.]])
+
+
 @pytest.mark.parametrize("order", ["ascending", "descending", "roman", "arabic", "random"])
 @pytest.mark.parametrize("subset", [None, 3])
 def test_iterative_training_predictor_sequence_and_held_out_rows(order, subset):
