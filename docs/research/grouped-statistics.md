@@ -416,6 +416,65 @@ of readings. Sampling takes `O(BG)` work, one `G`-entry count buffer
 and `B` pairs of changes. A quantile query uses a temporary copy of
 the pairs so the original draw order survives.
 
+### How can six minutes give eight readings?
+
+Suppose two evaluation windows each contain three observed minutes.
+Minute 10 has two simultaneous readings. Every other minute has one.
+To keep neighboring minutes together, draw blocks of length two within
+each window. Give each window two starts: take the full first block and
+only one minute from the second.
+
+| Window | Minute keys in order | Start positions | Minutes drawn |
+|---|---|---|---|
+| First | 10, 11, 12 | 2, 0 | 12, 10, 10 |
+| Second | 20, 21, 22 | 3, 4 | 20, 21, 21 |
+
+The starts are zero-based positions across both windows. Position 2
+wraps to position 0 within the first window. Sampling minute 10 twice
+brings in four readings, so six minute slots contribute eight rows.
+The incumbent's absolute errors sum to 27 and its squared errors to 123.
+The candidate is exact.
+
+```rust
+use sklearn_rust::{
+    array, metrics::PairedRegressionBootstrap, model_selection::StratifiedCircularBlocks,
+};
+
+fn main() -> sklearn_rust::Result<()> {
+    let keys = [21, 10, 22, 11, 20, 12, 10];
+    let first = array![6., 1., 7., 3., 5., 4., 2.];
+    let zero = array![0., 0., 0., 0., 0., 0., 0.];
+    let plan = PairedRegressionBootstrap::new(&zero, &first, &zero, &keys)?;
+    assert_eq!(plan.groups(), [10, 11, 12, 20, 21, 22]);
+    let blocks = StratifiedCircularBlocks::new(&[3, 3], 2)?;
+    let mut counts = Vec::new();
+    blocks.counts_into(&[2, 0, 3, 4], &mut counts)?;
+    assert_eq!(counts, [2, 0, 1, 1, 2, 0]);
+    let gain = plan.difference(&counts)?;
+    assert_eq!(gain.mae, 27. / 8.);
+    assert!((gain.rmse - (123_f64 / 8.).sqrt()).abs() < 1e-14);
+    let report = plan.resample([counts, blocks.counts(&[0, 2, 3, 5])?])?;
+    assert_eq!(report.draws(), &[gain, plan.observed()]);
+    Ok(())
+}
+```
+
+Choose one key per observed `(window, minute)` pair. Check that ascending
+`plan.groups()` matches the intended chronology, even when rows arrive
+out of order. Recode the keys first if necessary. The design treats
+successive positions as neighbors regardless of gaps in the key values.
+
+For a bootstrap, sample starts independently and uniformly with replacement
+from each window. Record the starts to replay the same draws in another
+language. `counts_into` can reuse a single vector across calls to
+`difference`. Each draw takes linear time in the number of groups.
+
+Choose the block length based on the dependence you expect in the errors.
+Circular sampling treats the end and beginning of each window as adjacent.
+Check whether that assumption and approximate stationarity within a
+window are reasonable. A full-window block always selects every minute
+once, so it contributes no variation to these pooled losses.
+
 ### Measure unequal items
 
 The [example](../../examples/regression_bootstrap.rs) gives half of
