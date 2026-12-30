@@ -248,6 +248,7 @@ struct Search<'a, Y> {
     y: Y,
     weights: &'a Vector,
     options: TreeOptions,
+    min_weight: f64,
     random: bool,
     unit_gini: Option<&'a Labels>,
     constant: Vec<bool>,
@@ -392,7 +393,10 @@ impl<Y: Objective> Search<'_, Y> {
             };
             let mut consider =
                 |threshold: f64, missing_left: bool, n: usize, left: &Stats, right: &Stats| {
-                    if large_enough(n) && left.mass > 0. && right.mass > 0. {
+                    if large_enough(n)
+                        && left.mass >= self.min_weight
+                        && right.mass >= self.min_weight
+                    {
                         let gain = loss - self.y.loss(left).max(0.) - self.y.loss(right).max(0.);
                         candidate(threshold, missing_left, n, gain);
                     }
@@ -418,7 +422,10 @@ impl<Y: Objective> Search<'_, Y> {
                         &parent.bins,
                         threshold,
                         missing_left,
-                        self.options.min_samples_leaf,
+                        // With unit weights the mass limit is a row count.
+                        self.options
+                            .min_samples_leaf
+                            .max(self.min_weight.ceil() as usize),
                     ) {
                         candidate(threshold, missing_left, n, loss - left - right);
                     }
@@ -517,6 +524,9 @@ pub(crate) fn validate(
         return Err("expected one target per row");
     }
     let mass = sample_weight::check(Some(weights), n, rules)?;
+    if !(0. ..=0.5).contains(&options.min_weight_fraction_leaf) {
+        return Err("min_weight_fraction_leaf must be in [0, 0.5]");
+    }
     if options.max_depth == Some(0)
         || options.min_samples_split < 2
         || options.min_samples_leaf == 0
@@ -591,6 +601,15 @@ fn grow_rows(
     let (n, width) = x.shape();
     let p = columns.map_or(width, <[usize]>::len);
     let mass = weights.sum();
+    // Match the reference reduction at inclusive boundaries. Count this
+    // tree's bootstrap multiplicities, class adjustments or in-bag weights
+    // once, never a fraction of the current node. At zero keep the existing
+    // strict positivity check without an additional pass over the weights.
+    let min_weight = if options.min_weight_fraction_leaf == 0. {
+        0.
+    } else {
+        super::forest::population_sum(weights.view()) * options.min_weight_fraction_leaf
+    };
     // Up to 2^26 rows every squared count and their sum is exact in f64,
     // so integer counts reproduce the scalar split ties.
     let unit_gini = y
@@ -610,6 +629,7 @@ fn grow_rows(
         y,
         weights,
         options,
+        min_weight: min_weight.max(0.0_f64.next_up()),
         random,
         unit_gini,
         constant: vec![false; if random { p } else { 0 }],
@@ -659,6 +679,7 @@ fn grow_rows(
         let eligible = depth < options.max_depth.unwrap_or(usize::MAX)
             && rows.len() >= options.min_samples_split
             && rows.len() / 2 >= options.min_samples_leaf
+            && stats.mass >= 2. * min_weight
             && loss > stats.mass * f64::EPSILON
             && !y.pure(&stats);
         let split = eligible

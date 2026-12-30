@@ -1,6 +1,58 @@
 use sklearn_rust::{tree::*, *};
 
 #[test]
+fn leaf_weight_uses_the_root_and_can_change_the_winning_cut() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [3.]];
+    let csr = csr::Features::from(&x).to_csr()?;
+    let y = array![0., 8., 8., 8.];
+    let labels = array![[1, 7], [2, 9], [2, 9], [2, 9]];
+    let w = array![1., 3., 2., 2.];
+    let cfg = DecisionTreeRegressor::new();
+    let exact = cfg.with_min_weight_fraction_leaf(0.125);
+    assert_eq!(exact.fit_with_sample_weight(&x, &y, &w)?.predict(&csr)?, y);
+    for fraction in [0.125_f64.next_up(), 0.25, 0.5] {
+        // Split at 1.5. The left node has four weight units, but the
+        // threshold for a second split still uses all eight.
+        let fit = cfg
+            .with_min_weight_fraction_leaf(fraction)
+            .fit_with_sample_weight(&csr, &y, &w)?;
+        assert_eq!(fit.predict(&x)?, array![6., 6., 8., 8.]);
+        let multi = DecisionTreeClassifier::new()
+            .with_min_weight_fraction_leaf(fraction)
+            .fit_multiple(&x, &labels, Some(&(&w * 4.)))?;
+        assert_eq!(multi.apply(&csr)?, array![1, 1, 2, 2]);
+        assert_eq!(multi.predict_proba(&x)?[1].row(0), array![0.25, 0.75]);
+    }
+    for bad in [-0.01, 0.5_f64.next_up(), f64::NAN, f64::INFINITY] {
+        assert!(cfg.with_min_weight_fraction_leaf(bad).fit(&x, &y).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn leaf_weight_checks_both_children_including_missing_rows() -> Result<()> {
+    // There is only one possible partition. Reverse the lighter child,
+    // including the finite-vs-missing split and the counting fast path.
+    let y = array![0, 0, 0, 1];
+    for last in [-1., 1., f64::NAN] {
+        let x = array![[0.], [0.], [0.], [last]];
+        let cfg = ExtraTreeClassifier::new();
+        for (fraction, leaves) in [(0.25, 2), (0.25_f64.next_up(), 1)] {
+            let tree = cfg.with_min_weight_fraction_leaf(fraction);
+            assert_eq!(tree.fit(&x, &y)?.n_leaves(), leaves);
+            let w = Vector::from_elem(4, 2.);
+            assert_eq!(tree.fit_with_sample_weight(&x, &y, &w)?.n_leaves(), leaves);
+        }
+        let w = array![1., 1., 2., 4.];
+        let tree = cfg.with_min_weight_fraction_leaf(0.5);
+        assert_eq!(tree.fit_with_sample_weight(&x, &y, &w)?.n_leaves(), 2);
+        let counted = tree.with_min_samples_leaf(2);
+        assert_eq!(counted.fit_with_sample_weight(&x, &y, &w)?.n_leaves(), 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn weighted_classifier_routes_missing_and_keeps_class_order() -> Result<()> {
     let x = array![[0.], [1.], [2.], [3.], [f64::NAN], [f64::NAN]];
     let y = array![10, 10, 90, 90, 10, 90];

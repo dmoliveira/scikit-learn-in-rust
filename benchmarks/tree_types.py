@@ -93,7 +93,7 @@ def check() -> None:
     assert_type(embedding.fit_transform(z), _DenseOrCSR)
 
     tree = assert_type(
-        ClassTree(max_depth=np.int64(3), min_samples_leaf=.1, random_state=4).fit(
+        ClassTree(max_depth=np.int64(3), min_samples_leaf=.1, min_weight_fraction_leaf=.15, random_state=4).fit(
             x, labels, sample_weight=weights
         ),
         ClassTree,
@@ -101,6 +101,7 @@ def check() -> None:
     assert_type(tree.classes_, NDArray[Any] | list[NDArray[Any]])
     assert_type(tree.n_classes_, int | NDArray[np.intp] | list[int])
     assert_type(tree.n_outputs_, int)
+    assert_type(tree.min_weight_fraction_leaf, float)
     assert_type(tree.feature_importances_, NDArray[np.float64])
     assert_type(tree.predict(query), NDArray[Any])
     p = assert_type(tree.predict_proba(query), Probabilities)
@@ -117,7 +118,8 @@ def check() -> None:
     assert_type(multi.score(x, indicator, weights), float)
 
     forest = assert_type(
-        Regressor(n_estimators=np.int64(7), max_features=.7, random_state=11).fit(x, target),
+        Regressor(n_estimators=np.int64(7), min_weight_fraction_leaf=.2, max_features=.7, random_state=11)
+        .fit(x, target),
         Regressor,
     )
     assert_type(forest.predict(query), NDArray[np.float64])
@@ -126,7 +128,7 @@ def check() -> None:
     assert_type(forest.feature_importances_, NDArray[np.float64])
     assert forest.apply(query).shape == (len(query), 7)
 
-    boost = assert_type(Boost(n_estimators=4, random_state=1).fit(x, labels), Boost)
+    boost = assert_type(Boost(n_estimators=4, min_weight_fraction_leaf=.1, random_state=1).fit(x, labels), Boost)
     assert_type(boost.n_trees_per_iteration_, int)
     assert_type(boost.train_score_, NDArray[np.float64])
     assert_type(next(boost.staged_predict(query)), NDArray[Any])

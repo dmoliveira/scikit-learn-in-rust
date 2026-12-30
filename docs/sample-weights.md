@@ -580,6 +580,24 @@ boosting therefore require nonnegative effective weights and positive
 finite mass. The [binding checks](../tests/test_tree_weights.py) cover
 all twelve classifiers and regressors.
 
+### How much weight must each leaf carry?
+
+Put rows at `0, 1, 2, 3` with targets `0, 8, 8, 8` and weights `1, 3, 2, 2`.
+The best unrestricted cut isolates the first row. Set
+`with_min_weight_fraction_leaf(0.25)` in Rust or
+`min_weight_fraction_leaf=0.25` in Python. Each child now needs at least
+`0.25 × 8 = 2` weight units. The best legal cut groups the first two rows,
+so a regression tree predicts `[6, 6, 8, 8]`. The first leaf cannot split
+again: its lighter child would have only one unit.
+
+The fraction ranges from 0 (the default) through 0.5. `min_samples_leaf`
+still applies separately. Each tree uses its own root weight, including
+bootstrap counts and any class balancing in a forest, or the in-bag weights
+of a gradient boosting stage. With multiple targets the shared split uses
+each row's weight once. See [Rust tests](../tests/tree.rs) and the
+[Python comparison](../tests/test_tree_weights.py). Randomized thresholds
+can differ across libraries.
+
 ## When does a forest balance classes?
 
 For `RandomForestClassifier` and `ExtraTreesClassifier`, try one constant

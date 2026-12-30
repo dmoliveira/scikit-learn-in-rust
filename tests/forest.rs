@@ -1,6 +1,34 @@
 use sklearn_rust::{ensemble::*, *};
 
 #[test]
+fn leaf_weight_counts_the_draws_after_bootstrap_and_balancing() -> Result<()> {
+    let x = Matrix::from_shape_fn((8, 1), |(i, _)| i as f64);
+    let y = x.column(0).to_owned();
+    let w = Vector::from_elem(8, 100.);
+    let forest = RandomForestRegressor::new()
+        .with_n_estimators(20)
+        .with_random_state(162)
+        .with_min_weight_fraction_leaf(0.5);
+    // Two distinct draws can split evenly. Three draws never can.
+    let fit = forest
+        .with_max_samples(Some(2))
+        .fit_with_sample_weight(&x, &y, &w)?;
+    assert!(fit.trees().iter().any(|t| t.n_leaves() == 2));
+    let fit = forest
+        .with_max_samples(Some(3))
+        .fit_with_sample_weight(&x, &y, &w)?;
+    assert!(fit.trees().iter().all(|t| t.n_leaves() == 1));
+    let vote = RandomForestClassifier::new()
+        .with_n_estimators(20)
+        .with_max_samples(Some(3))
+        .with_min_weight_fraction_leaf(0.5);
+    let labels = array![0, 0, 0, 0, 1, 1, 1, 1];
+    let fit = vote.fit_with_class_weight(&x, &labels, &w, ForestClassWeight::BalancedSubsample)?;
+    assert!(fit.trees().iter().any(|t| t.n_leaves() == 2));
+    Ok(())
+}
+
+#[test]
 fn extra_counts_and_block_votes_match_weighted_walks() -> Result<()> {
     // Doubling every mass forces the general splitter while preserving ties.
     // Exercise all-missing, finite vs missing, constant and rounded columns.

@@ -590,6 +590,12 @@ macro_rules! builders {
                 self.options.tree.min_samples_leaf = n;
                 self
             }
+            /// Require this fraction of each tree's weight after sampling
+            /// and any class balancing in every leaf.
+            pub fn with_min_weight_fraction_leaf(mut self, fraction: f64) -> Self {
+                self.options.tree.min_weight_fraction_leaf = fraction;
+                self
+            }
             pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &$target) -> Result<$fitted> {
                 self.fit_with_sample_weight(x, y, &Vector::ones(y.len()))
             }

@@ -484,6 +484,11 @@ macro_rules! builders {
                 self.options.tree.min_samples_leaf = v;
                 self
             }
+            /// Require this fraction of each stage's in-bag weight in every leaf.
+            pub fn with_min_weight_fraction_leaf(mut self, fraction: f64) -> Self {
+                self.options.tree.min_weight_fraction_leaf = fraction;
+                self
+            }
             pub fn with_random_state(mut self, v: u64) -> Self {
                 self.options.tree.random_state = v;
                 self

@@ -27,12 +27,14 @@ class _Forest(_TreeSettings):
 
     def __init__(self, n_estimators: _Count = 100, *, criterion: str | None = "squared_error",
                  max_depth: _Count | None = None, min_samples_split: _CountOrFraction = 2,
-                 min_samples_leaf: _CountOrFraction = 1, max_features: _Features = 1.0,
+                 min_samples_leaf: _CountOrFraction = 1, min_weight_fraction_leaf: float = 0.,
+                 max_features: _Features = 1.0,
                  min_impurity_decrease: float = 0.0, bootstrap: bool | None = True,
                  oob_score: bool = False, random_state: _Seed = None,
                  max_samples: _CountOrFraction | None = None) -> None:
         super().__init__(criterion=criterion, splitter=self._splitter, max_depth=max_depth,
                          min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
+                         min_weight_fraction_leaf=min_weight_fraction_leaf,
                          max_features=max_features, random_state=random_state,
                          min_impurity_decrease=min_impurity_decrease)
         self.n_estimators = n_estimators
@@ -93,12 +95,14 @@ class RandomForestClassifier(_TreeClassification, _Forest):
 
     def __init__(self, n_estimators: _Count = 100, *, criterion: str | None = "gini",
                  max_depth: _Count | None = None, min_samples_split: _CountOrFraction = 2,
-                 min_samples_leaf: _CountOrFraction = 1, max_features: _Features = "sqrt",
+                 min_samples_leaf: _CountOrFraction = 1, min_weight_fraction_leaf: float = 0.,
+                 max_features: _Features = "sqrt",
                  min_impurity_decrease: float = 0.0, bootstrap: bool | None = True,
                  oob_score: bool = False, random_state: _Seed = None, class_weight: Any = None,
                  max_samples: _CountOrFraction | None = None) -> None:
         super().__init__(n_estimators, criterion=criterion, max_depth=max_depth,
                          min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
+                         min_weight_fraction_leaf=min_weight_fraction_leaf,
                          max_features=max_features, min_impurity_decrease=min_impurity_decrease,
                          bootstrap=bootstrap, oob_score=oob_score, random_state=random_state,
                          max_samples=max_samples)
@@ -129,12 +133,14 @@ class ExtraTreesClassifier(RandomForestClassifier):
 
     def __init__(self, n_estimators: _Count = 100, *, criterion: str | None = "gini",
                  max_depth: _Count | None = None, min_samples_split: _CountOrFraction = 2,
-                 min_samples_leaf: _CountOrFraction = 1, max_features: _Features = "sqrt",
+                 min_samples_leaf: _CountOrFraction = 1, min_weight_fraction_leaf: float = 0.,
+                 max_features: _Features = "sqrt",
                  min_impurity_decrease: float = 0.0, bootstrap: bool | None = False,
                  oob_score: bool = False, random_state: _Seed = None, class_weight: Any = None,
                  max_samples: _CountOrFraction | None = None) -> None:
         super().__init__(n_estimators, criterion=criterion, max_depth=max_depth,
                          min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
+                         min_weight_fraction_leaf=min_weight_fraction_leaf,
                          max_features=max_features, min_impurity_decrease=min_impurity_decrease,
                          bootstrap=bootstrap, oob_score=oob_score, random_state=random_state,
                          class_weight=class_weight, max_samples=max_samples)
@@ -146,12 +152,14 @@ class ExtraTreesRegressor(RandomForestRegressor):
 
     def __init__(self, n_estimators: _Count = 100, *, criterion: str | None = "squared_error",
                  max_depth: _Count | None = None, min_samples_split: _CountOrFraction = 2,
-                 min_samples_leaf: _CountOrFraction = 1, max_features: _Features = 1.0,
+                 min_samples_leaf: _CountOrFraction = 1, min_weight_fraction_leaf: float = 0.,
+                 max_features: _Features = 1.0,
                  min_impurity_decrease: float = 0.0, bootstrap: bool | None = False,
                  oob_score: bool = False, random_state: _Seed = None,
                  max_samples: _CountOrFraction | None = None) -> None:
         super().__init__(n_estimators, criterion=criterion, max_depth=max_depth,
                          min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
+                         min_weight_fraction_leaf=min_weight_fraction_leaf,
                          max_features=max_features, min_impurity_decrease=min_impurity_decrease,
                          bootstrap=bootstrap, oob_score=oob_score, random_state=random_state,
                          max_samples=max_samples)
@@ -178,10 +186,12 @@ class _Boosting(_TreeSettings):
     def __init__(self, *, loss: str | None = "squared_error", learning_rate: float = .1,
                  n_estimators: _Count = 100, subsample: float = 1.,
                  min_samples_split: _CountOrFraction = 2, min_samples_leaf: _CountOrFraction = 1,
-                 max_depth: _Count | None = 3, min_impurity_decrease: float = 0.0,
+                 min_weight_fraction_leaf: float = 0., max_depth: _Count | None = 3,
+                 min_impurity_decrease: float = 0.0,
                  init: str | None = None, random_state: _Seed = None, max_features: _Features = None) -> None:
         super().__init__(max_depth=max_depth, min_samples_split=min_samples_split,
                          min_samples_leaf=min_samples_leaf, min_impurity_decrease=min_impurity_decrease,
+                         min_weight_fraction_leaf=min_weight_fraction_leaf,
                          random_state=random_state, max_features=max_features)
         self.loss = self._loss if loss is None else loss
         self.learning_rate = learning_rate
@@ -243,11 +253,13 @@ class GradientBoostingClassifier(_Classifier, _Boosting):
     def __init__(self, *, loss: str | None = "log_loss", learning_rate: float = .1,
                  n_estimators: _Count = 100, subsample: float = 1.,
                  min_samples_split: _CountOrFraction = 2, min_samples_leaf: _CountOrFraction = 1,
-                 max_depth: _Count | None = 3, min_impurity_decrease: float = 0.0,
+                 min_weight_fraction_leaf: float = 0., max_depth: _Count | None = 3,
+                 min_impurity_decrease: float = 0.0,
                  init: str | None = None, random_state: _Seed = None, max_features: _Features = None) -> None:
         super().__init__(loss=loss, learning_rate=learning_rate, n_estimators=n_estimators,
                          subsample=subsample, min_samples_split=min_samples_split,
                          min_samples_leaf=min_samples_leaf, max_depth=max_depth,
+                         min_weight_fraction_leaf=min_weight_fraction_leaf,
                          min_impurity_decrease=min_impurity_decrease, init=init,
                          random_state=random_state, max_features=max_features)
 

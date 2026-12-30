@@ -4,9 +4,75 @@ import warnings
 import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
+from scipy import sparse
 from sklearn import ensemble, tree
+from sklearn.base import clone
 
 import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("family", [
+    "DecisionTree", "ExtraTree", "RandomForest", "ExtraTrees", "GradientBoosting",
+])
+@pytest.mark.parametrize("task", ["Classifier", "Regressor"])
+def test_leaf_weight_threshold_and_rejected_refits(family, task):
+    # A single possible cut makes the result independent of the RNG.
+    x = np.array([[0.], [0.], [0.], [1.]])
+    y = np.array([0, 0, 0, 1])
+    w = np.array([1., 3., 2., 2.])
+    reference = tree if family in ("DecisionTree", "ExtraTree") else ensemble
+    opts = dict(random_state=4)
+    if reference is ensemble:
+        opts.update(n_estimators=1)
+        if family != "GradientBoosting":
+            opts.update(bootstrap=False)
+    name = family + task
+    for fraction, leaves in [(.25, 2), (np.nextafter(.25, 1.), 1)]:
+        ref = getattr(reference, name)(min_weight_fraction_leaf=fraction, **opts).fit(x, y, sample_weight=w)
+        model = getattr(rust, name)(min_weight_fraction_leaf=fraction, **opts)
+        assert clone(model).get_params()["min_weight_fraction_leaf"] == fraction
+        model.fit(sparse.csr_array(x), y, sample_weight=w)
+        assert np.unique(model.apply(x)).size == leaves
+        assert_array_equal(model.apply(x), ref.apply(x))
+        assert_array_equal(model.predict(x), ref.predict(x))
+    before = model.predict(x)
+    for invalid in (-.1, .51, np.nan, np.inf, "0.2", None):
+        with pytest.raises(ValueError, match="min_weight_fraction_leaf"):
+            model.set_params(min_weight_fraction_leaf=invalid).fit(x, y)
+        assert_array_equal(model.predict(x), before)
+
+
+@pytest.mark.parametrize("family", [
+    "DecisionTree", "ExtraTree", "RandomForest", "ExtraTrees", "GradientBoosting",
+])
+@pytest.mark.parametrize("task", ["Classifier", "Regressor"])
+def test_saved_leaf_weight_and_legacy_defaults(family, task, restore):
+    opts = dict(n_estimators=1, bootstrap=False) if family in ("RandomForest", "ExtraTrees") else {}
+    if family == "GradientBoosting":
+        opts = dict(n_estimators=1)
+    x = np.array([[0.], [0.], [0.], [1.]])
+    y = np.array([0, 0, 0, 1])
+    model = getattr(rust, family + task)(min_weight_fraction_leaf=.5, **opts)
+    saved = restore(model.fit(x, y))
+    assert clone(saved).min_weight_fraction_leaf == .5
+    assert np.unique(saved.apply(x)).size == 1
+    # Older pickles have fitted trees but no instance attribute for the fraction.
+    del saved.min_weight_fraction_leaf
+    legacy = restore(saved)
+    assert clone(legacy).min_weight_fraction_leaf == 0.
+    assert_array_equal(legacy.apply(x), saved.apply(x))
+    assert np.unique(legacy.fit(x, y).apply(x)).size == 2
+
+
+def test_leaf_weight_uses_class_adjusted_masses_for_multiple_targets():
+    x = np.array([[0.], [0.], [0.], [1.]])
+    y = np.array([[1, 2], [1, 2], [1, 2], [3, 4]])
+    for module in (tree, rust):
+        model = module.DecisionTreeClassifier(min_weight_fraction_leaf=.5)
+        assert_array_equal(model.fit(x, y).apply(x), [0, 0, 0, 0])
+        model.set_params(class_weight=[{3: 1.5}, {4: 2.}])
+        assert_array_equal(model.fit(x, y).apply(x), [1, 1, 1, 2])
+        assert_array_equal(model.predict(x), y)
 
 
 @pytest.mark.parametrize("name", [

@@ -7,8 +7,17 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ## Unreleased
 
+**Rust migration:** if you initialize every field of `TreeOptions`, add
+`min_weight_fraction_leaf: 0.0`. Builders and `..Default::default()` keep
+the existing behavior.
+
 ### Added
 
+- Decision trees, extra trees, forests and gradient boosting can require a
+  [minimum share of training weight](docs/sample-weights.md#how-much-weight-must-each-leaf-carry)
+  in each leaf with `with_min_weight_fraction_leaf` in Rust or
+  `min_weight_fraction_leaf` in Python
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Rust k and radius classifiers, regressors and `LocalOutlierFactor` accept
   a fitted dense or CSR index via `fit_index`. For multiple targets use
   `fit_multiple_index`. Python exposes `metric`, `p`, `metric_params` and
