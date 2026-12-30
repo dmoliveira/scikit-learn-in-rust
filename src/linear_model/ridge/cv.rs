@@ -1,18 +1,25 @@
 //! Default ridge validation uses exact deleted residuals. Fold validation
 //! uses R² for regression and accuracy for classification. Only integer
-//! classification plans infer stratified folds.
+//! single-label classification plans infer stratified folds.
 use super::{
-    LinearModel, MultiLinearModel, RegressionData, RidgeDecision, Signed, SignedColumn, press,
-    tolerance, winner,
+    LinearModel, MultiLinearModel, MultilabelRidgeDecision, RegressionData, RidgeDecision, Signed,
+    SignedColumn, indicators, press, tolerance, winner,
 };
 use crate::{
-    Axis, Labels, Matrix, Result, Vector, argmax,
+    Array2, Axis, Labels, Matrix, Result, Vector, argmax,
     csr::Features,
     folds::Plan,
     metrics::native::{RegressionMetric, RegressionStats},
     model_selection::Split,
 };
 use ndarray::{Array3, ArrayView2};
+
+#[derive(Clone, Copy)]
+enum Response<'a> {
+    Regression,
+    Classes(&'a Labels),
+    Indicators,
+}
 
 #[derive(Clone, Debug)]
 pub struct RidgeCV {
@@ -42,8 +49,9 @@ impl Default for RidgeCV {
 pub struct RidgeClassifierCV {
     pub alphas: Vec<f64>,
     pub fit_intercept: bool,
-    /// `None` scores leave-one-out errors on signed targets, otherwise
-    /// stratify the folds and maximize mean classification accuracy.
+    /// `None` scores leave-one-out errors on signed targets. An integer
+    /// maximizes mean accuracy on stratified single-label folds or mean
+    /// subset accuracy on contiguous multilabel folds.
     pub cv: Option<usize>,
     pub store_cv_results: bool,
     pub balanced: bool,
@@ -135,7 +143,11 @@ impl RidgeCV {
         y: ArrayView2<'_, f64>,
         w: Option<&Vector>,
     ) -> Result<RidgeSelection<MultiLinearModel>> {
-        self.select(RegressionData::new(x.into(), y, w)?, None, None)
+        self.select(
+            RegressionData::new(x.into(), y, w)?,
+            Response::Regression,
+            None,
+        )
     }
 
     /// Select a shared penalty on exactly the supplied training and test rows.
@@ -159,13 +171,17 @@ impl RidgeCV {
         splits: &[Split],
         w: Option<&Vector>,
     ) -> Result<RidgeSelection<MultiLinearModel>> {
-        self.select(RegressionData::new(x.into(), y, w)?, None, Some(splits))
+        self.select(
+            RegressionData::new(x.into(), y, w)?,
+            Response::Regression,
+            Some(splits),
+        )
     }
 
     fn select(
         &self,
         data: RegressionData<'_>,
-        labels: Option<&Labels>,
+        response: Response<'_>,
         splits: Option<&[Split]>,
     ) -> Result<RidgeSelection<MultiLinearModel>> {
         let cv = splits.map(<[Split]>::len).or(self.cv);
@@ -180,8 +196,10 @@ impl RidgeCV {
                 "need two rows and finite nonnegative penalties, strictly positive for leave-one-out",
             );
         }
-        let refit =
-            labels.and_then(|_| SignedColumn::new(&data, self.fit_intercept, 0..data.y.nrows()));
+        let refit = match response {
+            Response::Regression => None,
+            _ => SignedColumn::new(&data, self.fit_intercept, 0..data.y.nrows()),
+        };
         if let Some(count) = cv {
             if self.store_cv_results || self.alpha_per_target {
                 return Err(
@@ -189,7 +207,7 @@ impl RidgeCV {
                 );
             }
             let plan = Plan::new(data.y.nrows(), count, splits)?;
-            self.fold_scores(&data, labels, plan, refit)
+            self.fold_scores(&data, response, plan, refit)
         } else {
             press::fit(&data, self, refit)
         }
@@ -219,19 +237,22 @@ impl RidgeCV {
     fn fold_scores(
         &self,
         data: &RegressionData<'_>,
-        labels: Option<&Labels>,
+        response: Response<'_>,
         plan: Plan<'_>,
         refit: Option<SignedColumn>,
     ) -> Result<RidgeSelection<MultiLinearModel>> {
         let n = data.y.nrows();
-        let folds = plan.tests(labels)?;
+        let folds = plan.tests(match response {
+            Response::Classes(y) => Some(y),
+            _ => None,
+        })?;
         let mut scores = Matrix::zeros((self.alphas.len(), 1));
         let solve = |rows: &[usize], a| data.ridge(rows, self.fit_intercept, tolerance(data.x), a);
         let mut held_out = Vec::new();
         let mut complement = Vec::new();
         for f in 0..plan.count {
             let (train, test) = folds.rows(f);
-            if labels.is_none() && test.len() < 2 {
+            if matches!(response, Response::Regression) && test.len() < 2 {
                 return Err("R² requires at least two samples per validation fold");
             }
             let train = train.unwrap_or_else(|| {
@@ -254,8 +275,10 @@ impl RidgeCV {
                 return Err("each validation fold needs positive finite weight");
             }
             let mut pred = Matrix::zeros(truth.dim());
-            let column = labels
-                .and_then(|_| SignedColumn::new(data, self.fit_intercept, train.iter().copied()));
+            let column = match response {
+                Response::Regression => None,
+                _ => SignedColumn::new(data, self.fit_intercept, train.iter().copied()),
+            };
             let products = self
                 .alphas
                 .iter()
@@ -280,19 +303,29 @@ impl RidgeCV {
                             .visit(i, |j, v| row.scaled_add(v, &fit.coef.column(j)));
                     }
                 }
-                let score = if labels.is_some() {
-                    crate::check(&pred, truth.ncols())?;
-                    truth
-                        .rows()
-                        .into_iter()
-                        .zip(pred.rows())
-                        .zip(&weights)
-                        .filter_map(|((t, p), &w)| (winner(t) == winner(p)).then_some(w))
-                        .sum::<f64>()
-                        / mass
-                } else {
-                    RegressionStats::from_weighted(&truth, &pred, &weights)?
-                        .score(RegressionMetric::R2)?
+                let score = match response {
+                    Response::Regression => {
+                        RegressionStats::from_weighted(&truth, &pred, &weights)?
+                            .score(RegressionMetric::R2)?
+                    }
+                    Response::Classes(_) | Response::Indicators => {
+                        crate::check(&pred, truth.ncols())?;
+                        truth
+                            .rows()
+                            .into_iter()
+                            .zip(pred.rows())
+                            .zip(&weights)
+                            .filter_map(|((t, p), &w)| {
+                                let hit = if matches!(response, Response::Indicators) {
+                                    t.iter().zip(p).all(|(&a, &b)| (a > 0.) == (b > 0.))
+                                } else {
+                                    winner(t) == winner(p)
+                                };
+                                hit.then_some(w)
+                            })
+                            .sum::<f64>()
+                            / mass
+                    }
                 };
                 scores[[a, 0]] += score / plan.count as f64;
             }
@@ -338,6 +371,44 @@ impl RidgeClassifierCV {
     ) -> Result<RidgeSelection<RidgeDecision>> {
         self.train(x.into(), y, w, Some(splits))
     }
+
+    /// Choose one penalty for all indicator columns. With `cv=None`,
+    /// minimize the mean deleted squared error across signed memberships.
+    pub fn fit_multilabel<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Array2<usize>,
+        weights: Option<&Vector>,
+    ) -> Result<RidgeSelection<MultilabelRidgeDecision>> {
+        self.multilabel(x.into(), y, weights, None)
+    }
+
+    /// Maximize the mean weighted subset accuracy over the supplied folds.
+    pub fn fit_multilabel_with_splits<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Array2<usize>,
+        splits: &[Split],
+        weights: Option<&Vector>,
+    ) -> Result<RidgeSelection<MultilabelRidgeDecision>> {
+        self.multilabel(x.into(), y, weights, Some(splits))
+    }
+
+    fn multilabel(
+        &self,
+        x: Features<'_>,
+        y: &Array2<usize>,
+        weights: Option<&Vector>,
+        splits: Option<&[Split]>,
+    ) -> Result<RidgeSelection<MultilabelRidgeDecision>> {
+        let (targets, weights) = indicators(x.shape().0, y, weights, self.balanced)?;
+        let data = RegressionData::new(x, targets.view(), Some(&weights))?;
+        Ok(self
+            .grid()
+            .select(data, Response::Indicators, splits)?
+            .map(|model| MultilabelRidgeDecision { model }))
+    }
+
     fn train(
         &self,
         x: Features<'_>,
@@ -351,15 +422,19 @@ impl RidgeClassifierCV {
             weights,
         } = Signed::new(x.shape().0, y, w, self.balanced)?;
         let data = RegressionData::new(x, targets.view(), Some(&weights))?;
-        let cfg = RidgeCV {
+        Ok(self
+            .grid()
+            .select(data, Response::Classes(y), splits)?
+            .map(|model| RidgeDecision { model, classes }))
+    }
+
+    fn grid(&self) -> RidgeCV {
+        RidgeCV {
             alphas: self.alphas.clone(),
             fit_intercept: self.fit_intercept,
             cv: self.cv,
             store_cv_results: self.store_cv_results,
             alpha_per_target: false,
-        };
-        Ok(cfg
-            .select(data, Some(y), splits)?
-            .map(|model| RidgeDecision { model, classes }))
+        }
     }
 }

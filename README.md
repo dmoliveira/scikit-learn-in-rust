@@ -468,6 +468,13 @@ For streaming data, `RidgeStats` keeps just the centered cross-products.
 `RidgeClassifier` fits signed targets (−1 or +1), with one margin in
 binary problems and one per class otherwise. [Weighted examples →](tests/ridge.rs)
 
+For overlapping labels, pass a dense matrix of zeros and ones to Python
+`fit` or Rust `fit_multilabel`. Each label gets its own margin. A row can
+receive several labels or none: only strictly positive margins count.
+With `balanced`, a row's weight includes the inverse-frequency factor
+for every label column. Constant columns contribute a factor of one.
+See [multilabel ridge tests](tests/multilabel_ridge.rs).
+
 `RidgeCV` and `RidgeClassifierCV` default to leave-one-out validation.
 One eigendecomposition of the smaller of the feature and sample Gram
 matrices gives all deleted residuals, across all penalties and targets.
@@ -475,7 +482,8 @@ Set `store_cv_results` to retain the individual squared errors, or
 `alpha_per_target` to tune each regression target independently.
 For large sparse problems where both dimensions exceed 8,192, use
 `cv: Some(5)` to fit with matrix-free LSQR on each fold. Fold scores use
-R² for regression and accuracy for classification.
+R² for regression and accuracy for classification. Multilabel problems
+use ordinary K-fold splits and count a row only if every label matches.
 
 ## 🎯 Shared feature selection for related targets
 

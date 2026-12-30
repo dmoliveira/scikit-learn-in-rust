@@ -4,7 +4,7 @@ use super::{
     least_squares::{RegressionData, tolerance},
 };
 use crate::{
-    Axis, Labels, Matrix, Result, Vector, argmax,
+    Array2, Axis, Labels, Matrix, Result, Vector, argmax,
     csr::{CsrMatrix, Features},
     sample_weight::{self, Rules},
 };
@@ -151,6 +151,82 @@ impl RidgeDecision {
     }
 }
 
+/// One signed margin for each independent binary membership. A row may
+/// belong to any number of classes, including none. Exact zeros are negative.
+///
+/// ```
+/// use sklearn_rust::{array, linear_model::RidgeClassifier};
+/// let x = array![[-1.], [1.]];
+/// let y = array![[0, 1, 1], [1, 0, 1]];
+/// let fit = RidgeClassifier::new(2.).fit_multilabel(&x, &y, None)?;
+/// assert_eq!(fit.predict(&x)?, y);
+/// assert_eq!(fit.score(&x, &y)?, 1.);
+/// # Ok::<_, sklearn_rust::Error>(())
+/// ```
+#[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+pub struct MultilabelRidgeDecision {
+    /// Coefficient rows and intercepts follow the training columns.
+    pub model: MultiLinearModel,
+}
+
+impl MultilabelRidgeDecision {
+    pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
+        self.model.predict(x)
+    }
+
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>) -> Result<Array2<usize>> {
+        Ok(self.decision_function(x)?.mapv(|v| usize::from(v > 0.)))
+    }
+
+    /// Subset accuracy: every indicator in a row must match.
+    pub fn score<'a>(&self, x: impl Into<Features<'a>>, y: &Array2<usize>) -> Result<f64> {
+        if y.iter().any(|&v| v > 1) {
+            return Err("expected binary indicators");
+        }
+        crate::multiclass::subset_accuracy(y, &self.predict(x)?)
+    }
+}
+
+fn indicators(
+    n: usize,
+    y: &Array2<usize>,
+    w: Option<&Vector>,
+    balanced: bool,
+) -> Result<(Matrix, Vector)> {
+    if n != y.nrows() || y.is_empty() || y.iter().any(|&v| v > 1) {
+        return Err("expected one nonempty binary indicator row per sample");
+    }
+    sample_weight::check(w, n, Rules::POSITIVE)?;
+    let mut weights = w.cloned().unwrap_or_else(|| Vector::ones(n));
+    if balanced {
+        // Each membership contributes its own inverse-frequency factor.
+        // A constant column has only one observed class and contributes one.
+        for column in y.columns() {
+            let ones = column.sum();
+            if ones == 0 || ones == n {
+                continue;
+            }
+            let factors = [
+                n as f64 / (2. * (n - ones) as f64),
+                n as f64 / (2. * ones as f64),
+            ];
+            for (weight, &code) in weights.iter_mut().zip(column) {
+                let next = *weight * factors[code];
+                if !next.is_finite() || (next == 0. && *weight != 0.) {
+                    return Err("balanced indicator weight out of range");
+                }
+                *weight = next;
+            }
+        }
+    }
+    Ok((y.mapv(|v| if v == 0 { -1. } else { 1. }), weights))
+}
+
 struct Signed {
     classes: Vec<usize>,
     targets: Matrix,
@@ -214,17 +290,42 @@ impl RidgeClassifier {
     ) -> Result<RidgeDecision> {
         self.train(x.into(), y, Some(w))
     }
+
+    /// Fit 0/1 memberships on dense or CSR features. `balanced` multiplies
+    /// the row weight by the class-frequency factor of every column.
+    pub fn fit_multilabel<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Array2<usize>,
+        weights: Option<&Vector>,
+    ) -> Result<MultilabelRidgeDecision> {
+        let x = x.into();
+        let (targets, weights) = indicators(x.shape().0, y, weights, self.balanced)?;
+        Ok(MultilabelRidgeDecision {
+            model: self.solve_signed(x, &targets, &weights)?,
+        })
+    }
+
     fn train(&self, x: Features<'_>, y: &Labels, w: Option<&Vector>) -> Result<RidgeDecision> {
         let Signed {
             classes,
             targets,
             weights,
         } = Signed::new(x.shape().0, y, w, self.balanced)?;
-        let data = RegressionData::new(x, targets.view(), Some(&weights))?;
-        let model = SignedColumn::new(&data, self.fit_intercept, 0..y.len())
+        let model = self.solve_signed(x, &targets, &weights)?;
+        Ok(RidgeDecision { model, classes })
+    }
+
+    fn solve_signed(
+        &self,
+        x: Features<'_>,
+        targets: &Matrix,
+        weights: &Vector,
+    ) -> Result<MultiLinearModel> {
+        let data = RegressionData::new(x, targets.view(), Some(weights))?;
+        SignedColumn::new(&data, self.fit_intercept, 0..targets.nrows())
             .and_then(|column| column.solve(self.alpha))
             .or_else(|| press::tall_ridge(&data, self.fit_intercept, self.alpha))
-            .map_or_else(|| data.full_ridge(self.fit_intercept, self.alpha), Ok)?;
-        Ok(RidgeDecision { model, classes })
+            .map_or_else(|| data.full_ridge(self.fit_intercept, self.alpha), Ok)
     }
 }

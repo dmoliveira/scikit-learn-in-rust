@@ -548,6 +548,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(transforms::row_transform, m)?)?;
     m.add_class::<NormalEquations>()?;
     m.add_class::<ridge::Margins>()?;
+    m.add_class::<ridge::MultilabelMargins>()?;
     m.add_function(wrap_pyfunction!(ridge::ridge, m)?)?;
     m.add_function(wrap_pyfunction!(ridge::ridge_cv, m)?)?;
     m.add_class::<Linear>()?;
