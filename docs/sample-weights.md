@@ -598,6 +598,26 @@ each row's weight once. See [Rust tests](../tests/tree.rs) and the
 [Python comparison](../tests/test_tree_weights.py). Randomized thresholds
 can differ across libraries.
 
+### Which branch gets the last split?
+
+Fit a regression tree on `0, 1, …, 7` with targets
+`[0, 0, 2, 2, 10, 10, 17, 17]`. Limit it to three leaves with
+`with_max_leaf_nodes(Some(3))` in Rust or `max_leaf_nodes=3` in Python.
+The first cut separates the first four rows from the last four. One
+more cut can reduce the squared error on the left by 4 or on the right
+by 49. The right branch wins, giving `[1, 1, 1, 1, 10, 10, 17, 17]`.
+
+Give the last four rows weight `1/16` each and keep unit weights on the
+first four. The right branch now offers only `49/16` units of improvement.
+Splitting the left branch gives `[0, 0, 2, 2, 13.5, 13.5, 13.5, 13.5]`.
+
+The limit must be at least two. With a limit, each tree expands the
+available leaf with the largest weighted improvement, breaking ties in
+creation order. Pruning can reduce the leaf count further. Without a
+limit, growth stays depth-first. Rust stores the finished tree in
+depth-first order in both cases. Compare [leaf memberships](../tests/test_best_first.py)
+across libraries: the same partition can have different node IDs.
+
 ### When is a branch worth keeping?
 
 Fit a regression tree at `0, 1, 2, 3` with targets `0, 2, 10, 10`.

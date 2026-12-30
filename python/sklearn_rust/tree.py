@@ -87,10 +87,12 @@ class _TreeSettings(_Estimator):
     # Defaults for models saved before the corresponding setting was added.
     min_weight_fraction_leaf: float = 0.
     ccp_alpha: float = 0.
+    max_leaf_nodes: _Count | None = None
     _criterion: str
     _params: tuple[str, ...] = (
         "criterion", "splitter", "max_depth", "min_samples_split", "min_samples_leaf",
-        "min_weight_fraction_leaf", "max_features", "random_state", "min_impurity_decrease", "ccp_alpha",
+        "min_weight_fraction_leaf", "max_features", "random_state", "max_leaf_nodes",
+        "min_impurity_decrease", "ccp_alpha",
     )
     _splitter = "best"
     _features: str | float | None = None
@@ -99,7 +101,7 @@ class _TreeSettings(_Estimator):
     def __init__(self, *, criterion: str | None = "squared_error", splitter: str | None = "best",
                  max_depth: _Count | None = None, min_samples_split: _CountOrFraction = 2,
                  min_samples_leaf: _CountOrFraction = 1, min_weight_fraction_leaf: float = 0.,
-                 max_features: _Features = None,
+                 max_features: _Features = None, max_leaf_nodes: _Count | None = None,
                  random_state: _Seed = None, min_impurity_decrease: float = 0.0,
                  ccp_alpha: float = 0.) -> None:
         self.criterion = self._criterion if criterion is None else criterion
@@ -109,6 +111,7 @@ class _TreeSettings(_Estimator):
         self.min_samples_leaf = min_samples_leaf
         self.min_weight_fraction_leaf = min_weight_fraction_leaf
         self.max_features = self._features if max_features is ... else max_features
+        self.max_leaf_nodes = max_leaf_nodes
         self.random_state = random_state
         self.min_impurity_decrease = min_impurity_decrease
         self.ccp_alpha = ccp_alpha
@@ -123,10 +126,11 @@ class _TreeSettings(_Estimator):
         if not isinstance(self.ccp_alpha, (int, float, np.integer, np.floating)):
             raise ValueError("ccp_alpha must be finite and nonnegative")
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
+        leaves = None if self.max_leaf_nodes is None else _integer(self.max_leaf_nodes, "max_leaf_nodes", 2)
         return (depth, _minimum(self.min_samples_split, "min_samples_split", 2, x.shape[0]),
                 _minimum(self.min_samples_leaf, "min_samples_leaf", 1, x.shape[0]),
                 self.min_impurity_decrease, _feature_count(self.max_features, x.shape[1]),
-                _seed(self.random_state), fraction, self.ccp_alpha)
+                _seed(self.random_state), fraction, self.ccp_alpha, leaves)
 
     def _query(self, X: _Rows) -> Any:
         return _features(self._checked_matrix(X, self.n_features_in_))
@@ -257,13 +261,13 @@ class DecisionTreeClassifier(_TreeClassification, _Tree):
     def __init__(self, *, criterion: str | None = "gini", splitter: str | None = "best",
                  max_depth: _Count | None = None, min_samples_split: _CountOrFraction = 2,
                  min_samples_leaf: _CountOrFraction = 1, min_weight_fraction_leaf: float = 0.,
-                 max_features: _Features = None,
+                 max_features: _Features = None, max_leaf_nodes: _Count | None = None,
                  random_state: _Seed = None, min_impurity_decrease: float = 0.0,
                  class_weight: Any = None, ccp_alpha: float = 0.) -> None:
         super().__init__(criterion=criterion, splitter=splitter, max_depth=max_depth,
                          min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
                          min_weight_fraction_leaf=min_weight_fraction_leaf,
-                         max_features=max_features, random_state=random_state,
+                         max_features=max_features, random_state=random_state, max_leaf_nodes=max_leaf_nodes,
                          min_impurity_decrease=min_impurity_decrease, ccp_alpha=ccp_alpha)
         self.class_weight = class_weight
 
@@ -280,13 +284,13 @@ class ExtraTreeClassifier(DecisionTreeClassifier):
     def __init__(self, *, criterion: str | None = "gini", splitter: str | None = "random",
                  max_depth: _Count | None = None, min_samples_split: _CountOrFraction = 2,
                  min_samples_leaf: _CountOrFraction = 1, min_weight_fraction_leaf: float = 0.,
-                 max_features: _Features = "sqrt",
+                 max_features: _Features = "sqrt", max_leaf_nodes: _Count | None = None,
                  random_state: _Seed = None, min_impurity_decrease: float = 0.0,
                  class_weight: Any = None, ccp_alpha: float = 0.) -> None:
         super().__init__(criterion=criterion, splitter=splitter, max_depth=max_depth,
                          min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
                          min_weight_fraction_leaf=min_weight_fraction_leaf,
-                         max_features=max_features, random_state=random_state,
+                         max_features=max_features, random_state=random_state, max_leaf_nodes=max_leaf_nodes,
                          min_impurity_decrease=min_impurity_decrease, class_weight=class_weight,
                          ccp_alpha=ccp_alpha)
 
@@ -299,11 +303,11 @@ class ExtraTreeRegressor(DecisionTreeRegressor):
     def __init__(self, *, criterion: str | None = "squared_error", splitter: str | None = "random",
                  max_depth: _Count | None = None, min_samples_split: _CountOrFraction = 2,
                  min_samples_leaf: _CountOrFraction = 1, min_weight_fraction_leaf: float = 0.,
-                 max_features: _Features = 1.0,
+                 max_features: _Features = 1.0, max_leaf_nodes: _Count | None = None,
                  random_state: _Seed = None, min_impurity_decrease: float = 0.0,
                  ccp_alpha: float = 0.) -> None:
         super().__init__(criterion=criterion, splitter=splitter, max_depth=max_depth,
                          min_samples_split=min_samples_split, min_samples_leaf=min_samples_leaf,
                          min_weight_fraction_leaf=min_weight_fraction_leaf,
-                         max_features=max_features, random_state=random_state,
+                         max_features=max_features, random_state=random_state, max_leaf_nodes=max_leaf_nodes,
                          min_impurity_decrease=min_impurity_decrease, ccp_alpha=ccp_alpha)

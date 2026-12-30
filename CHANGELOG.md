@@ -8,11 +8,15 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 ## Unreleased
 
 **Rust migration:** if you initialize every field of `TreeOptions`, add
-`min_weight_fraction_leaf: 0.0` and `ccp_alpha: 0.0`. Builders and
-`..Default::default()` keep the existing behavior.
+`min_weight_fraction_leaf: 0.0`, `ccp_alpha: 0.0` and `max_leaf_nodes: None`.
+Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Limit the leaves in a decision tree, extra tree, forest or gradient
+  boosting stage with `with_max_leaf_nodes` in Rust or `max_leaf_nodes`
+  in Python. [See which branch gets the last split](docs/sample-weights.md#which-branch-gets-the-last-split)
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Use `with_ccp_alpha` in Rust or `ccp_alpha` in Python to
   [prune branches](docs/sample-weights.md#when-is-a-branch-worth-keeping)
   in decision trees, extra trees, forests and gradient boosting
