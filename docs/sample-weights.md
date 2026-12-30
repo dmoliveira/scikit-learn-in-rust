@@ -23,6 +23,36 @@ Labels alone miss this change. The [independent comparison](../benchmarks/tests/
 also checks the core indices and their coordinates on 10,000 rows, including
 duplicates and points exactly on the boundary.
 
+## How far is the border?
+
+Take four rows `(0, 0)`, `(3, 4)`, `(6, 8)` and `(30, 40)` with weights
+`3, 1, −2, 4`. At `min_samples=3` and `eps=5`, the first row has enough
+weight to be core by itself. In Euclidean distance the second row is
+exactly 5 away. Its own neighborhood weighs `3 + 1 − 2 = 2`, so it joins
+as a border point. In Manhattan distance the first two rows are 7 apart.
+The second row becomes noise.
+
+| Distance | `eps` | Core indices | Labels |
+| --- | ---: | --- | --- |
+| Euclidean | 5 | `0, 3` | `0, 0, −1, 1` |
+| Manhattan | 5 | `0, 3` | `0, −1, −1, 1` |
+| Manhattan | 7 | `0, 3` | `0, 0, −1, 1` |
+| Squared Euclidean | 25 | `0, 3` | `0, 0, −1, 1` |
+
+In [Rust](../tests/dbscan_metrics.rs), use
+`rule.partition_with_metric(&x, DistanceMetric::Manhattan, Some(&w))`.
+In [Python](../tests/test_dbscan_metrics.py), set `metric="manhattan"`,
+`"euclidean"`, `"sqeuclidean"`, `"cosine"` or `"minkowski"`. For
+Minkowski, supply a finite `p >= 1`. The `p` in `metric_params` takes
+precedence. These distances work on dense and CSR features. For cosine,
+a zero row has distance zero to itself and one to every other row.
+
+`DistanceMetric::Precomputed` (`metric="precomputed"`) expects a dense,
+symmetric matrix of finite, nonnegative distances with a zero diagonal.
+A zero off the diagonal means coincident points. Sparse distance graphs
+with missing edges are unsupported. Python `components_` contains the
+core rows of the supplied distance matrix.
+
 ## Can a missingness flag turn a border point into noise?
 
 Start with these five sparse rows. The third feature is zero whenever

@@ -1,7 +1,7 @@
 cluster.AffinityPropagation copy verbose
 cluster.AgglomerativeClustering compute_full_tree connectivity memory
 cluster.BisectingKMeans copy_x verbose
-cluster.DBSCAN algorithm leaf_size metric metric_params n_jobs p
+cluster.DBSCAN algorithm leaf_size n_jobs
 cluster.FeatureAgglomeration compute_full_tree connectivity memory pooling_func
 cluster.HDBSCAN algorithm copy leaf_size n_jobs
 cluster.KMeans copy_x verbose

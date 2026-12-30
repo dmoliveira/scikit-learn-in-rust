@@ -432,9 +432,12 @@ conventions with `SgdPenalty::ReferenceElasticNet` and
 both Rust and the bindings keep the [arithmetic average](tests/test_stochastic.py);
 the reference can overwrite it on a later batch.
 
-`DBSCAN` clusters dense and sparse Euclidean rows without choosing a
+`DBSCAN` clusters dense and sparse rows without choosing a
 cluster count. Rust `fit_predict` returns labels; `partition(&x, Some(&w))`
-also gives core row indices and a cluster count. Python `fit` copies
+also gives core row indices and a cluster count. Both use Euclidean
+distance. For [other distances](docs/sample-weights.md#how-far-is-the-border),
+use `partition_with_metric(&x, DistanceMetric::Manhattan, Some(&w))`
+or `DBSCAN(metric="manhattan")` in Python. Python `fit` copies
 the core rows into `components_`. [Add a missingness flag](docs/sample-weights.md#can-a-missingness-flag-turn-a-border-point-into-noise)
 to see a border point become noise (`-1`) under signed weights.
 Neighborhoods are queried on demand. Workspace grows with the row count

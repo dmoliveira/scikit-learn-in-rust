@@ -68,7 +68,9 @@ def check_clusters() -> None:
     assert_type(stream.fit(rows, sample_weight=weights), Stream)
     assert_type(stream.fit_predict(sparse, sample_weight=weights), NDArray[np.intp])
 
-    groups = Groups(eps=2.).set_params(min_samples=2).fit(sparse, sample_weight=weights)
+    groups = Groups(eps=2., metric="minkowski", p=np.int64(1)).set_params(min_samples=2)
+    assert_type(groups.fit(sparse, sample_weight=weights), Groups)
+    assert_type(DBSCAN(metric="minkowski", metric_params={"p": 1.5}).fit(batch), DBSCAN)
     assert_type(groups, Groups)
     assert_type(groups.labels_, NDArray[np.intp])
     assert_type(groups.core_sample_indices_, NDArray[np.intp])
