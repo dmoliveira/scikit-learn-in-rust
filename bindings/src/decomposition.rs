@@ -56,19 +56,21 @@ impl Axes {
             .map_err(invalid)
     }
     #[staticmethod]
+    #[pyo3(signature = (x, n_components, n_iter, seed, n_oversamples=10))]
     fn svd(
         py: Python<'_>,
         x: &Input,
         n_components: usize,
         n_iter: usize,
         seed: u64,
+        n_oversamples: usize,
     ) -> PyResult<Self> {
         let cfg = TruncatedSVD {
             n_components,
             n_iter,
             seed,
         };
-        py.detach(|| cfg.fit_matrix(x.view()))
+        py.detach(|| cfg.fit_matrix_with_oversamples(x.view(), n_oversamples))
             .map(Model::Fixed)
             .map(Self)
             .map_err(invalid)

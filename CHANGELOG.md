@@ -417,6 +417,8 @@ Builders and `..Default::default()` keep the existing behavior.
 - Rust and Python `TruncatedSVD` reject unrepresentable sparse workspaces
   before allocating the randomized sketch
   ([#1024](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1024)).
+- Configure the sparse `TruncatedSVD` sketch width with Python
+  `n_oversamples` or Rust `fit_matrix_with_oversamples` (#167).
   Python raises `ValueError` for these sizes
   ([#986](https://github.com/dmoliveira/scikit-learn-in-rust/issues/986)).
 - `RandomTreesEmbedding` and `IsolationForest` keep valid splits when

@@ -100,6 +100,35 @@ fn truncated_svd_checks_the_csr_range_workspace_before_allocating() -> Result<()
 }
 
 #[test]
+fn truncated_svd_can_trade_sparse_sketch_width_for_accuracy() -> Result<()> {
+    let x = Matrix::from_shape_fn((48, 48), |(i, j)| if i == j { (48 - i) as f64 } else { 0. });
+    let rows = csr::Features::from(&x).to_csr()?;
+    let cfg = TruncatedSVD {
+        n_components: 3,
+        n_iter: 0,
+        seed: 42,
+    };
+    let small = cfg.fit_matrix_with_oversamples(&rows, 0)?;
+    let full = cfg.fit_matrix_with_oversamples(&rows, usize::MAX)?;
+    assert!(full.singular_values()[0] - small.singular_values()[0] > 1.);
+    assert!(
+        (full.singular_values() - &array![48., 47., 46.])
+            .mapv(f64::abs)
+            .sum()
+            < 1e-10
+    );
+    let default = cfg.fit_matrix(&rows)?;
+    let ten = cfg.fit_matrix_with_oversamples(&rows, 10)?;
+    assert_eq!(default.components(), ten.components());
+    assert_eq!(default.singular_values(), ten.singular_values());
+    assert_eq!(
+        cfg.fit_matrix_with_oversamples(&x, 0)?.components(),
+        cfg.fit_matrix(&x)?.components()
+    );
+    Ok(())
+}
+
+#[test]
 fn centered_csr_pca_distinguishes_constants_zeros_and_unobserved_axes() -> Result<()> {
     let x = array![[9., 2., 0.], [9., 0., 5.], [9., -2., 0.], [9., 0., -5.]];
     let csr = csr::Features::from(&x).to_csr()?;

@@ -674,6 +674,13 @@ when a retained coordinate is constant.
 `cargo xtask reference pca_reference` compares both dense and sparse
 queries after a restart, including 397 held-out handwritten digits.
 
+Sparse `TruncatedSVD` starts with a sketch of `n_components + n_oversamples`
+columns, capped at the smaller input dimension. More columns can improve
+the estimated leading directions at the cost of more fitting workspace.
+Python defaults to ten extra columns, including for older saved fits.
+Rust's `fit_matrix_with_oversamples` also accepts zero extra columns.
+Dense training uses the ordinary full SVD regardless of this option.
+
 `FastICA(whiten=False)` expects already whitened data and keeps no
 whitening map. `FactorAnalysis` rebuilds the posterior map from the
 loadings and noise variances. With zero factors the posterior has no
