@@ -68,7 +68,12 @@ impl TruncatedSVD {
     // Approximate X by Q(QᵀX). Only the small QᵀX needs a full SVD.
     fn compress(&self, x: &CsrMatrix) -> Result<DMatrix<f64>> {
         let (n, p) = x.shape();
-        let l = (self.n_components + 10).min(n).min(p);
+        let l = self.n_components.saturating_add(10).min(n).min(p);
+        // The sketch, thin Q factors, and projected matrix are each at
+        // most max(rows, columns) by l, irrespective of the stored entries.
+        if n.max(p) > isize::MAX as usize / size_of::<f64>() / l {
+            return Err("truncated SVD workspace is too large");
+        }
         let mut rng = StdRng::seed_from_u64(self.seed);
         let omega = DMatrix::from_fn(p, l, |_, _| rng.random_range(-1.0..1.0));
         let mut q = product(x, &omega, false)?.qr().q();

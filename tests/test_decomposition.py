@@ -228,6 +228,21 @@ def test_sparse_svd_uses_a_reproducible_range_for_text():
     assert np.sum(a ** 2) > 0.95 * np.sum(optimum ** 2)
 
 
+@pytest.mark.parametrize("rows", [sparse.csr_matrix, sparse.csr_array])
+def test_sparse_svd_rejects_unrepresentable_workspace_before_refit(rows):
+    data = ([1., 2.], [0, 1], [0, 1, 2])
+    x = rows(data, shape=(2, 3))
+    model = rust.TruncatedSVD(1, n_iter=0, random_state=7).fit(x)
+    before = model.transform(x)
+    components = model.components_.copy()
+    limit = np.iinfo(np.intp).max // np.dtype(np.float64).itemsize
+    for width in (limit // 2 + 1, limit + 1):
+        with pytest.raises(ValueError, match="truncated SVD workspace is too large"):
+            model.fit(rows(data, shape=(2, width)))
+        assert_array_equal(model.transform(x), before)
+        assert_array_equal(model.components_, components)
+
+
 def test_incremental_noise_uses_the_stacked_axes_after_a_single_row_update(restore):
     model = restore(rust.IncrementalPCA(1).partial_fit([[-2., 0.], [2., 0.]]))
     model.partial_fit([[0., 3.]])
