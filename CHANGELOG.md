@@ -64,6 +64,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   excess against an observed oracle. See the
   [five-job example](https://dmoliveira.github.io/scikit-learn-in-rust/research/decision-cost.md)
   for ranking ties, weights and limitations (#822).
+- `PLSRegression`, `PLSCanonical`, `CCA` and `PLSSVD` preserve both fitted
+  projections in Rust with Serde and in Python with pickle. The three
+  regressors also support [weighted validation scores](tests/cross_decomposition.rs)
+  (#162, #166).
 - Rust `NuSVC::fit_with_reference_updates` supports two fixed class masses,
   shrinking and an optional kernel diagonal. Python `NuSVC` now uses this
   solver for dense, sparse and precomputed fits with sample weights in the

@@ -1,12 +1,17 @@
 //! Paired projections of two observed blocks with the same sample order.
 //! The deflation solvers retain factors, so prediction never needs a
 //! features × targets coefficient matrix.
+//! With `serde`, [`PlsModel`] and [`CrossSvd`] preserve both projections
+//! without rerunning a decomposition or reconstructing the training data.
 use crate::{
     Axis, Matrix, Result, Vector, check,
     metrics::native::{RegressionMetric, RegressionStats},
 };
 use nalgebra::DMatrix;
 use ndarray::ArrayViewMut1;
+
+#[cfg(feature = "serde")]
+mod checkpoint;
 
 #[cfg(feature = "full")]
 pub use ferrolearn_decomp as backend;
@@ -72,7 +77,8 @@ impl Default for PLSSVD {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct BlockScale {
     pub mean: Vector,
     pub scale: Vector,
@@ -119,11 +125,14 @@ impl BlockScale {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct CrossSvd {
     pub x: BlockScale,
     pub y: BlockScale,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub x_weights: Matrix,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub y_weights: Matrix,
 }
 
@@ -136,14 +145,19 @@ impl CrossSvd {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct PlsBlock {
     pub scaling: BlockScale,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub weights: Matrix,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub loadings: Matrix,
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub rotations: Matrix,
     /// Scores on successive residuals. For PLS regression the target
     /// scores need not equal the projected targets.
+    #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     pub scores: Matrix,
 }
 
@@ -187,7 +201,8 @@ impl PlsBlock {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 pub struct PlsModel {
     pub x: PlsBlock,
     pub y: PlsBlock,
@@ -208,6 +223,28 @@ impl PlsModel {
     /// Mean R² across targets, giving each output equal weight.
     pub fn score(&self, x: &Matrix, y: &Matrix) -> Result<f64> {
         RegressionStats::from_batch(y, &self.predict(x)?)?.score(RegressionMetric::R2)
+    }
+    /// Weight validation rows within each R², then average the target scores
+    /// uniformly. Weights do not change the fitted projections.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, cross_decomposition::PLSRegression};
+    /// let x = array![[0.], [1.], [2.], [3.]];
+    /// let y = array![[1., 0.], [3., -1.], [5., -2.], [7., -3.]];
+    /// let model = PLSRegression::new(1).fit(&x, &y)?;
+    /// let truth = array![[1., 0.], [3., -1.], [5., 0.], [100., 11.]];
+    /// let r2 = model.score_with_sample_weight(&x, &truth, &array![1., 2., 1., 0.])?;
+    /// // The first target scores 1. The second scores 1 - 4/1 = -3.
+    /// assert!((r2 + 1.).abs() < 1e-12);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn score_with_sample_weight(
+        &self,
+        x: &Matrix,
+        y: &Matrix,
+        weights: &Vector,
+    ) -> Result<f64> {
+        RegressionStats::from_weighted(y, &self.predict(x)?, weights)?.score(RegressionMetric::R2)
     }
     /// Explicit slopes in original units, targets × features. Apply them
     /// to X minus its training mean, then add the target training mean.

@@ -1244,6 +1244,12 @@ the problem to a sample-sized matrix with two thin QR factorizations.
 Prediction works through the scores; call `coefficients()` only when you
 need the full targets-by-features matrix. [Wide-input checks](tests/cross_decomposition.rs)
 
+With `serde`, save `PlsModel` or `CrossSvd` to reuse both projections.
+`PlsModel::score_with_sample_weight` computes R² per target with the
+supplied validation weights, then averages over targets. Python accepts
+`score(X, y, sample_weight=w)` on the three regressors.
+[Reload examples](tests/test_cross_decomposition.py)
+
 ## 🧩 Fill missing values
 
 `SimpleImputer` learns means or medians from training rows. `KNNImputer`

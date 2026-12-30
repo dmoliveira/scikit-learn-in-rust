@@ -97,6 +97,11 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `PCA`, `TruncatedSVD`, `NMF`, `FastICA` and `FactorAnalysis` keep their
   transforms and inverses. `IncrementalPCA`, `MiniBatchNMF` and
   `LatentDirichletAllocation` also keep [what the next batch needs](#can-identical-dictionaries-learn-differently).
+- `PLSSVD`, `CCA`, `PLSCanonical` and `PLSRegression` retain the centers,
+  scales and fitted directions for both blocks. `PLSRegression` also needs
+  its [training scores](../tests/test_cross_decomposition.py): projecting
+  the original targets can give different coordinates. Saving and scoring
+  need no new targets-by-features coefficient matrix.
 - `KernelPCA`, `Nystroem` and `SparsePCA` keep their
   [fitted coordinates and names](#how-many-coordinates-should-a-worker-return).
 - `RBFSampler`, `SkewedChi2Sampler` and `PolynomialCountSketch` keep

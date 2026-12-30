@@ -6,7 +6,7 @@ from numpy.typing import NDArray
 from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
 from typing_extensions import assert_type
 
-from sklearn_rust import FactorAnalysis, FastICA
+from sklearn_rust import CCA, PLSCanonical, PLSRegression, PLSSVD, FactorAnalysis, FastICA
 
 
 class Sources(FastICA):
@@ -14,6 +14,10 @@ class Sources(FastICA):
 
 
 class Factors(FactorAnalysis):
+    pass
+
+
+class Paired(PLSRegression):
     pass
 
 
@@ -57,6 +61,24 @@ def check() -> None:
     assert_type(model.transform(sparse), NDArray[np.float64])
     assert_type(model.fit_transform(rows), NDArray[np.float64])
 
+    y = rows[:, :2] + 0.25 * rows[:, 2:]
+    paired = assert_type(Paired(np.int64(2)).fit(rows, y), Paired)
+    assert_type(paired.predict(rows), NDArray[np.float64])
+    assert_type(paired.score(rows, y, np.ones(len(rows))), float)
+    assert_type(paired.coef_, NDArray[np.float64])
+    assert_type(paired.intercept_, NDArray[np.float64])
+    assert_type(paired.n_iter_, list[int])
+    assert_type(paired.x_scores_, NDArray[np.float64])
+    assert_type(paired.y_scores_, NDArray[np.float64])
+    assert_type(paired.get_feature_names_out(names), NDArray[np.object_])
+    assert_type(paired.transform(rows), NDArray[np.float64])
+    xz, yz = assert_type(paired.transform(rows, y), tuple[NDArray[np.float64], NDArray[np.float64]])
+    assert_type(paired.inverse_transform(xz), NDArray[np.float64])
+    assert_type(paired.inverse_transform(xz, yz), tuple[NDArray[np.float64], NDArray[np.float64]])
+    assert_type(PLSSVD(1).fit_transform(rows, y), tuple[NDArray[np.float64], NDArray[np.float64]])
+    assert_type(PLSCanonical(algorithm="svd").fit(rows, y).x_rotations_, NDArray[np.float64])
+    assert_type(CCA().fit(rows, y).predict(rows), NDArray[np.float64])
+
     if TYPE_CHECKING:
         def wrong_contrast(x: NDArray[np.float64]) -> str:
             return "not a contrast pair"
@@ -72,6 +94,9 @@ def check() -> None:
         model.score_samples()  # type: ignore[call-arg]
         assert_type(model.set_params(n_components=1), Factors)
         assert_type(model.get_params(deep=False), dict[str, Any])
+        PLSCanonical(algorithm="power")  # type: ignore[arg-type]
+        paired.transform()  # type: ignore[call-overload]
+        PLSSVD().predict(rows)  # type: ignore[attr-defined]
 
 
 if __name__ == "__main__":

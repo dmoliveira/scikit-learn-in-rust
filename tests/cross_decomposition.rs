@@ -239,3 +239,107 @@ fn constant_columns_and_invalid_settings() -> Result<()> {
     assert!(CCA { options: bad }.fit(&x, &y).is_err());
     Ok(())
 }
+
+#[test]
+fn weighted_r2_weights_rows_before_averaging_targets() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [3.]];
+    let y = array![[1., 0.], [3., -1.], [5., -2.], [7., -3.]];
+    let model = PLSRegression::new(1).fit(&x, &y)?;
+    let truth = array![[1., 0.], [3., -1.], [5., 0.], [100., 11.]];
+    let w = array![1., 2., 1., 0.];
+    let score = model.score_with_sample_weight(&x, &truth, &w)?;
+    // Output 0 is exact. Output 1 has weighted mean -0.5, SSE 4 and SST 1.
+    assert!((score + 1.).abs() < 1e-12);
+    let repeated = |a: &Matrix| a.select(sklearn_rust::Axis(0), &[0, 1, 1, 2]);
+    assert!((score - model.score(&repeated(&x), &repeated(&truth))?).abs() < 1e-12);
+    for bad in [
+        array![1., 2.],
+        array![-1., 2., 1., 0.],
+        array![1., 0., f64::NAN, 1.],
+        array![0., 0., 0., 0.],
+    ] {
+        assert!(model.score_with_sample_weight(&x, &truth, &bad).is_err());
+    }
+    assert!(model.score_with_sample_weight(&x, &x, &w).is_err());
+    close(&model.predict(&array![[4.]])?, &array![[9., -4.]], 1e-12);
+    Ok(())
+}
+
+#[cfg(feature = "serde")]
+mod checkpoint {
+    use super::*;
+    use serde_json::{from_value, json, to_value};
+    use sklearn_rust::cross_decomposition::{CrossSvd, PlsModel};
+
+    #[test]
+    fn reload_keeps_both_projections_and_residual_scores() -> Result<()> {
+        let (x, y) = paired(61);
+        let (q, target) = paired(12);
+        let direct = PLSSVD::new(2).fit(&x, &y)?;
+        let loaded: CrossSvd = from_value(to_value(&direct).unwrap()).unwrap();
+        assert_eq!(loaded.transform(&q)?, direct.transform(&q)?);
+        assert_eq!(
+            loaded.transform_targets(&target)?,
+            direct.transform_targets(&target)?
+        );
+        let canonical = PLSCanonical {
+            algorithm: PlsAlgorithm::Svd,
+            ..Default::default()
+        };
+        for fit in [
+            PLSRegression::new(3).fit(&x, &y)?,
+            PLSRegression::new(3).fit_vector(&x, &y.column(0).to_owned())?,
+            PLSRegression::new(2).fit(&x, &Matrix::ones((61, 1)))?,
+            PLSCanonical::new(2).fit(&x, &y)?,
+            canonical.fit(&x, &y)?,
+            CCA::new(1).fit(&x, &y)?,
+        ] {
+            let saved = serde_json::to_vec(&fit).unwrap();
+            let copy: PlsModel = serde_json::from_slice(&saved).unwrap();
+            let z = copy.transform(&q)?;
+            assert_eq!(z, fit.transform(&q)?);
+            assert_eq!(copy.inverse_transform(&z)?, fit.inverse_transform(&z)?);
+            assert_eq!(copy.predict(&q)?, fit.predict(&q)?);
+            assert_eq!(copy.coefficients(), fit.coefficients());
+            assert_eq!(copy.iterations, fit.iterations);
+            assert_eq!(copy.x.scores, fit.x.scores);
+            assert_eq!(copy.y.scores, fit.y.scores);
+            let response = fit.predict(&q)?;
+            assert_eq!(copy.y.transform(&response)?, fit.y.transform(&response)?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_blocks_and_incompatible_pairs_fail_during_loading() -> Result<()> {
+        let (x, y) = paired(18);
+        let saved = to_value(PLSRegression::new(2).fit(&x, &y)?).unwrap();
+        let (a, b) = paired(19);
+        let other = to_value(PLSRegression::new(2).fit(&a, &b)?).unwrap();
+        let fewer = to_value(PLSRegression::new(1).fit(&x, &y)?).unwrap();
+        for (path, replacement) in [
+            ("/x/scaling/scale/data/0", json!(0.)),
+            ("/y/scaling/scale/data/1", json!(-1.)),
+            ("/x/scaling/mean", saved["y"]["scaling"]["mean"].clone()),
+            ("/x/rotations", saved["y"]["rotations"].clone()),
+            ("/y/loadings", fewer["y"]["loadings"].clone()),
+            ("/y/weights", saved["x"]["weights"].clone()),
+            ("/y/scores", other["y"]["scores"].clone()),
+            ("/y", fewer["y"].clone()),
+            ("/iterations", json!([0, 2])),
+            ("/iterations", json!([2, 2, 2])),
+        ] {
+            let mut bad = saved.clone();
+            *bad.pointer_mut(path).unwrap() = replacement;
+            assert!(from_value::<PlsModel>(bad).is_err(), "{path}");
+        }
+        let saved = to_value(PLSSVD::new(2).fit(&x, &y)?).unwrap();
+        let one = to_value(PLSSVD::new(1).fit(&x, &y)?).unwrap();
+        for weights in [&saved["x_weights"], &one["y_weights"]] {
+            let mut bad = saved.clone();
+            bad["y_weights"] = weights.clone();
+            assert!(from_value::<CrossSvd>(bad).is_err());
+        }
+        Ok(())
+    }
+}

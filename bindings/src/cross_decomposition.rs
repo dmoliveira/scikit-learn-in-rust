@@ -1,16 +1,18 @@
-use super::{X, invalid};
+use super::{X, Y, invalid, state};
 use numpy::{IntoPyArray, PyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::cross_decomposition::{
     CCA, CrossSvd, PLSCanonical, PLSRegression, PLSSVD, PlsAlgorithm, PlsModel, PlsOptions,
 };
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 enum Projection {
     Direct(Box<CrossSvd>),
     Deflated(Box<PlsModel>),
 }
 
-#[pyclass(frozen)]
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Paired(Projection);
 
 impl Paired {
@@ -24,6 +26,14 @@ impl Paired {
 
 #[pymethods]
 impl Paired {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
     fn new(
         py: Python<'_>,
@@ -134,9 +144,21 @@ impl Paired {
             .map_err(invalid)?
             .into_pyarray(py))
     }
-    fn score(&self, py: Python<'_>, x: X<'_>, y: X<'_>) -> PyResult<f64> {
+    #[pyo3(signature = (x, y, sample_weight=None))]
+    fn score(
+        &self,
+        py: Python<'_>,
+        x: X<'_>,
+        y: X<'_>,
+        sample_weight: Option<Y<'_>>,
+    ) -> PyResult<f64> {
         let m = self.model()?;
         let (x, y) = (x.as_array().to_owned(), y.as_array().to_owned());
-        py.detach(|| m.score(&x, &y)).map_err(invalid)
+        let w = sample_weight.map(|w| w.as_array().to_owned());
+        py.detach(|| match w {
+            Some(w) => m.score_with_sample_weight(&x, &y, &w),
+            None => m.score(&x, &y),
+        })
+        .map_err(invalid)
     }
 }
