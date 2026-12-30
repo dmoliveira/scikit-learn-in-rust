@@ -1,18 +1,35 @@
 # Native multilayer perceptrons
 
 `neural_network::{MLPClassifier, MLPRegressor}` accept finite, nonempty
-dense or CSR inputs and, respectively, integer `Labels` or a single finite
-`Vector` target. By default the Rust classifier uses softmax cross-entropy,
+dense or CSR inputs. For one target, `fit` takes integer `Labels` or a
+finite `Vector`. By default the Rust classifier uses softmax cross-entropy,
 including for binary problems, with columns ordered by
 the sorted class labels. The regressor uses half squared error. Feature scaling
 is strongly recommended.
+
+For multiple targets, `MLPClassifier::fit_multilabel` takes an
+`Array2<usize>` with at least two binary columns. Each label has its own
+sigmoid. A row can have several positive labels or none. A probability
+of exactly 0.5 is negative. `MLPRegressor::fit_multiple` takes a finite
+`Matrix` and returns one linear output per column. Both models share the
+hidden layers and train all columns with the same batches and row weights.
+Use `fit_multilabel_with_training` or `fit_multiple_with_training` to
+specify weights, a solver or a validation fraction.
+
+```rust
+use sklearn_rust::{array, neural_network::MLPClassifier};
+let x = array![[0.], [1.], [2.], [3.]];
+let y = array![[0, 0], [1, 0], [1, 1], [0, 1]];
+let fit = MLPClassifier::default().fit_multilabel(&x, &y).unwrap();
+let p = fit.predict_proba(&x).unwrap();
+assert_eq!(fit.predict(&x).unwrap(), p.mapv(|v| usize::from(v > 0.5)));
+```
 
 `MlpOptions::default()` uses one 100-unit ReLU hidden layer, L2 `alpha=0.0001`,
 constant SGD `learning_rate=0.001`, `batch_size=200`, `max_iter=200`,
 `tol=Some(0.0001)`, `n_iter_no_change=10`, `shuffle=true`, and `seed=0`.
 Hidden activations can be `Identity`, `Logistic`, `Tanh`, or `Relu`; an empty
-hidden-layer vector produces a linear output model. The final layer is linear
-for regression and softmax for classification. Glorot uniform initialization
+hidden-layer vector connects the inputs directly to the outputs. Glorot uniform initialization
 uses MT19937; logistic hidden activation uses the smaller logistic bound.
 Biases are initialized uniformly as well and are not regularized.
 
@@ -25,7 +42,11 @@ each update**, as in scikit-learn 1.10.0. Earlier versions evaluated all
 rows using the final weights of the epoch, which could change when training
 stopped. Each batch includes `alpha * sum(weights²) / (2 * b)` at its own
 starting weights. Only the reported cross-entropy clips probabilities to
-`[f64::EPSILON, 1 − f64::EPSILON]`; the update uses the original softmax.
+`[f64::EPSILON, 1 − f64::EPSILON]`; the update uses the original probability.
+Multilabel loss sums cross-entropies across labels. Regression reports the
+mean half squared error across responses, while the update uses each
+response's full residual. Validation counts fully correct indicator rows
+or averages R² across responses.
 
 An epoch stalls when its loss exceeds the best loss minus `tol`; any other
 epoch resets the count, so a tie with `tol=0` is not a stall. As in
@@ -46,8 +67,10 @@ remain unchanged. Failed continuation does not modify the fit.
 Run `cargo run --locked --example mlp_comparison` for a small regression and
 classification example. Both Python builds use these Rust models, with
 Adam and a single logistic output for two classes by default. The Python
-labels can be strings. The current scope is SGD or Adam, a single class
-label per row or one squared-error response. The optional FerroLearn
+labels can be strings. Pass a dense binary indicator matrix for multilabel
+classification. The first `partial_fit` requires `classes=np.arange(y.shape[1])`.
+Keep the same output kind, column order and width after saving or continuing
+a model. A single target column produces a prediction vector. The optional FerroLearn
 models are still available under `neural_network::backend`.
 
 ## Can a perfect prediction move after a restart?

@@ -1,11 +1,11 @@
-use super::{Classes, Y, features::Input, invalid, state};
-use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
+use super::{Classes, X, Y, features::Input, invalid, state};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::{
-    Labels, Vector,
+    Array2, Labels, Matrix, Vector,
     neural_network::{
-        Activation, Layer, MLPClassifier, MLPRegressor, MlpClassifierFit, MlpOptions,
-        MlpRegressorFit, MlpSchedule, MlpSolver, MlpTraining,
+        Activation, Layer, MLPClassifier, MLPRegressor, MlpClassifierFit, MlpMultiRegressorFit,
+        MlpMultilabelFit, MlpOptions, MlpRegressorFit, MlpSchedule, MlpSolver, MlpTraining,
     },
 };
 
@@ -89,16 +89,29 @@ fn settings(
 enum Model {
     Classifier(MlpClassifierFit),
     Regressor(MlpRegressorFit),
+    Multilabel(MlpMultilabelFit),
+    Multiple(MlpMultiRegressorFit),
 }
 
 enum Target {
     Classes(Labels, usize),
     Values(Vector),
+    Indicators(Array2<usize>),
+    Responses(Matrix),
 }
 
 fn target(y: &Bound<'_, PyAny>, classes: Option<usize>) -> PyResult<Target> {
     Ok(if let Some(k) = classes {
-        Target::Classes(y.extract::<Classes<'_>>()?.as_array().to_owned(), k)
+        if let Ok(labels) = y.extract::<PyReadonlyArray2<'_, usize>>() {
+            if labels.as_array().ncols() != k {
+                return Err(invalid("expected one class per indicator column"));
+            }
+            Target::Indicators(labels.as_array().to_owned())
+        } else {
+            Target::Classes(y.extract::<Classes<'_>>()?.as_array().to_owned(), k)
+        }
+    } else if let Ok(values) = y.extract::<X<'_>>() {
+        Target::Responses(values.as_array().to_owned())
     } else {
         Target::Values(y.extract::<Y<'_>>()?.as_array().to_owned())
     })
@@ -124,10 +137,22 @@ impl TryFrom<Model> for Mlp {
 }
 
 impl Mlp {
-    fn layers(&self) -> &[Layer] {
+    fn state(&self) -> (&[Layer], &[f64], &[f64], usize) {
+        macro_rules! state {
+            ($fit:ident) => {
+                (
+                    $fit.layers(),
+                    $fit.loss_curve(),
+                    $fit.validation_scores(),
+                    $fit.samples_seen(),
+                )
+            };
+        }
         match &self.0 {
-            Model::Classifier(fit) => fit.layers(),
-            Model::Regressor(fit) => fit.layers(),
+            Model::Classifier(fit) => state!(fit),
+            Model::Regressor(fit) => state!(fit),
+            Model::Multilabel(fit) => state!(fit),
+            Model::Multiple(fit) => state!(fit),
         }
     }
 }
@@ -168,6 +193,12 @@ impl Mlp {
             Target::Values(y) => MLPRegressor { options }
                 .fit_with_training(x.view(), &y, w.as_ref(), training)
                 .map(Model::Regressor),
+            Target::Indicators(y) => MLPClassifier { options }
+                .fit_multilabel_with_training(x.view(), &y, w.as_ref(), training)
+                .map(Model::Multilabel),
+            Target::Responses(y) => MLPRegressor { options }
+                .fit_multiple_with_training(x.view(), &y, w.as_ref(), training)
+                .map(Model::Multiple),
         })
         .map(Self)
         .map_err(invalid)
@@ -187,42 +218,45 @@ impl Mlp {
         let (options, training) = settings(options, solver)?;
         let classes = match &self.0 {
             Model::Classifier(fit) => Some(fit.classes().len()),
-            Model::Regressor(_) => None,
+            Model::Multilabel(fit) => Some(fit.n_outputs()),
+            Model::Regressor(_) | Model::Multiple(_) => None,
         };
         let y = target(y, classes)?;
         let w = weights.map(|w| w.as_array().to_owned());
+        macro_rules! update {
+            ($fit:ident, $y:ident) => {
+                if partial {
+                    $fit.partial_fit(x.view(), &$y, w.as_ref(), &options)
+                } else {
+                    $fit.refit(x.view(), &$y, w.as_ref(), &options, training)
+                }
+            };
+        }
         py.detach(|| match (&mut self.0, y) {
-            (Model::Classifier(fit), Target::Classes(y, _)) => {
-                if partial {
-                    fit.partial_fit(x.view(), &y, w.as_ref(), &options)
-                } else {
-                    fit.refit(x.view(), &y, w.as_ref(), &options, training)
-                }
-            }
-            (Model::Regressor(fit), Target::Values(y)) => {
-                if partial {
-                    fit.partial_fit(x.view(), &y, w.as_ref(), &options)
-                } else {
-                    fit.refit(x.view(), &y, w.as_ref(), &options, training)
-                }
-            }
+            (Model::Classifier(fit), Target::Classes(y, _)) => update!(fit, y),
+            (Model::Regressor(fit), Target::Values(y)) => update!(fit, y),
+            (Model::Multilabel(fit), Target::Indicators(y)) => update!(fit, y),
+            (Model::Multiple(fit), Target::Responses(y)) => update!(fit, y),
             _ => Err("incompatible MLP response"),
         })
         .map_err(invalid)
     }
 
     fn predict<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyAny>> {
+        macro_rules! predict {
+            ($fit:ident) => {
+                Ok(py
+                    .detach(|| $fit.predict(x.view()))
+                    .map_err(invalid)?
+                    .into_pyarray(py)
+                    .into_any())
+            };
+        }
         match &self.0 {
-            Model::Classifier(fit) => Ok(py
-                .detach(|| fit.predict(x.view()))
-                .map_err(invalid)?
-                .into_pyarray(py)
-                .into_any()),
-            Model::Regressor(fit) => Ok(py
-                .detach(|| fit.predict(x.view()))
-                .map_err(invalid)?
-                .into_pyarray(py)
-                .into_any()),
+            Model::Classifier(fit) => predict!(fit),
+            Model::Regressor(fit) => predict!(fit),
+            Model::Multilabel(fit) => predict!(fit),
+            Model::Multiple(fit) => predict!(fit),
         }
     }
 
@@ -231,33 +265,25 @@ impl Mlp {
         py: Python<'py>,
         x: &Input,
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let Model::Classifier(fit) = &self.0 else {
-            return Err(invalid("probabilities require an MLP classifier"));
-        };
         Ok(py
-            .detach(|| fit.predict_proba(x.view()))
+            .detach(|| match &self.0 {
+                Model::Classifier(fit) => fit.predict_proba(x.view()),
+                Model::Multilabel(fit) => fit.predict_proba(x.view()),
+                _ => Err("probabilities require an MLP classifier"),
+            })
             .map_err(invalid)?
             .into_pyarray(py))
     }
 
     fn history(&self) -> (Vec<f64>, Vec<f64>, usize) {
-        match &self.0 {
-            Model::Classifier(fit) => (
-                fit.loss_curve().to_vec(),
-                fit.validation_scores().to_vec(),
-                fit.samples_seen(),
-            ),
-            Model::Regressor(fit) => (
-                fit.loss_curve().to_vec(),
-                fit.validation_scores().to_vec(),
-                fit.samples_seen(),
-            ),
-        }
+        let (_, losses, scores, samples) = self.state();
+        (losses.to_vec(), scores.to_vec(), samples)
     }
 
     #[getter]
     fn coefs<'py>(&self, py: Python<'py>) -> Vec<Bound<'py, PyArray2<f64>>> {
-        self.layers()
+        self.state()
+            .0
             .iter()
             .map(|l| l.weights.to_pyarray(py))
             .collect()
@@ -265,7 +291,8 @@ impl Mlp {
 
     #[getter]
     fn intercepts<'py>(&self, py: Python<'py>) -> Vec<Bound<'py, PyArray1<f64>>> {
-        self.layers()
+        self.state()
+            .0
             .iter()
             .map(|l| l.biases.to_pyarray(py))
             .collect()

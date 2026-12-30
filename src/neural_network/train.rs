@@ -28,7 +28,7 @@ impl Network {
         training.validate()?;
         let (n, width) = x.shape();
         batch::validate(x, width)?;
-        y.validate(n, weights)?;
+        y.validate(n, outputs, weights)?;
         let mut previous = width;
         for &next in options.hidden_layer_sizes.iter().chain([&outputs]) {
             if previous
@@ -52,7 +52,7 @@ impl Network {
         mode: Resume<'_>,
     ) -> Result<()> {
         batch::validate(x, self.layers[0].weights.nrows())?;
-        y.validate(x.shape().0, weights)?;
+        y.validate(x.shape().0, self.outputs(), weights)?;
         let mut next = self.clone();
         let mut best = f64::NEG_INFINITY;
         if let Resume::Partial(options) | Resume::Refit(options, _) = mode {
@@ -172,7 +172,7 @@ impl Network {
                 loss
             } else {
                 let prediction = batch::selected(x, &held, |b| {
-                    self.forward(b, matches!(y, Targets::Classes(_)), false)
+                    self.forward(b, y.output(self.outputs()), false)
                         .pop()
                         .unwrap()
                 });
@@ -235,23 +235,52 @@ fn score(
             }
             hits / mass
         }
-        Targets::Regression(y) => {
-            let mean = ids.iter().map(|&i| weight(i) * y[i]).sum::<f64>() / mass;
-            let mut error = 0.;
-            let mut scatter = 0.;
-            for (&i, &p) in ids.iter().zip(prediction.column(0)) {
-                error += weight(i) * (y[i] - p).powi(2);
-                scatter += weight(i) * (y[i] - mean).powi(2);
+        Targets::Indicators(y) => {
+            let mut hits = 0.;
+            for (&i, row) in ids.iter().zip(prediction.rows()) {
+                if row
+                    .iter()
+                    .zip(y.row(i))
+                    .all(|(&p, &v)| usize::from(p > 0.5) == v)
+                {
+                    hits += weight(i);
+                }
             }
-            if scatter == 0. {
-                f64::from(error == 0.)
-            } else {
-                1. - error / scatter
-            }
+            hits / mass
+        }
+        Targets::Regression(y) => r2(y.view(), prediction.column(0), ids, weight, mass),
+        Targets::Responses(y) => {
+            y.columns()
+                .into_iter()
+                .zip(prediction.columns())
+                .map(|(truth, predicted)| r2(truth, predicted, ids, weight, mass))
+                .sum::<f64>()
+                / y.ncols() as f64
         }
     };
     if !score.is_finite() {
         return Err("non-finite MLP validation score");
     }
     Ok(score)
+}
+
+fn r2(
+    y: ndarray::ArrayView1<'_, f64>,
+    predicted: ndarray::ArrayView1<'_, f64>,
+    ids: &[usize],
+    weight: impl Fn(usize) -> f64,
+    mass: f64,
+) -> f64 {
+    let mean = ids.iter().map(|&i| weight(i) * y[i]).sum::<f64>() / mass;
+    let mut error = 0.;
+    let mut scatter = 0.;
+    for (&i, &p) in ids.iter().zip(predicted) {
+        error += weight(i) * (y[i] - p).powi(2);
+        scatter += weight(i) * (y[i] - mean).powi(2);
+    }
+    if scatter == 0. {
+        f64::from(error == 0.)
+    } else {
+        1. - error / scatter
+    }
 }
