@@ -18,7 +18,7 @@ The singleton score is defined as -0.5. Automatic contamination uses offset
 -0.5; a specified contamination uses the linearly interpolated training-score
 quantile. A decision below zero is an outlier; ties are inliers.
 
-RandomTreesEmbedding uses all training rows and one CSR indicator per tree.
+RandomTreesEmbedding encodes each row with one CSR indicator per tree.
 Its uniformly chosen random splits are not scikit-learn's random-target
 ExtraTrees fitting procedure. Both algorithms use Rust's seeded RNG, so neither
 is expected to reproduce scikit-learn's exact trees or numeric outputs.
@@ -190,6 +190,22 @@ in leaf-position order, would suffice upstream. The native implementation
 reads its own fitted nodes. Run `cargo test --locked --features full --test
 anomaly_forest feature_draws` to compare the actual indicators against the
 previous backend, including repeated features and missing readings.
+
+## Can a single row carry half the weight?
+
+For readings `0, 0, 0, 1`, a cut can only separate the last reading.
+With `min_weight_fraction_leaf=0.5` and unit weights the tree stays
+at its root. Give the last reading a weight of 3. Both children now
+have weight 3, so the split is allowed. Set `min_samples_leaf=2` and it
+is blocked again: the right child contains just one row.
+
+Rust's `RandomTreesEmbedding::fit_with_options` accepts `EmbeddingOptions`
+and optional sample weights. The limits work with either feature sampling
+policy. Python accepts both settings in the constructor and `sample_weight`
+in `fit` and `fit_transform`. Weights must be finite and nonnegative with
+a finite, positive sum. A zero-weight row is encoded but cannot set a
+threshold or count toward a split. Fractional sample limits in Python
+round up using the original input size. [Try the boundary cases](../tests/test_tree_embedding.py).
 
 ## Bundled digits reference
 

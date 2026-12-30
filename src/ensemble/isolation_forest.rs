@@ -1,5 +1,5 @@
 //! Isolation by random axis-aligned partitions.
-use super::random_partition::{Table, Tree};
+use super::random_partition::{LeafLimits, Table, Tree};
 use crate::{Array1, Matrix, Result, Vector, csr::CsrMatrix, mt19937::Mt19937};
 use rand::{SeedableRng, rngs::StdRng, seq::SliceRandom};
 use statrs::consts::EULER_MASCHERONI;
@@ -200,7 +200,15 @@ impl IsolationForest {
                 let mut sample: Vec<_> = (0..rows).collect();
                 sample.shuffle(&mut rng);
                 sample.truncate(n);
-                Tree::fit(x, sample, depth, &mut rng, &mut features, subset)
+                Tree::fit(
+                    x,
+                    sample,
+                    depth,
+                    &mut rng,
+                    &mut features,
+                    subset,
+                    LeafLimits::UNRESTRICTED,
+                )
             });
         }
         let mut fit = FittedIsolationForest {

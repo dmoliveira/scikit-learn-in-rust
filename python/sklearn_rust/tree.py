@@ -38,6 +38,12 @@ def _minimum(value, name, minimum, n):
     return _integer(value, name, minimum)
 
 
+def _weight_fraction(value: float) -> float:
+    if not isinstance(value, (int, float, np.integer, np.floating)) or not 0 <= value <= .5:
+        raise ValueError("min_weight_fraction_leaf must be a number in [0, 0.5]")
+    return value
+
+
 def _class_weights(classes, codes, class_weight, sample_weight):
     weights = _weight_vector(sample_weight, len(codes))
     if weights is not None and weights.shape != (len(codes),):
@@ -110,9 +116,7 @@ class _TreeSettings(_Estimator):
     def _settings(self, x):
         if self.splitter not in ("best", "random"):
             raise ValueError("splitter must be 'best' or 'random'")
-        fraction = self.min_weight_fraction_leaf
-        if not isinstance(fraction, (int, float, np.integer, np.floating)) or not 0 <= fraction <= .5:
-            raise ValueError("min_weight_fraction_leaf must be a number in [0, 0.5]")
+        fraction = _weight_fraction(self.min_weight_fraction_leaf)
         depth = None if self.max_depth is None else _integer(self.max_depth, "max_depth", 1)
         return (depth, _minimum(self.min_samples_split, "min_samples_split", 2, x.shape[0]),
                 _minimum(self.min_samples_leaf, "min_samples_leaf", 1, x.shape[0]),

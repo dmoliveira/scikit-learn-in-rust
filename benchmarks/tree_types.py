@@ -83,14 +83,17 @@ def check() -> None:
     weights = np.ones(len(x), dtype=np.float64)
     query = x[:7]
 
-    embedding = assert_type(Embedding(3, max_depth=2, random_state=4).fit(x), Embedding)
+    embedding = assert_type(
+        Embedding(3, max_depth=2, random_state=4, min_samples_leaf=.1, min_weight_fraction_leaf=.2)
+        .fit(x, sample_weight=weights), Embedding,
+    )
     assert_type(embedding.n_features_out_, int)
     assert_type(embedding.sparse_output_, bool)
     assert_type(embedding.apply(query), NDArray[np.intp])
     assert_type(embedding.get_feature_names_out(), NDArray[np.object_])
     z = assert_type(embedding.transform(query), _DenseOrCSR)
     assert z.shape == (7, embedding.n_features_out_)
-    assert_type(embedding.fit_transform(z), _DenseOrCSR)
+    assert_type(embedding.fit_transform(z, sample_weight=2.), _DenseOrCSR)
 
     tree = assert_type(
         ClassTree(max_depth=np.int64(3), min_samples_leaf=.1, min_weight_fraction_leaf=.15, random_state=4).fit(

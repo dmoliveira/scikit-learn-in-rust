@@ -1,7 +1,7 @@
 use sklearn_rust::{
     Axis, Matrix, Result, array,
     csr::{CsrMatrix, Features},
-    ensemble::{IsolationForest, RandomTreesEmbedding},
+    ensemble::{EmbeddingOptions, IsolationForest, RandomTreesEmbedding},
 };
 
 #[test]
@@ -349,6 +349,121 @@ fn sparse_leaf_encoding_is_stable_for_new_rows() -> Result<()> {
             .fit(&x)
             .is_err()
     );
+    Ok(())
+}
+
+#[test]
+fn embedding_leaf_counts_and_mass_are_independent_in_both_draw_orders() -> Result<()> {
+    let x = array![[0.], [0.], [0.], [1.], [1.]];
+    let csr = Features::from(&x).to_csr()?;
+    let w = array![1., 3., 2., 2., 0.];
+    let model = RandomTreesEmbedding::new().with_n_estimators(3);
+    for with_replacement in [false, true] {
+        for (min_samples_leaf, min_weight_fraction_leaf, leaves) in [
+            (1, 0.25, 2),
+            (1, 0.25_f64.next_up(), 1),
+            (2, 0.25, 1),
+            (usize::MAX, 0., 1),
+        ] {
+            let options = EmbeddingOptions {
+                with_replacement,
+                min_samples_leaf,
+                min_weight_fraction_leaf,
+                ..Default::default()
+            };
+            let dense = model.fit_with_options(&x, options, Some(&w))?;
+            let rows = model.fit_with_options(&csr, options, Some(&(&w * 4.)))?;
+            assert_eq!(dense.n_samples(), 5);
+            assert_eq!(dense.n_features_out(), 3 * leaves);
+            assert!(dense.columns().eq(rows.columns()));
+            assert_eq!(dense.apply_nodes(&csr)?, rows.apply_nodes(&x)?);
+            assert_eq!(rows.transform(&x)?.nnz(), 15);
+            #[cfg(feature = "serde")]
+            {
+                use sklearn_rust::ensemble::FittedRandomTreesEmbedding;
+                let saved = serde_json::to_vec(&rows).unwrap();
+                let restored: FittedRandomTreesEmbedding = serde_json::from_slice(&saved).unwrap();
+                assert_eq!(restored.n_samples(), 5);
+                assert_eq!(restored.apply(&x)?, dense.apply(&csr)?);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn embedding_leaf_weight_is_a_share_of_the_entire_population() -> Result<()> {
+    let x = array![[0.], [1.], [2.], [3.]];
+    let model = RandomTreesEmbedding::new().with_n_estimators(24);
+    let weights = array![1., 1., 1., 1.];
+    for with_replacement in [false, true] {
+        let options = EmbeddingOptions {
+            with_replacement,
+            min_weight_fraction_leaf: 0.5,
+            ..Default::default()
+        };
+        let fit = model.fit_with_options(&x, options, Some(&weights))?;
+        let nodes = fit.apply_nodes(&x)?;
+        // Even if the next cut divides its parent exactly in half, a
+        // grandchild would have only a quarter of the root's weight.
+        assert!(nodes.iter().any(|&node| node == 2));
+        assert!(nodes.iter().all(|&node| node <= 2));
+        assert_eq!(
+            nodes,
+            model.fit_with_options(&x, options, None)?.apply_nodes(&x)?
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn zero_weight_outliers_cannot_set_embedding_thresholds_or_force_splits() -> Result<()> {
+    let x = array![[1e10], [1.], [2.], [-1e10], [3.], [5.]];
+    let kept = array![[1.], [2.], [3.], [5.]];
+    let weights = array![0., 1., 1., 0., 1., 1.];
+    let cfg = RandomTreesEmbedding::new().with_random_state(42);
+    for with_replacement in [false, true] {
+        let mut options = EmbeddingOptions {
+            with_replacement,
+            ..Default::default()
+        };
+        let fit = cfg.fit_with_options(&x, options, Some(&weights))?;
+        let smaller = cfg.fit_with_options(&kept, options, None)?;
+        assert_eq!(fit.apply(&x)?, smaller.apply(&x)?);
+        options.min_samples_split = 5;
+        let stumps = cfg.fit_with_options(&x, options, Some(&weights))?;
+        assert_eq!(stumps.n_features_out(), cfg.n_estimators);
+    }
+    Ok(())
+}
+
+#[test]
+fn embedding_checks_the_weights_and_leaf_limits_before_growing() -> Result<()> {
+    let x = array![[0.], [1.]];
+    let cfg = RandomTreesEmbedding::new();
+    for w in [
+        array![0., 0.],
+        array![1.],
+        array![1., -1.],
+        array![f64::INFINITY, 1.],
+        array![f64::NAN, 1.],
+        array![f64::MAX, f64::MAX],
+    ] {
+        assert!(
+            cfg.fit_with_options(&x, Default::default(), Some(&w))
+                .is_err()
+        );
+    }
+    for (min_samples_leaf, min_weight_fraction_leaf) in
+        [(0, 0.), (1, -0.1), (1, 0.51), (1, f64::NAN)]
+    {
+        let limits = EmbeddingOptions {
+            min_samples_leaf,
+            min_weight_fraction_leaf,
+            ..Default::default()
+        };
+        assert!(cfg.fit_with_options(&x, limits, None).is_err());
+    }
     Ok(())
 }
 

@@ -1,4 +1,4 @@
-use crate::{Matrix, Result, array_all, check_shape, csr::CsrMatrix};
+use crate::{Matrix, Result, Vector, array_all, check_shape, csr::CsrMatrix};
 use rand::{Rng, RngCore, rngs::StdRng, seq::SliceRandom};
 
 #[cfg(feature = "serde")]
@@ -60,6 +60,58 @@ struct Cut {
     feature: usize,
     threshold: f64,
     missing_left: Option<bool>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct LeafLimits<'a> {
+    pub min_split: usize,
+    pub min_leaf: usize,
+    pub min_weight: f64,
+    pub weights: Option<&'a Vector>,
+}
+
+impl LeafLimits<'_> {
+    pub const UNRESTRICTED: Self = Self {
+        min_split: 2,
+        min_leaf: 1,
+        min_weight: 0.,
+        weights: None,
+    };
+
+    // Grow on positive weights, but route every row in build() so that the
+    // saved leaf counts still partition the original training population.
+    fn candidates<'a>(&self, rows: &'a [usize], active: &'a mut Vec<usize>) -> Option<&'a [usize]> {
+        let rows = if let Some(w) = self.weights {
+            active.clear();
+            active.extend(rows.iter().copied().filter(|&i| w[i] > 0.));
+            active.as_slice()
+        } else {
+            rows
+        };
+        (rows.len() >= self.min_split && rows.len() / 2 >= self.min_leaf).then_some(rows)
+    }
+
+    fn accepts(&self, x: &impl Table, rows: &[usize], cut: &Cut) -> bool {
+        if self.min_leaf == 1 && self.min_weight == 0. {
+            return true;
+        }
+        let mut counts = [0; 2];
+        let mut mass = [0.; 2];
+        for &i in rows {
+            let left = goes_left(
+                x.at(i, cut.feature),
+                cut.threshold,
+                cut.missing_left.unwrap_or(false),
+            );
+            let side = usize::from(left);
+            counts[side] += 1;
+            // Summing the two children independently preserves tiny weights
+            // that would disappear when subtracting from the parent.
+            mass[side] += self.weights.map_or(1., |w| w[i]);
+        }
+        counts.into_iter().all(|n| n >= self.min_leaf)
+            && mass.into_iter().all(|w| w >= self.min_weight)
+    }
 }
 
 // In the shuffled search, retry a rounded upper endpoint at the minimum.
@@ -185,8 +237,10 @@ impl Tree {
         rng: &mut StdRng,
         features: &mut Vec<usize>,
         subset: Option<&[usize]>,
+        limits: LeafLimits<'_>,
     ) -> Self {
         let width = x.dimensions().1;
+        let mut active = Vec::new();
         Self::build(x, rows, |rows, depth| {
             // The original seeded stream includes a shuffle even at a leaf.
             features.clear();
@@ -196,12 +250,14 @@ impl Tree {
                 features.extend(0..width);
             }
             features.shuffle(rng);
-            if depth >= max_depth || rows.len() < 2 {
+            if depth >= max_depth {
                 return None;
             }
+            let rows = limits.candidates(rows, &mut active)?;
             features
                 .iter()
-                .find_map(|&j| isolation_cut(x, rows, j, rng, Draw::Shuffled))
+                .filter_map(|&j| isolation_cut(x, rows, j, rng, Draw::Shuffled))
+                .find(|cut| limits.accepts(x, rows, cut))
         })
     }
 
@@ -232,14 +288,16 @@ impl Tree {
     pub fn with_replacement(
         x: &impl Table,
         max_depth: usize,
-        min_samples_split: usize,
+        limits: LeafLimits<'_>,
         rng: &mut StdRng,
     ) -> Self {
         let (n, width) = x.dimensions();
+        let mut active = Vec::new();
         Self::build(x, (0..n).collect(), |rows, depth| {
-            if depth >= max_depth || rows.len() < min_samples_split {
+            if depth >= max_depth {
                 return None;
             }
+            let rows = limits.candidates(rows, &mut active)?;
             for _ in 0..2 * width {
                 let feature = rng.next_u64() as usize % width;
                 if x.empty_column(feature) {
@@ -266,11 +324,14 @@ impl Tree {
                 // NaNs always route right. Without one we need a value
                 // strictly above the cut, even after rounding.
                 if min <= threshold && (threshold < max || missing) {
-                    return Some(Cut {
+                    let cut = Cut {
                         feature,
                         threshold: threshold.min(f64::MAX),
                         missing_left: Some(false),
-                    });
+                    };
+                    if limits.accepts(x, rows, &cut) {
+                        return Some(cut);
+                    }
                 }
             }
             None
