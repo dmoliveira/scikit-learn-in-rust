@@ -51,6 +51,46 @@ fn duplicate_members_share_weights_even_with_a_dominated_member() -> Result<()> 
 }
 
 #[test]
+fn duplicating_a_forecast_changes_the_blend_but_duplicating_every_row_does_not() -> Result<()> {
+    let p = array![[0.1, 0.5], [0.5, 0.1], [0.9, 0.5], [0.5, 0.9]];
+    let y = array![0, 0, 1, 1];
+    let query = array![[0.8, 0.1]];
+    let repeated = &[0, 1, 2, 3, 0, 1, 2, 3];
+    for (columns, weights, brier, probability) in [
+        (&[0, 1][..], array![0.5, 0.5], 0.09, 0.45),
+        (&[0, 1, 0][..], array![0.3, 0.4, 0.3], 0.0916, 0.52),
+        (&[0, 1, 1][..], array![0.4, 0.3, 0.3], 0.0916, 0.38),
+    ] {
+        let p = p.select(Axis(1), columns);
+        let query = query.select(Axis(1), columns);
+        let fit = SoftVotingWeights::fit(&p, &y, 0.16)?;
+        near(fit.weights(), &weights, 1e-14);
+        near(&fit.predict_proba(&query)?, &array![probability], 1e-14);
+        let loss = (fit.predict_proba(&p)? - y.mapv(|label| label as f64))
+            .mapv(|error| error * error)
+            .sum()
+            / y.len() as f64;
+        assert!((loss - brier).abs() < 1e-14);
+
+        let replay = SoftVotingWeights::fit(
+            &p.select(Axis(0), repeated),
+            &y.select(Axis(0), repeated),
+            0.16,
+        )?;
+        near(replay.weights(), &weights, 1e-14);
+        near(&replay.predict_proba(&query)?, &array![probability], 1e-14);
+        assert!((fit.objective() - replay.objective()).abs() < 1e-14);
+    }
+    let fit = SoftVotingWeights::fit(&p.select(Axis(1), &[0, 1, 0]), &y, 0.08)?;
+    near(
+        &fit.predict_proba(&query.select(Axis(1), &[0, 1, 0]))?,
+        &array![0.5],
+        1e-14,
+    );
+    Ok(())
+}
+
+#[test]
 fn permutations_and_exact_replication_preserve_the_training_objective() -> Result<()> {
     let p = array![
         [0.15, 0.2, 0.4, 0.33],

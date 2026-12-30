@@ -10,10 +10,12 @@ The objective is the **mean** Brier loss plus a pull toward equal weights:
 mean((P w − y)²) + λ sum((w − 1/m)²),  sum(w) = 1,  w ≥ 0.
 ```
 
-`m` is the number of columns and `λ` is finite and positive. Duplicating
-every row does not multiply the penalty's effect. Positive regularization
-makes the optimum unique even when several members produce identical
-probabilities.
+`m` is the number of columns and `λ` is finite and positive. Repeating
+every training row equally leaves the objective unchanged. Each column
+receives its own weight and penalty, so repeating a forecast column can
+change the blend. If each source should count once in the penalty, give
+it one column. Positive regularization makes the optimum unique even
+when several members predict identical probabilities.
 
 Consider these two rows:
 
@@ -44,6 +46,17 @@ fn main() -> sklearn_rust::Result<()> {
     Ok(())
 }
 ```
+
+For example, take labels `[0, 0, 1, 1]`, training forecasts
+`T = [0.1, 0.5, 0.9, 0.5]` and `W = [0.5, 0.1, 0.5, 0.9]`,
+and `λ = 0.16`. For the same new row with `T = 0.8` and `W = 0.1`,
+the number of columns changes the learned probability:
+
+| Columns | Weights | Training Brier loss | New probability |
+|---|---|---:|---:|
+| `T, W` | `[0.50, 0.50]` | 0.0900 | 0.45 |
+| `T, W, T` | `[0.30, 0.40, 0.30]` | 0.0916 | 0.52 |
+| `T, W, W` | `[0.40, 0.30, 0.30]` | 0.0916 | 0.38 |
 
 The solver moves between faces of the simplex. On a face it eliminates
 one weight using the sum constraint and solves an augmented least-squares

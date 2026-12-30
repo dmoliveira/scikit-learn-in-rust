@@ -10,6 +10,10 @@ use nalgebra::{DMatrix, DVector};
 /// loss plus `penalty * sum((weight - 1 / members)^2)`, with weights summing
 /// to one. The penalty must be finite and strictly positive.
 ///
+/// The penalty is per column. Repeating every training row equally preserves
+/// the objective, but adding a duplicate forecast column can change the blend.
+/// Provide one forecast per source to give each source one term in the penalty.
+///
 /// Out-of-fold predictions train the blend. To evaluate the blend, use a
 /// separate holdout or nested cross-validation. Keep related examples
 /// together when training the members; the blend cannot detect leakage.
