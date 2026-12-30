@@ -1,3 +1,4 @@
+use super::OutOfBag;
 use crate::{
     Axis, Labels, Matrix, Result, Vector, argmax,
     csr::Features,
@@ -13,6 +14,7 @@ use rayon::prelude::*;
 
 #[cfg(feature = "serde")]
 mod checkpoint;
+mod oob;
 mod sampling;
 
 /// Draw rows and columns independently for each tree. Counts here are
@@ -60,6 +62,19 @@ impl Default for BaggingOptions {
 /// assert_eq!(fit.predict(&array![[0.], [1.]])?, array![4, 9]);
 /// # Ok::<(), sklearn_rust::Error>(())
 /// ```
+///
+/// With one bootstrap draw of four rows, only row 1 is missing from
+/// the first tree's sample `[0, 3, 2, 0]`. Inspect counts before scoring:
+///
+/// ```
+/// use sklearn_rust::{array, Matrix, ensemble::BaggingClassifier};
+/// let (fit, _) = BaggingClassifier::new().with_n_estimators(1)
+///     .fit_with_oob(&Matrix::zeros((4, 1)), &array![1, 2, 3, 4], None, None)?;
+/// let held = fit.out_of_bag.unwrap();
+/// assert_eq!(held.counts, array![0, 1, 0, 0]);
+/// assert_eq!(held.predictions.row(1), array![0.5, 0., 0.25, 0.25]);
+/// # Ok::<(), sklearn_rust::Error>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BaggingClassifier {
     pub options: BaggingOptions,
@@ -90,6 +105,9 @@ pub struct FittedBaggingClassifier {
     members: Vec<Member>,
     width: usize,
     classes: Vec<usize>,
+    /// Held-out probabilities in class order and unweighted accuracy.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub out_of_bag: Option<OutOfBag>,
 }
 
 #[derive(Clone)]
@@ -97,6 +115,9 @@ pub struct FittedBaggingClassifier {
 pub struct FittedBaggingRegressor {
     members: Vec<Member>,
     width: usize,
+    /// Held-out means and unweighted R².
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub out_of_bag: Option<OutOfBag>,
 }
 
 impl Member {
@@ -121,8 +142,12 @@ impl BaggingOptions {
         template: TreeOptions,
         weights: Option<&Vector>,
         fraction: Option<f64>,
-    ) -> Result<(Vec<Member>, usize)> {
+        oob_score: bool,
+    ) -> Result<(Vec<Member>, usize, Option<OutOfBag>)> {
         let (n, p) = x.shape();
+        if oob_score && !self.bootstrap {
+            return Err("out-of-bag scoring requires bootstrap");
+        }
         let cols = self.max_features.unwrap_or(p);
         if self.n_estimators == 0 || !(1..=p).contains(&cols) {
             return Err("invalid bagging estimator or feature count");
@@ -142,6 +167,7 @@ impl BaggingOptions {
         members
             .try_reserve_exact(self.n_estimators)
             .map_err(|_| "too many estimators")?;
+        let mut held = oob_score.then(|| oob::Votes::new(y));
         for _ in 0..self.n_estimators {
             // Tree and bag start from the same per-member seed, independently.
             let mut rng = Mt19937::new(seeds.interval(i32::MAX as usize - 1) as u32);
@@ -164,9 +190,18 @@ impl BaggingOptions {
             };
             let tree =
                 split::grow_selected(&training, y, &counts, options, false, features.as_deref())?;
-            members.push(Member { features, tree });
+            let member = Member { features, tree };
+            if let Some(votes) = &mut held {
+                votes.record(x, &member, &counts);
+            }
+            members.push(member);
         }
-        Ok((members, rows.count))
+        drop(training);
+        Ok((
+            members,
+            rows.count,
+            held.map(oob::Votes::finish).transpose()?,
+        ))
     }
 }
 
@@ -216,6 +251,21 @@ macro_rules! bagging {
                 self.fit_with_sampling(x, y, Some(weights), None)
                     .map(|(fit, _)| fit)
             }
+            /// Return the fit and the number of draws per tree, as in
+            /// [`Self::fit_with_sampling`]. Requires bootstrap. Only trees
+            /// that omitted a row contribute to its held-out prediction.
+            /// The score includes every row, regardless of its sampling
+            /// weight. Rows with no votes have zeros; classifiers count
+            /// those as a vote for the first class when computing accuracy.
+            pub fn fit_with_oob<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &$target,
+                weights: Option<&Vector>,
+                fraction: Option<f64>,
+            ) -> Result<($fitted, usize)> {
+                self.fit_impl(x.into(), y, weights, fraction, true)
+            }
         }
         impl $fitted {
             /// Original column IDs in draw order for each tree, including
@@ -243,17 +293,33 @@ impl BaggingClassifier {
         weights: Option<&Vector>,
         fraction: Option<f64>,
     ) -> Result<(FittedBaggingClassifier, usize)> {
-        let x = x.into();
+        self.fit_impl(x.into(), y, weights, fraction, false)
+    }
+
+    fn fit_impl(
+        &self,
+        x: Features<'_>,
+        y: &Labels,
+        weights: Option<&Vector>,
+        fraction: Option<f64>,
+        oob_score: bool,
+    ) -> Result<(FittedBaggingClassifier, usize)> {
         let (classes, codes) = encode(y);
         let target = Target::Classes(&codes, classes.len(), self.estimator.criterion);
-        let (members, count) =
-            self.options
-                .train(x, target, self.estimator.options, weights, fraction)?;
+        let (members, count, out_of_bag) = self.options.train(
+            x,
+            target,
+            self.estimator.options,
+            weights,
+            fraction,
+            oob_score,
+        )?;
         Ok((
             FittedBaggingClassifier {
                 members,
                 width: x.shape().1,
                 classes,
+                out_of_bag,
             },
             count,
         ))
@@ -270,18 +336,30 @@ impl BaggingRegressor {
         weights: Option<&Vector>,
         fraction: Option<f64>,
     ) -> Result<(FittedBaggingRegressor, usize)> {
-        let x = x.into();
-        let (members, count) = self.options.train(
+        self.fit_impl(x.into(), y, weights, fraction, false)
+    }
+
+    fn fit_impl(
+        &self,
+        x: Features<'_>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        fraction: Option<f64>,
+        oob_score: bool,
+    ) -> Result<(FittedBaggingRegressor, usize)> {
+        let (members, count, out_of_bag) = self.options.train(
             x,
             Target::Numbers(y),
             self.estimator.options,
             weights,
             fraction,
+            oob_score,
         )?;
         Ok((
             FittedBaggingRegressor {
                 members,
                 width: x.shape().1,
+                out_of_bag,
             },
             count,
         ))

@@ -16,8 +16,16 @@ type Settings = (
     bool,
     Option<f64>,
 );
-type Oob<'py> = (f64, Bound<'py, PyArray1<usize>>, Bound<'py, PyArray2<f64>>);
+pub(super) type Oob<'py> = (f64, Bound<'py, PyArray1<usize>>, Bound<'py, PyArray2<f64>>);
 type SplitStats = (usize, usize, Vec<usize>, Option<(usize, f64)>);
+
+pub(super) fn oob_arrays<'py>(py: Python<'py>, held: &OutOfBag) -> Oob<'py> {
+    (
+        held.score,
+        held.counts.clone().into_pyarray(py),
+        held.predictions.clone().into_pyarray(py),
+    )
+}
 
 fn options(
     (base, n_estimators, bootstrap, max_samples, oob_score, fraction): Settings,
@@ -179,13 +187,7 @@ impl Grove {
             .collect()
     }
     fn oob<'py>(&self, py: Python<'py>) -> Option<Oob<'py>> {
-        self.forest().out_of_bag.as_ref().map(|o| {
-            (
-                o.score,
-                o.counts.clone().into_pyarray(py),
-                o.predictions.clone().into_pyarray(py),
-            )
-        })
+        self.forest().out_of_bag.as_ref().map(|o| oob_arrays(py, o))
     }
     fn apply<'py>(&self, py: Python<'py>, x: &Input) -> PyResult<Bound<'py, PyArray2<usize>>> {
         Ok(py

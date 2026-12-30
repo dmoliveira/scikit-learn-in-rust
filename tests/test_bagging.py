@@ -99,6 +99,71 @@ def test_draw_count_and_unit_weight_are_distinct_from_defaults():
     assert_array_equal(cfg.predict_proba(x)[0], [.25, 0., .5, .25])
 
 
+@pytest.mark.parametrize("name,attr", [
+    ("BaggingClassifier", "oob_decision_function_"), ("BaggingRegressor", "oob_prediction_"),
+])
+@pytest.mark.parametrize("repeat", [False, True])
+def test_out_of_bag_votes_match_weighted_draws_and_survive_reload(name, attr, repeat):
+    x = np.zeros((30, 4))
+    y = np.arange(len(x)) + 1
+    if name.endswith("Classifier"):
+        y = y % 7 + 2**53
+    w = np.arange(len(x)) % 3
+    opts = dict(random_state=4, n_estimators=50, max_features=.75, max_samples=10,
+                bootstrap_features=repeat, oob_score=True)
+    ref = getattr(ensemble, name)(**opts).fit(x, y, sample_weight=w)
+    counts = np.sum([np.bincount(ids, minlength=len(y)) == 0 for ids in ref.estimators_samples_], axis=0)
+    cfg = getattr(sr, name)(**opts)
+    plain = clone(cfg).set_params(oob_score=False).fit(x, y, sample_weight=w)
+    assert not hasattr(plain, attr)
+    for rows in (x, sparse.csr_array(x)):
+        fit = clone(cfg).fit(rows, y, sample_weight=w)
+        for model in (fit, deepcopy(fit), pickle.loads(pickle.dumps(fit))):
+            assert_array_equal(model.oob_counts_, counts)
+            assert_array_equal(model.oob_counts_[w == 0], 50)
+            assert_array_equal(model.estimators_features_, ref.estimators_features_)
+            assert_allclose(getattr(model, attr), getattr(ref, attr), atol=2e-14, rtol=0.)
+            assert model.oob_score_ == pytest.approx(ref.oob_score_, abs=2e-14)
+            assert_array_equal(model.predict(x), plain.predict(rows))
+
+
+@pytest.mark.parametrize("cls,attr,expected,score", [
+    (sr.BaggingClassifier, "oob_decision_function_",
+     [[np.nan] * 4, [.5, 0., .25, .25], [np.nan] * 4, [np.nan] * 4], .25),
+    (sr.BaggingRegressor, "oob_prediction_", [0., 2.25, 0., 0.], -4.2125),
+])
+def test_missing_votes_are_distinct_from_zero_predictions_on_refit(cls, attr, expected, score):
+    x = np.zeros((4, 1))
+    y = [1, 2, 3, 4]
+    fit = cls(n_estimators=1, random_state=0, oob_score=np.bool_(True))
+    with pytest.warns(UserWarning, match="OOB"):
+        fit.fit(x, y)
+    assert_array_equal(fit.oob_counts_, [0, 1, 0, 0])
+    assert fit.oob_score_ == pytest.approx(score)
+    assert_array_equal(getattr(fit, attr), expected)
+    before = fit.predict(x)
+    with pytest.raises(ValueError, match="bootstrap"):
+        fit.set_params(bootstrap=False).fit(x, [5, 6, 7, 8])
+    with pytest.raises(ValueError, match="oob_score"):
+        fit.set_params(oob_score=1).fit(x, y)
+    assert_array_equal(fit.predict(x), before)
+    assert_array_equal(getattr(fit, attr), expected)
+    fit.set_params(oob_score=False).fit(x, y)
+    assert not any(hasattr(fit, key) for key in (attr, "oob_score_", "oob_counts_"))
+    del fit.oob_score  # Older wrappers did not store this constructor setting.
+    assert not clone(pickle.loads(pickle.dumps(fit))).oob_score
+
+
+def test_bagging_single_training_row_has_no_held_out_prediction():
+    with pytest.warns(UserWarning, match="OOB"):
+        fit = sr.BaggingRegressor(n_estimators=2, oob_score=True, random_state=0).fit([[np.nan]], [7.])
+    model = pickle.loads(pickle.dumps(fit))
+    assert np.isnan(model.oob_score_)
+    assert_array_equal(model.oob_counts_, [0])
+    assert_array_equal(model.oob_prediction_, [0.])
+    assert_array_equal(model.predict([[np.nan]]), [7.])
+
+
 @pytest.mark.parametrize("name", ["BaggingClassifier", "BaggingRegressor"])
 def test_bad_rows_weights_or_counts_leave_old_fit_usable(name):
     x = sparse.csr_matrix([[0.], [0.], [2.]])

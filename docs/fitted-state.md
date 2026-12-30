@@ -142,7 +142,8 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `BaggingClassifier` and `BaggingRegressor` save each tree's column
   selection in draw order. A repeated column is valid. The reader checks
   every index against the original width and each tree against the width
-  of its selection. [Try a corrupted selection](../tests/sparse_bagging.rs).
+  of its selection. When requested, [out-of-bag votes](#when-does-zero-mean-no-votes)
+  are saved with their counts and score. [Try a corrupted selection](../tests/sparse_bagging.rs).
 - The classifier and regressor versions of `DecisionTree`, `ExtraTree`,
   `RandomForest` and `ExtraTrees` keep their leaf IDs, feature importances
   and [out-of-bag votes](#when-does-zero-mean-no-votes). A model trained
@@ -504,6 +505,21 @@ Which prediction looks perfect? Row 1 has zero error on paper, but no
 tree voted on it. Check `oob_counts_` before interpreting `oob_prediction_`.
 The [Python test](../tests/test_tree_state.py) saves both arrays, changes
 no draws and reads the vote counts back from the restored forest.
+
+For `BaggingClassifier` and `BaggingRegressor`, use `fit_with_oob` in Rust
+or `oob_score=True` in Python. These require bootstrap. A zero-weight row
+receives a vote from every tree. Sampling weights affect the draws; every
+row counts equally in the score.
+
+Try four identical rows with labels `[1, 2, 3, 4]`, one tree and seed 0.
+The draw `[0, 3, 2, 0]` leaves out only row 1. Its probabilities are
+`[0.5, 0, 0.25, 0.25]`. The other three rows have no votes. Rust stores
+zeros in those rows, and Python displays `NaN` in `oob_decision_function_`.
+The score uses the first class for tied totals, including empty rows.
+Only row 0 is counted as correct, giving accuracy **0.25**. For regression
+the prediction for a row with no votes is zero in both APIs. A bag that
+contains every row casts no votes. With one training row the regression
+score is undefined (`NaN`), as it is for forests.
 
 ### How does a leaf keep its number?
 

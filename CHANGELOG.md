@@ -13,6 +13,10 @@ the existing behavior.
 
 ### Added
 
+- `BaggingClassifier` and `BaggingRegressor` report [out-of-bag votes and
+  scores](docs/fitted-state.md#when-does-zero-mean-no-votes) with
+  `fit_with_oob` in Rust or `oob_score=True` in Python
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - `RandomTreesEmbedding` accepts sample weights and minimum leaf counts
   and weight fractions in Rust and Python. [Try a weighted split](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/examples/anomaly_forest.md#can-a-single-row-carry-half-the-weight)
   ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
