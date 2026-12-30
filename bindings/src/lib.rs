@@ -5,7 +5,7 @@ use sklearn_rust::{
     cluster::{DBSCAN, DistanceMetric},
     linear_model::{ElasticNet, LinearModel, RidgeStats},
     naive_bayes::{GaussianBatch, GaussianNB},
-    neighbors::KernelDensity,
+    neighbors::{Bandwidth, DensityKernel, KernelDensity},
     svm::{LinearOptions, LinearSVR, LinearSVRFit},
 };
 use standard::Scale;
@@ -429,6 +429,12 @@ fn dbscan<'py>(
     ))
 }
 
+#[derive(FromPyObject)]
+enum DensityBandwidth {
+    Name(String),
+    Fixed(f64),
+}
+
 #[pyclass(module = "sklearn_rust._native")]
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Density(KernelDensity);
@@ -443,11 +449,47 @@ impl Density {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: X<'_>, bandwidth: f64) -> PyResult<Self> {
+    #[pyo3(signature = (x, bandwidth, kernel="gaussian", weights=None))]
+    fn new(
+        py: Python<'_>,
+        x: X<'_>,
+        bandwidth: DensityBandwidth,
+        kernel: &str,
+        weights: Option<Y<'_>>,
+    ) -> PyResult<Self> {
+        let bandwidth = match bandwidth {
+            DensityBandwidth::Fixed(h) => Bandwidth::Fixed(h),
+            DensityBandwidth::Name(name) => match name.as_str() {
+                "scott" => Bandwidth::Scott,
+                "silverman" => Bandwidth::Silverman,
+                _ => {
+                    return Err(invalid(
+                        "expected 'scott', 'silverman' or a positive bandwidth",
+                    ));
+                }
+            },
+        };
+        let kernel = match kernel {
+            "gaussian" => DensityKernel::Gaussian,
+            "exponential" => DensityKernel::Exponential,
+            "tophat" => DensityKernel::TopHat,
+            "epanechnikov" => DensityKernel::Epanechnikov,
+            "linear" => DensityKernel::Linear,
+            "cosine" => DensityKernel::Cosine,
+            _ => return Err(invalid("unknown density kernel")),
+        };
+        let weights = weights.map(|w| w.as_array().to_owned());
         let x = x.as_array().to_owned();
-        py.detach(move || KernelDensity::fit_owned(x, bandwidth))
+        py.detach(move || KernelDensity::fit_owned_with_kernel(x, bandwidth, kernel, weights))
             .map(Self)
             .map_err(invalid)
+    }
+    fn bandwidth(&self) -> f64 {
+        self.0.bandwidth()
+    }
+    fn score(&self, py: Python<'_>, x: X<'_>) -> PyResult<f64> {
+        let x = x.as_array().to_owned();
+        py.detach(|| self.0.score(&x)).map_err(invalid)
     }
     fn score_samples<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Bound<'py, PyArray1<f64>>> {
         let x = x.as_array().to_owned();

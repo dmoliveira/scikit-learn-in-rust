@@ -23,6 +23,47 @@ Labels alone miss this change. The [independent comparison](../benchmarks/tests/
 also checks the core indices and their coordinates on 10,000 rows, including
 duplicates and points exactly on the boundary.
 
+## What changes when a kernel has more weight?
+
+Place a top-hat kernel of bandwidth 1 at each of two points, `0` and `2`.
+Give the points weights `1` and `3`. In one dimension each kernel is
+constant on an interval of length 2, with respective masses `1/4` and
+`3/4`. At the two centers the densities are `1/8` and `3/8`. At `1` both
+kernels are on the edge of their support, so the density is zero.
+
+```rust
+use sklearn_rust::{array, neighbors::{Bandwidth, DensityKernel, KernelDensity}};
+
+let model = KernelDensity::fit_with_kernel(
+    &array![[0.], [2.]], Bandwidth::Fixed(1.), DensityKernel::TopHat,
+    Some(&array![1., 3.]),
+)?;
+let log = model.score_samples(&array![[0.], [1.], [2.]])?;
+assert_eq!(log[1], f64::NEG_INFINITY);
+```
+
+In Python, use `KernelDensity(kernel="tophat").fit([[0.], [2.]], sample_weight=[1., 3.])`.
+`score_samples` returns one log density per query and `score` sums them.
+Weights must be finite and nonnegative with at least one positive entry.
+A zero-weight point contributes no density. Multiplying every weight by
+the same positive factor leaves the estimate unchanged.
+
+The Gaussian and exponential kernels extend to all distances. Top-hat,
+Epanechnikov, linear and cosine kernels have compact support. Rust uses
+Euclidean distance and normalizes each kernel to integrate to one. For
+example, the unit cosine kernel in two dimensions integrates to `4 − 8/π`
+before normalization. [The disk check](../tests/density_kernels.rs) uses
+this integral because scikit-learn 1.10.0 gives a different normalizing
+constant in even dimensions.
+
+The default bandwidth is 1 in Python. `Bandwidth::Scott` (`"scott"`) and
+`Bandwidth::Silverman` (`"silverman"`) use the training shape `(n, d)`,
+including zero-weight rows. The rules give `n^(-1/(d+4))` and
+`(n(d+2)/4)^(-1/(d+4))` respectively. Repeating rows can therefore
+change the bandwidth. Use a fixed bandwidth to compare repetition with
+integer weights. The fitted value is available as `bandwidth()` in Rust
+and `bandwidth_` in Python.
+
 ## How far is the border?
 
 Take four rows `(0, 0)`, `(3, 4)`, `(6, 8)` and `(30, 40)` with weights

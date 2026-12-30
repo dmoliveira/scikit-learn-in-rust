@@ -7,7 +7,7 @@ from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
 from typing_extensions import assert_type
 
 from sklearn_rust import (
-    KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer, LocalOutlierFactor,
+    KernelDensity, KNeighborsClassifier, KNeighborsRegressor, KNeighborsTransformer, LocalOutlierFactor,
     NearestCentroid, NearestNeighbors, RadiusNeighborsClassifier, RadiusNeighborsRegressor,
     RadiusNeighborsTransformer,
 )
@@ -18,6 +18,10 @@ class Search(NearestNeighbors):
 
 
 class Topics(NearestCentroid):
+    pass
+
+
+class ArrivalTimes(KernelDensity):
     pass
 
 
@@ -90,6 +94,11 @@ def check_queries(distances: bool) -> None:
     assert_type(topics.predict(sparse), NDArray[Any])
     assert_type(topics.score(rows, ["red", "blue", "blue"]), float)
     assert_type(topics.score(sparse, ["red", "blue", "blue"], sample_weight=[1., 0., 2.]), float)
+    density = ArrivalTimes("silverman", kernel="linear").fit(rows, sample_weight=[1., 2., 1.])
+    assert_type(density, ArrivalTimes)
+    assert_type(density.bandwidth_, float)
+    assert_type(density.score_samples(rows), NDArray[np.float64])
+    assert_type(density.score(rows), float)
     y = [2, 7, 7]
     vote = assert_type(Vote(2, algorithm="brute", p=1, leaf_size=3).fit(sparse, y), Vote)
     assert_type(vote.effective_metric_, str)
