@@ -1,4 +1,4 @@
-//! Reproducible cross-validation and sequential parameter search.
+//! Reproducible resampling, cross-validation and sequential parameter search.
 //!
 //! Search fits a fresh estimator on each training partition and refits the
 //! winner on all rows. See `docs/model_selection.md` for usage and limitations.
@@ -9,6 +9,7 @@ use crate::{
     Array1, Array2, Axis, Labels, Result, compose::MixedData, mt19937::Mt19937, reduction::roundoff,
 };
 
+mod circular_blocks;
 mod classification;
 mod endpoint_groups;
 pub mod panel;
@@ -17,6 +18,7 @@ mod stratified_groups;
 pub mod support;
 #[path = "model_selection/threshold.rs"]
 mod thresholds;
+pub use circular_blocks::StratifiedCircularBlocks;
 pub(crate) use classification::cross_fit;
 pub use endpoint_groups::endpoint_groups;
 pub use randomized::{RandomizedSearchCV, RandomizedSearchResult, sample_parameter_indices};
