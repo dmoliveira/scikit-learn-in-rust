@@ -46,6 +46,10 @@ fn main() -> sklearn_rust::Result<()> {
     let fit = config.fit(&trials, &labels, Some(&groups))?;
     assert_eq!(fit.classes(), [4, 9]);
     assert!((fit.eigenvalues()[1] - 1. / 3.).abs() < 1e-12);
+    let support = fit.group_support().unwrap();
+    assert_eq!(support.groups_per_class, [2, 2]);
+    assert_eq!(support.shared_groups, 2);
+    assert_eq!(support.shared_trials_per_class, [3, 2]);
     let probe = array![[1., 0.], [-1., 0.], [0., 1.], [0., -1.]];
     let features = fit.transform(&[probe])?;
     assert!(features[[0, 0]].abs() < 1e-12);
@@ -53,6 +57,14 @@ fn main() -> sklearn_rust::Result<()> {
     Ok(())
 }
 ```
+
+Equal group weights in each class do not make those groups the same.
+`group_support()` distinguishes no shared groups from a trial-weighted fit,
+which has no report. Use `groups_per_class` and `shared_groups` to inspect a
+training fold. If the question is about the shared population, select the
+groups observed in both classes within that training fold and refit for a
+sensitivity analysis. Groups present in just one class still contribute under
+the original group-weighted objective.
 
 An eigenvalue close to one favors the smaller label, and one close to
 zero favors the larger label. Use `CspOrder::Alternating` to retain both

@@ -1,6 +1,6 @@
 use sklearn_rust::{
     Axis, Matrix, Result, array,
-    decomposition::{CommonSpatialPatterns, CspOrder, CspWeighting},
+    decomposition::{CommonSpatialPatterns, CspGroupSupport, CspOrder, CspWeighting},
 };
 
 fn near(actual: &Matrix, expected: &Matrix) {
@@ -58,6 +58,117 @@ fn group_weighting_preserves_class_means_when_a_session_is_copied() -> Result<()
         &Matrix::eye(2),
     );
     assert_eq!(fit.transform(&[])?.dim(), (0, 2));
+    Ok(())
+}
+
+#[test]
+fn group_support_counts_observed_training_cells_in_class_order() -> Result<()> {
+    let a = array![[9., 0.], [0., 1.]];
+    let b = array![[1., 0.], [0., 9.]];
+    let mut cov = vec![a.clone(), a.clone(), b.clone(), b.clone()];
+    cov.extend(vec![a; 4]);
+    cov.extend(vec![b; 4]);
+    let y = array![5, 8, 5, 8, 5, 5, 5, 5, 8, 8, 8, 8];
+    let groups = [
+        101, 101, 202, 202, 913, 1826, 2739, 3652, 4565, 5478, 6391, 7304,
+    ];
+    let cfg = CommonSpatialPatterns {
+        weighting: CspWeighting::Groups,
+        ..Default::default()
+    };
+    let fit = cfg.fit_covariances(&cov, &y, Some(&groups))?;
+    let expected = CspGroupSupport {
+        groups_per_class: [6, 6],
+        shared_groups: 2,
+        shared_trials_per_class: [2, 2],
+    };
+    assert_eq!(fit.classes(), [5, 8]);
+    assert_eq!(fit.group_support(), Some(expected));
+    assert!((fit.eigenvalues()[0] - 23. / 30.).abs() < 1e-12);
+
+    let order = [11, 0, 7, 2, 9, 4, 10, 8, 3, 5, 1, 6];
+    let shuffled = order.map(|i| cov[i].clone());
+    let relabeled = order.map(|i| usize::MAX - groups[i]);
+    let shuffled = cfg.fit_covariances(&shuffled, &y.select(Axis(0), &order), Some(&relabeled))?;
+    assert_eq!(shuffled.group_support(), Some(expected));
+    near(
+        &shuffled.transform_covariances(&cov)?,
+        &fit.transform_covariances(&cov)?,
+    );
+
+    let intersection = cfg.fit_covariances(&cov[..4], &array![5, 8, 5, 8], Some(&groups[..4]))?;
+    assert_eq!(
+        intersection.group_support(),
+        Some(CspGroupSupport {
+            groups_per_class: [2, 2],
+            ..expected
+        })
+    );
+    assert!((intersection.eigenvalues()[0] - 0.5).abs() < 1e-12);
+    Ok(())
+}
+
+#[test]
+fn raw_trials_preserve_group_coverage_under_replication_and_label_swaps() -> Result<()> {
+    let u = array![[3., 0.], [-3., 0.], [0., 1.], [0., -1.]];
+    let v = array![[1., 0.], [-1., 0.], [0., 3.], [0., -3.]];
+    let trials = [u.clone(), v.clone(), u.clone(), u.clone(), v];
+    let groups = [usize::MAX, 9, usize::MAX, usize::MAX, 24];
+    let y = array![5, 5, 8, 8, 8];
+    let cfg = CommonSpatialPatterns {
+        weighting: CspWeighting::Groups,
+        ..Default::default()
+    };
+    let fit = cfg.fit(&trials, &y, Some(&groups))?;
+    let expected = CspGroupSupport {
+        groups_per_class: [2, 2],
+        shared_groups: 1,
+        shared_trials_per_class: [1, 2],
+    };
+    assert_eq!(fit.group_support(), Some(expected));
+    let swapped = cfg.fit(&trials, &y.mapv(|label| 13 - label), Some(&groups))?;
+    assert_eq!(
+        swapped.group_support(),
+        Some(CspGroupSupport {
+            shared_trials_per_class: [2, 1],
+            ..expected
+        })
+    );
+    let disjoint = cfg.fit(
+        &[u, trials[1].clone(), trials[4].clone()],
+        &array![8, 5, 8],
+        Some(&[usize::MAX, 9, 24]),
+    )?;
+    assert_eq!(
+        disjoint.group_support(),
+        Some(CspGroupSupport {
+            groups_per_class: [1, 2],
+            shared_groups: 0,
+            shared_trials_per_class: [0, 0],
+        })
+    );
+
+    let mut repeated = trials.to_vec();
+    repeated.push(trials[2].clone());
+    let replicated = cfg.fit(
+        &repeated,
+        &array![5, 5, 8, 8, 8, 8],
+        Some(&[usize::MAX, 9, usize::MAX, usize::MAX, 24, usize::MAX]),
+    )?;
+    assert_eq!(
+        replicated.group_support(),
+        Some(CspGroupSupport {
+            shared_trials_per_class: [1, 3],
+            ..expected
+        })
+    );
+    near(&fit.transform(&trials)?, &replicated.transform(&trials)?);
+    assert!(
+        CommonSpatialPatterns::default()
+            .fit(&trials, &y, Some(&groups))?
+            .group_support()
+            .is_none()
+    );
     Ok(())
 }
 
