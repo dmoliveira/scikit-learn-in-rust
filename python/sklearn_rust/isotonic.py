@@ -28,6 +28,12 @@ class IsotonicRegression(_Regressor, _Transformer):
         self.increasing = increasing
         self.out_of_bounds = out_of_bounds
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.input_tags.one_d_array = True
+        tags.input_tags.two_d_array = False
+        return tags
+
     if TYPE_CHECKING:
         def fit_transform(self, X: ArrayLike, y: ArrayLike, *,  # type: ignore[override]
                           sample_weight: ArrayLike | None = None) -> NDArray[np.float64]: ...

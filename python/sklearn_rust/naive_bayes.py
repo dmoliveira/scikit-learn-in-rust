@@ -178,6 +178,7 @@ class _IncrementalNB(_BaseNB):
 
 class CategoricalNB(_IncrementalNB):
     """Dense nonnegative integer category codes, one code per feature."""
+    _positive_input = True
     _factory = _native.Categories
     _params = ("alpha", "force_alpha", "fit_prior", "class_prior", "min_categories")
 
@@ -249,6 +250,7 @@ class BernoulliNB(_DiscreteNB):
 
 class MultinomialNB(_DiscreteNB):
     """Train on nonnegative feature counts or fractional weights."""
+    _positive_input = True
     _sparse_input = True
     _params = ("alpha", "force_alpha", "fit_prior", "class_prior")
 
@@ -264,6 +266,7 @@ class MultinomialNB(_DiscreteNB):
 
 class ComplementNB(_DiscreteNB):
     """Score from counts outside each class. Multiclass scores omit the fitted prior."""
+    _positive_input = True
     _sparse_input = True
     _params = ("alpha", "force_alpha", "fit_prior", "class_prior", "norm")
 
