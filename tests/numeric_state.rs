@@ -193,6 +193,21 @@ fn a_dropped_column_differs_from_a_zero_fill() -> Result {
 }
 
 #[test]
+fn standalone_marker_survives_reload_and_old_indicators_still_flag_nan() -> Result {
+    let legacy = json!({"width": 2, "columns": [1], "error_on_new": true});
+    let old: MissingIndicator = from_value(legacy.clone())?;
+    assert!(old.missing_value().is_nan());
+    assert_eq!(old.transform(&array![[0., NA]])?, array![[1.]]);
+    assert_eq!(to_value(&old)?, legacy);
+    let x = array![[1., -0.3], [2., 0.]];
+    let model = MissingIndicator::fit_with_marker(&x, -0.3, false, true)?;
+    let restored: MissingIndicator = from_value(to_value(model)?)?;
+    assert_eq!(restored.missing_value(), -0.3);
+    assert_eq!(restored.transform(&x)?, array![[1.], [0.]]);
+    Ok(())
+}
+
+#[test]
 fn simple_indicators_survive_reload_in_the_original_feature_space() -> Result {
     let x = array![[1., NA, 4.], [3., NA, NA]];
     let q = array![[NA, 8., NA]];
@@ -211,6 +226,7 @@ fn simple_indicators_survive_reload_in_the_original_feature_space() -> Result {
         ("width", json!(4)),
         ("columns", json!([2])),
         ("error_on_new", json!(true)),
+        ("marker", json!(-9.)),
     ] {
         let mut invalid = state.clone();
         invalid["indicator"][key] = value;
@@ -276,6 +292,9 @@ fn check_every_step_on_the_retained_axis() -> Result {
     }
     let mut invalid = state.clone();
     invalid["initial"]["indicator"] = state["indicators"].clone();
+    assert!(from_value::<ChainedImputation>(invalid).is_err());
+    let mut invalid = state.clone();
+    invalid["indicators"]["marker"] = json!(-9.);
     assert!(from_value::<ChainedImputation>(invalid).is_err());
     let mut invalid = state.clone();
     invalid.as_object_mut().unwrap().remove("max_value");

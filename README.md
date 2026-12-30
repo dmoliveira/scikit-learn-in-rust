@@ -1261,12 +1261,18 @@ columns that had missing values during training. A missing value in a new
 column at prediction time doesn't change the number of flags. In Python,
 inspect `indicator_.features_` for the corresponding input positions.
 To get just the flags, use `model.indicator_.transform(np.isnan(query))`.
-An independently fitted `MissingIndicator` takes the raw `query` instead.
+An independently fitted `MissingIndicator` takes the raw `query`.
+To flag a finite sentinel such as `-99`, use
+`MissingIndicator::fit_with_marker(&rows, -99., false, true)` in Rust or
+`MissingIndicator(missing_values=-99)` in Python. Python object arrays
+also support strings and `None`.
 [Missing-data checks →](tests/imputation.rs)
 
 For numeric CSR or CSC input, `SimpleImputer` and `MissingIndicator` return
-CSC in Python. Only a stored NaN is missing. A blank position counts as
-zero, just like a stored zero. [Try a sparse sensor table](docs/fitted-state.md#what-does-a-blank-sparse-reading-mean)
+CSC by default in Python. Standalone indicators accept `sparse=True` for
+CSC or `False` for dense output on every query. A blank position counts as
+an observed zero, so a sparse marker must be nonzero or NaN.
+[Try a sparse sensor table](docs/fitted-state.md#what-does-a-blank-sparse-reading-mean)
 and see why the flags alone can cost more space in sparse form.
 
 In Python, call `get_feature_names_out()` on a fitted imputer or

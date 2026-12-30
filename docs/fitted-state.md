@@ -1304,6 +1304,18 @@ private copy before looking for gaps. For a fitted `indicator_`, give
 `np.isnan(mask.data)`. A standalone `MissingIndicator` takes the numeric
 readings and by default rejects the new gap in column 0.
 
+For a standalone indicator, use `missing_values=-99` to flag the sentinel
+`-99` in finite readings. `features="all"` emits a flag for every column.
+The default `sparse="auto"` follows the query; `True` always returns a CSC
+matrix and `False` always returns a dense Boolean array. These settings and
+the marker are saved at fit time, including across reloads. Object arrays
+can use a string or `None` as the marker. Unrelated NaNs are rejected.
+
+Rust `MissingIndicator::fit_with_marker` and `fit_sparse_with_marker`
+take the input, the marker, `all_features` and `error_on_new`. Pass
+`f64::NAN` for the original behavior. A zero marker requires dense input,
+since implicit zeros in CSR represent observed readings.
+
 Rust accepts `CsrMatrix::with_missing` via `fit_sparse` or
 `fit_sparse_with_options`. `transform_sparse` produces finite CSR.
 Use `sparse_parts` for interchange when no columns survive. The

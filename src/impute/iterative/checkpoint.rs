@@ -59,7 +59,7 @@ impl ChainedImputation {
         let flags = self.indicators.as_ref();
         // The chain appends flags after replay, never during the initial fill.
         if self.initial.indicator().is_some()
-            || flags.is_some_and(|f| f.width != stats.len() || f.error_on_new)
+            || flags.is_some_and(|f| f.width != stats.len() || f.error_on_new || f.marker.is_some())
         {
             return Err("inconsistent indicator schema");
         }

@@ -1,5 +1,5 @@
 //! An absent CSR coordinate is an observed zero. Only a stored NaN
-//! reduces the count or contributes a missingness flag.
+//! reduces the count. Standalone indicators also support stored nonzero markers.
 use super::{Imputation, Mean, MissingIndicator, SimpleImputer, Strategy};
 use crate::{Result, csr::CsrMatrix};
 
@@ -91,7 +91,20 @@ impl MissingIndicator {
         all_features: bool,
         error_on_new: bool,
     ) -> Result<Self> {
+        Self::fit_sparse_with_marker(x, f64::NAN, all_features, error_on_new)
+    }
+
+    /// Like [`Self::fit_with_marker`], with implicit zeros treated as observed.
+    /// A sparse marker must be NaN or a nonzero finite value.
+    pub fn fit_sparse_with_marker<const MISSING: bool>(
+        x: &CsrMatrix<MISSING>,
+        marker: f64,
+        all_features: bool,
+        error_on_new: bool,
+    ) -> Result<Self> {
         let width = x.shape().1;
+        let mut model = Self::new(width, marker, error_on_new)?;
+        model.check_sparse(x)?;
         let mut columns = Vec::new();
         if all_features {
             columns
@@ -99,21 +112,32 @@ impl MissingIndicator {
                 .map_err(|_| "too many indicator columns")?;
             columns.extend(0..width);
         } else {
-            columns.extend(x.entries().filter_map(|(j, v)| v.is_nan().then_some(j)));
+            columns.extend(
+                x.entries()
+                    .filter_map(|(j, v)| model.missing(v).then_some(j)),
+            );
             columns.sort_unstable();
             columns.dedup();
             columns.shrink_to_fit();
         }
-        Ok(Self {
-            width,
-            columns,
-            error_on_new,
-        })
+        model.columns = columns;
+        Ok(model)
+    }
+
+    fn check_sparse<const MISSING: bool>(&self, x: &CsrMatrix<MISSING>) -> Result<()> {
+        if self.marker == Some(0.) {
+            return Err("sparse input cannot use zero as the missing marker");
+        }
+        if MISSING && self.marker.is_some() && x.entries().any(|(_, v)| v.is_nan()) {
+            return Err("expected finite observations with a finite missing marker");
+        }
+        Ok(())
     }
 
     /// CSR row offsets, column indices and unit values. This also represents
     /// the zero-width output when no training values were missing.
     pub fn sparse_parts<const MISSING: bool>(&self, x: &CsrMatrix<MISSING>) -> Result<SparseParts> {
+        self.check_sparse(x)?;
         project(x, self.width, None, Some(self))
     }
 
@@ -186,7 +210,7 @@ fn project<const MISSING: bool>(
             && (flags.error_on_new || !flags.columns.is_empty())
         {
             for (j, v) in x.row(row) {
-                if v.is_nan() {
+                if flags.missing(v) {
                     if flags.columns.len() == width {
                         indices.push(retained.len() + j);
                         values.push(1.);
