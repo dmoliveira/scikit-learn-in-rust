@@ -175,7 +175,7 @@ fn response_checkpoints_require_matching_distances()
     let x = array![[3., 0.], [2., 2.], [4., 8.]];
     let q = array![[0., 0.]];
     let rule = NearestNeighbors::new();
-    let index = rule.fit_owned_with_algorithm(x.clone(), Manhattan, KdTree)?;
+    let index = rule.fit_owned_with_leaf_size(x.clone(), Manhattan, KdTree, 1)?;
     let mean = RadiusNeighborsRegressor::new().with_radius(3.);
     let legacy = to_value(mean.fit(&x, &array![1., 3., 5.])?)?;
     assert!(legacy.get("metric").is_none() && legacy["index"].get("metric").is_none());
@@ -184,12 +184,14 @@ fn response_checkpoints_require_matching_distances()
     let mut record = to_value(mean.fit_index(index.clone(), array![1., 3., 5.])?)?;
     let saved: FittedRadiusNeighborsRegressor = from_value(record.clone())?;
     assert_eq!(saved.index().effective_algorithm(), KdTree);
+    assert_eq!(saved.index().leaf_size(), 1);
     assert_eq!(saved.predict(&q)?, array![1.]);
     record.as_object_mut().unwrap().remove("metric");
     assert!(from_value::<FittedRadiusNeighborsRegressor>(record).is_err());
     let mut record = to_value(LocalOutlierFactor::new().fit_index(index)?)?;
     let restored: FittedLocalOutlierFactor = from_value(record.clone())?;
     assert_eq!(restored.index().effective_metric(), Manhattan);
+    assert_eq!(restored.index().leaf_size(), 1);
     record["index"]["metric"] = json!("Euclidean");
     assert!(from_value::<FittedLocalOutlierFactor>(record).is_err());
     let rows = Features::from(&x).to_csr()?;

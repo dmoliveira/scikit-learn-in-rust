@@ -9,8 +9,18 @@ pub(super) use sparse::ResponseIndex;
 pub use sparse::SparseIndex;
 
 type Edge = (usize, f64);
-const LEAF: usize = 32;
+const AUTO_TREE_THRESHOLD: usize = 64;
 const LANES: usize = 8;
+
+// Old indexes omitted the setting and used the same cutoff at build and query time.
+fn default_leaf_size() -> usize {
+    32
+}
+
+#[cfg(feature = "serde")]
+fn is_default_leaf_size(size: &usize) -> bool {
+    *size == default_leaf_size()
+}
 
 /// Dense exact search. Compressed operands always use a scan.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -97,9 +107,35 @@ impl NearestNeighbors {
         metric: DistanceMetric,
         algorithm: SearchAlgorithm,
     ) -> Result<Index> {
+        self.fit_owned_with_leaf_size(train, metric, algorithm, default_leaf_size())
+    }
+
+    /// Stop median splits when a KD-tree leaf has at most `leaf_size` rows.
+    /// Smaller leaves allow more pruning; larger leaves scan more rows at once.
+    /// The limit must be positive. It does not affect scans, the choice of
+    /// algorithm in `Auto`, or how distance ties are ordered. Other fitting
+    /// methods keep the original limit of 32.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, neighbors::{DistanceMetric, NearestNeighbors, SearchAlgorithm}};
+    /// let x = array![[2.], [0.], [1.], [1.]];
+    /// let index = NearestNeighbors::new().fit_owned_with_leaf_size(
+    ///     x, DistanceMetric::Manhattan, SearchAlgorithm::KdTree, 1,
+    /// )?;
+    /// assert_eq!(index.leaf_size(), 1);
+    /// assert_eq!(index.kneighbors(Some(&array![[1.]]), Some(2))?[0], [(2, 0.), (3, 0.)]);
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_owned_with_leaf_size(
+        &self,
+        train: Matrix,
+        metric: DistanceMetric,
+        algorithm: SearchAlgorithm,
+        leaf_size: usize,
+    ) -> Result<Index> {
         let metric = Metric::resolve(metric)?;
         check_points(&train, train.ncols())?;
-        Index::build(train, *self, false, metric, algorithm)
+        Index::build(train, *self, false, metric, algorithm, leaf_size)
     }
 
     fn validate(&self) -> Result<()> {
@@ -171,6 +207,8 @@ pub struct Index {
     #[cfg(feature = "serde")]
     #[serde(skip_serializing_if = "SearchAlgorithm::is_auto")]
     algorithm: SearchAlgorithm,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "is_default_leaf_size"))]
+    leaf_size: usize,
 }
 
 #[cfg(feature = "serde")]
@@ -188,6 +226,8 @@ impl<'de> serde::Deserialize<'de> for Index {
             metric: Metric,
             #[serde(default)]
             algorithm: SearchAlgorithm,
+            #[serde(default = "default_leaf_size")]
+            leaf_size: usize,
         }
         let State {
             train,
@@ -195,18 +235,20 @@ impl<'de> serde::Deserialize<'de> for Index {
             by_radius,
             metric,
             algorithm,
+            leaf_size,
         } = State::deserialize(d)?;
         check_points(&train, train.ncols()).map_err(D::Error::custom)?;
         // Rebuild the permutation from the rows. A stale pivot or row ID
         // could otherwise prune a true neighbor or index outside the matrix.
-        Self::build(train, defaults, by_radius, metric, algorithm).map_err(D::Error::custom)
+        Self::build(train, defaults, by_radius, metric, algorithm, leaf_size)
+            .map_err(D::Error::custom)
     }
 }
 
 // Store only a permutation of row IDs. The midpoint of each slice is
 // the pivot, and its two subslices are the children, with logarithmic depth.
-fn partition(x: &Matrix, ids: &mut [usize], axis: usize) {
-    if ids.len() <= LEAF {
+fn partition(x: &Matrix, ids: &mut [usize], axis: usize, leaf_size: usize) {
+    if ids.len() <= leaf_size {
         return;
     }
     let (left, _, right) = ids.select_nth_unstable_by(ids.len() / 2, |&i, &j| {
@@ -214,10 +256,13 @@ fn partition(x: &Matrix, ids: &mut [usize], axis: usize) {
     });
     let next = (axis + 1) % x.ncols();
     if left.len() > 4096 {
-        rayon::join(|| partition(x, left, next), || partition(x, right, next));
+        rayon::join(
+            || partition(x, left, next, leaf_size),
+            || partition(x, right, next, leaf_size),
+        );
     } else {
-        partition(x, left, next);
-        partition(x, right, next);
+        partition(x, left, next, leaf_size);
+        partition(x, right, next, leaf_size);
     }
 }
 
@@ -248,6 +293,7 @@ pub(crate) fn finish_neighbors(edges: &mut Vec<Edge>, k: usize) {
 struct Search<'a, 'b> {
     train: &'a Matrix,
     metric: Metric,
+    leaf_size: usize,
     row: ArrayView1<'a, f64>,
     exclude: Option<usize>,
     k: usize,
@@ -277,7 +323,7 @@ impl Search<'_, '_> {
         Ok(())
     }
     fn descend(&mut self, ids: &[usize], axis: usize) -> Result<()> {
-        if ids.len() <= LEAF {
+        if ids.len() <= self.leaf_size {
             for &i in ids {
                 self.visit(i)?;
             }
@@ -392,16 +438,20 @@ impl Index {
         by_radius: bool,
         metric: Metric,
         algorithm: SearchAlgorithm,
+        leaf_size: usize,
     ) -> Result<Self> {
         if train.is_empty() {
             return Err("expected nonempty training matrix");
         }
         defaults.validate()?;
+        if leaf_size == 0 {
+            return Err("leaf_size must be positive");
+        }
         // A raw axis gap is not a lower bound in squared units: 0.5 > 0.25.
         let tree = match algorithm {
             SearchAlgorithm::Auto => {
                 metric != Metric::SquaredEuclidean
-                    && train.nrows() > 2 * LEAF
+                    && train.nrows() > AUTO_TREE_THRESHOLD
                     && train.ncols() <= 12
             }
             SearchAlgorithm::Brute => false,
@@ -413,7 +463,7 @@ impl Index {
         let mut order = Vec::new();
         if tree {
             order.extend(0..train.nrows());
-            partition(&train, &mut order, 0);
+            partition(&train, &mut order, 0, leaf_size);
         }
         Ok(Self {
             train,
@@ -423,6 +473,7 @@ impl Index {
             metric,
             #[cfg(feature = "serde")]
             algorithm,
+            leaf_size,
         })
     }
     pub(super) fn knn(train: Matrix, k: usize) -> Result<Self> {
@@ -435,6 +486,7 @@ impl Index {
             false,
             Metric::Euclidean,
             SearchAlgorithm::Auto,
+            default_leaf_size(),
         )
     }
     pub(super) fn radius(train: Matrix, r: f64) -> Result<Self> {
@@ -444,7 +496,12 @@ impl Index {
             true,
             Metric::Euclidean,
             SearchAlgorithm::Auto,
+            default_leaf_size(),
         )
+    }
+    /// Maximum rows scanned in a KD-tree leaf. Scan-only queries ignore this setting.
+    pub fn leaf_size(&self) -> usize {
+        self.leaf_size
     }
     /// The selected route for dense queries, including the resolution of `Auto`.
     pub fn effective_algorithm(&self) -> SearchAlgorithm {
@@ -484,6 +541,7 @@ impl Index {
         let mut search = Search {
             train: &self.train,
             metric: self.metric,
+            leaf_size: self.leaf_size,
             row,
             exclude,
             k,
@@ -626,5 +684,30 @@ impl Index {
         } else {
             self.kneighbors(Some(x), None)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leaf_size_controls_where_partitioning_stops() -> Result<()> {
+        let x = Matrix::from_shape_fn((17, 1), |(i, _)| (16 - i) as f64);
+        let order = |limit| {
+            NearestNeighbors::new()
+                .fit_owned_with_leaf_size(
+                    x.clone(),
+                    DistanceMetric::Euclidean,
+                    SearchAlgorithm::KdTree,
+                    limit,
+                )
+                .map(|tree| tree.order)
+        };
+        // The unsplit root keeps input order. Splitting to one row per
+        // leaf orders this one-dimensional fixture by its single axis.
+        assert_eq!(order(17)?, (0..17).collect::<Vec<_>>());
+        assert_eq!(order(1)?, (0..17).rev().collect::<Vec<_>>());
+        Ok(())
     }
 }

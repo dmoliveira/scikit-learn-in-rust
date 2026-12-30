@@ -26,6 +26,10 @@ the existing behavior.
   `fit_multiple_index`. Python exposes `metric`, `p`, `metric_params` and
   `algorithm` on all five estimators. See the [distance example](docs/fitted-state.md#can-one-setting-reverse-the-nearest-neighbor)
   (#162, #166, #167).
+- Set the [KD-tree leaf size](docs/fitted-state.md#how-many-rows-does-a-leaf-scan)
+  with `NearestNeighbors::fit_owned_with_leaf_size` in Rust or `leaf_size`
+  in Python. Fitted indexes preserve the limit across reloads
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - `SimpleImputer` and the initial pass of `IterativeImputer` support numeric
   modes and finite constants. In Python, use `most_frequent` or `constant`
   with `fill_value`. In Rust, add `Strategy::MostFrequent` and
