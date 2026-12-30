@@ -1,17 +1,33 @@
 """Euclidean clustering, including weighted dense and CSR centroid updates."""
-from typing import Any, TypeVar
+from typing import Any, Mapping, TypeVar, overload
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import _array, _csr_rows, _Estimator, _features, _integer, _seed, _unpack, _weight_vector
-from ._row_types import _Rows, _SparseRows
+from ._row_types import _CSR, _Rows, _SparseRows
 from .manifold import _spectral
 
 _Centers = TypeVar("_Centers", bound="_Centroids")
 _Batch = TypeVar("_Batch", bound="MiniBatchKMeans")
 _Density = TypeVar("_Density", bound="DBSCAN")
+_Optics = TypeVar("_Optics", bound="OPTICS")
+_Hdbscan = TypeVar("_Hdbscan", bound="HDBSCAN")
+_Modes = TypeVar("_Modes", bound="MeanShift")
+_Exemplars = TypeVar("_Exemplars", bound="AffinityPropagation")
+_HierarchyT = TypeVar("_HierarchyT", bound="_Hierarchy")
+_Birch = TypeVar("_Birch", bound="Birch")
+_Spectral = TypeVar("_Spectral", bound="SpectralClustering")
+_Co = TypeVar("_Co", bound="SpectralCoclustering")
+_Bi = TypeVar("_Bi", bound="SpectralBiclustering")
+_Scalar = TypeVar("_Scalar", bound=np.generic)
+_Count = int | np.integer[Any]
+_Number = float | np.floating[Any] | np.integer[Any]
+_Seed = _Count | np.random.RandomState | None
+_Labels = NDArray[np.intp]
+_Values = NDArray[np.float64]
+_Matrix = np.ndarray[tuple[int, int], np.dtype[np.float64]]
 
 
 def _clusters(k):
@@ -98,8 +114,9 @@ class KMeans(_Centroids):
     _sparse_input = True
     _params: tuple[str, ...] = _Centroids._params + ("algorithm",)
 
-    def __init__(self, n_clusters=8, max_iter=300, random_state=None, *, init="k-means++",
-                 n_init="auto", tol=1e-4, algorithm="lloyd"):
+    def __init__(self, n_clusters: _Count = 8, max_iter: _Count = 300, random_state: _Seed = None,
+                 *, init: ArrayLike = "k-means++", n_init: _Count | str = "auto",
+                 tol: _Number = 1e-4, algorithm: str = "lloyd") -> None:
         self.n_clusters, self.init, self.max_iter = n_clusters, init, max_iter
         self.random_state, self.n_init, self.tol = random_state, n_init, tol
         self.algorithm = algorithm
@@ -115,8 +132,9 @@ class BisectingKMeans(KMeans):
     _sparse_input = True
     _params = KMeans._params + ("bisecting_strategy",)
 
-    def __init__(self, n_clusters=8, *, init="random", n_init=1, random_state=None,
-                 max_iter=300, tol=1e-4, algorithm="lloyd", bisecting_strategy="biggest_inertia"):
+    def __init__(self, n_clusters: _Count = 8, *, init: str = "random", n_init: _Count = 1,
+                 random_state: _Seed = None, max_iter: _Count = 300, tol: _Number = 1e-4,
+                 algorithm: str = "lloyd", bisecting_strategy: str = "biggest_inertia") -> None:
         super().__init__(n_clusters, max_iter, random_state, init=init, n_init=n_init,
                          tol=tol, algorithm=algorithm)
         self.bisecting_strategy = bisecting_strategy
@@ -136,9 +154,10 @@ class MiniBatchKMeans(_Centroids):
     # A partial fit with compute_labels=False has neither labels_ nor inertia_.
     n_steps_: int
 
-    def __init__(self, n_clusters=8, *, init="k-means++", max_iter=100, batch_size=1024,
-                 compute_labels=True, random_state=None, tol=0., max_no_improvement=10,
-                 init_size=None, n_init="auto", reassignment_ratio=.01):
+    def __init__(self, n_clusters: _Count = 8, *, init: ArrayLike = "k-means++", max_iter: _Count = 100,
+                 batch_size: _Count = 1024, compute_labels: bool = True, random_state: _Seed = None,
+                 tol: _Number = 0., max_no_improvement: _Count | None = 10, init_size: _Count | None = None,
+                 n_init: _Count | str = "auto", reassignment_ratio: _Number = .01) -> None:
         self.n_clusters, self.init, self.max_iter = n_clusters, init, max_iter
         self.random_state, self.n_init, self.tol = random_state, n_init, tol
         self.batch_size, self.compute_labels = batch_size, compute_labels
@@ -168,7 +187,7 @@ class DBSCAN(_Estimator):
     components_: np.ndarray[tuple[int, int], np.dtype[Any]] | _SparseRows
     n_clusters_: int
 
-    def __init__(self, eps=0.5, *, min_samples=5):
+    def __init__(self, eps: _Number = 0.5, *, min_samples: _Count = 5) -> None:
         self.eps = eps
         self.min_samples = min_samples
 
@@ -211,14 +230,22 @@ class OPTICS(_Estimator):
     _params = ("min_samples", "max_eps", "metric", "p", "cluster_method", "eps",
                "xi", "predecessor_correction", "min_cluster_size")
 
-    def __init__(self, *, min_samples=5, max_eps=np.inf, metric="minkowski", p=2,
-                 cluster_method="xi", eps=None, xi=.05, predecessor_correction=True,
-                 min_cluster_size=None):
+    ordering_: _Labels
+    predecessor_: _Labels
+    labels_: _Labels
+    core_distances_: _Values
+    reachability_: _Values
+    cluster_hierarchy_: _Labels  # Xi only
+
+    def __init__(self, *, min_samples: _Number = 5, max_eps: _Number = np.inf,
+                 metric: str = "minkowski", p: _Number = 2, cluster_method: str = "xi",
+                 eps: _Number | None = None, xi: _Number = .05, predecessor_correction: bool = True,
+                 min_cluster_size: _Number | None = None) -> None:
         self.min_samples, self.max_eps, self.metric, self.p = min_samples, max_eps, metric, p
         self.cluster_method, self.eps, self.xi = cluster_method, eps, xi
         self.predecessor_correction, self.min_cluster_size = predecessor_correction, min_cluster_size
 
-    def fit(self, X, y=None):
+    def fit(self: _Optics, X: _Rows, y: object = None) -> _Optics:
         x = _features(X)
         if self.cluster_method not in ("xi", "dbscan"):
             raise ValueError("Expected xi or dbscan")
@@ -238,13 +265,14 @@ class OPTICS(_Estimator):
         self.__dict__.update(attrs, labels_=labels)
         return self._store(model, x)
 
-    def fit_predict(self, X, y=None):
+    def fit_predict(self, X: _Rows, y: object = None) -> _Labels:
         return self.fit(X).labels_
 
-    def dbscan_clustering(self, eps):
+    def dbscan_clustering(self, eps: _Number) -> _Labels:
         return self._fitted().dbscan(eps)
 
-    def xi_clustering(self, xi=.05, min_cluster_size=None, predecessor_correction=True):
+    def xi_clustering(self, xi: _Number = .05, min_cluster_size: _Number | None = None,
+                      predecessor_correction: bool = True) -> tuple[_Labels, _Labels]:
         model = self._fitted()
         if min_cluster_size is not None:
             min_cluster_size = _optics_size(min_cluster_size, len(self.labels_), "min_cluster_size")
@@ -261,16 +289,23 @@ class HDBSCAN(_Estimator):
                "metric", "metric_params", "alpha", "cluster_selection_method",
                "allow_single_cluster", "store_centers")
 
-    def __init__(self, min_cluster_size=5, min_samples=None, cluster_selection_epsilon=0.,
-                 max_cluster_size=None, metric="euclidean", metric_params=None, alpha=1.,
-                 cluster_selection_method="eom", allow_single_cluster=False, store_centers=None):
+    labels_: _Labels
+    probabilities_: _Values
+    centroids_: _Values  # present when requested by store_centers
+    medoids_: _Values
+
+    def __init__(self, min_cluster_size: _Count = 5, min_samples: _Count | None = None,
+                 cluster_selection_epsilon: _Number = 0., max_cluster_size: _Count | None = None,
+                 metric: str = "euclidean", metric_params: Mapping[str, _Number] | None = None,
+                 alpha: _Number = 1., cluster_selection_method: str = "eom",
+                 allow_single_cluster: bool = False, store_centers: str | None = None) -> None:
         self.min_cluster_size, self.min_samples = min_cluster_size, min_samples
         self.cluster_selection_epsilon, self.max_cluster_size = cluster_selection_epsilon, max_cluster_size
         self.metric, self.metric_params, self.alpha = metric, metric_params, alpha
         self.cluster_selection_method = cluster_selection_method
         self.allow_single_cluster, self.store_centers = allow_single_cluster, store_centers
 
-    def fit(self, X, y=None):
+    def fit(self: _Hdbscan, X: _Rows, y: object = None) -> _Hdbscan:
         x = _features(X)
         minimum = _integer(self.min_cluster_size, "min_cluster_size", 2)
         k, limit = self.min_samples, self.max_cluster_size
@@ -290,20 +325,21 @@ class HDBSCAN(_Estimator):
         self.__dict__.update(model.attributes())
         return self._store(model, x)
 
-    def fit_predict(self, X, y=None):
+    def fit_predict(self, X: _Rows, y: object = None) -> _Labels:
         return self.fit(X).labels_
 
-    def dbscan_clustering(self, cut_distance, min_cluster_size=5):
+    def dbscan_clustering(self, cut_distance: _Number, min_cluster_size: _Count = 5) -> _Labels:
         return self._fitted().cut(cut_distance, _integer(min_cluster_size, "min_cluster_size", 1))
 
 
-def estimate_bandwidth(X, *, quantile=.3, n_samples=None, random_state=0):
+def estimate_bandwidth(X: ArrayLike, *, quantile: _Number = .3, n_samples: _Count | None = None,
+                       random_state: _Seed = 0) -> float:
     """Mean distance to the selected neighbor, including each row itself."""
     n = None if n_samples is None else _integer(n_samples, "n_samples", 1)
     return _native.estimate_bandwidth(_array(X), quantile, n, _seed(random_state))
 
 
-def get_bin_seeds(X, bin_size, min_bin_freq=1):
+def get_bin_seeds(X: ArrayLike, bin_size: _Number, min_bin_freq: _Count = 1) -> _Values:
     return _native.bin_seeds(_array(X), bin_size, _integer(min_bin_freq, "min_bin_freq", 1))
 
 
@@ -312,13 +348,19 @@ class MeanShift(_Estimator):
     _estimator_type = "clusterer"
     _params = ("bandwidth", "seeds", "bin_seeding", "min_bin_freq", "cluster_all", "max_iter")
 
-    def __init__(self, *, bandwidth=None, seeds=None, bin_seeding=False,
-                 min_bin_freq=1, cluster_all=True, max_iter=300):
+    cluster_centers_: _Values
+    labels_: _Labels
+    bandwidth_: float
+    n_iter_: int
+
+    def __init__(self, *, bandwidth: _Number | None = None, seeds: ArrayLike | None = None,
+                 bin_seeding: bool = False, min_bin_freq: _Count = 1,
+                 cluster_all: bool = True, max_iter: _Count = 300) -> None:
         self.bandwidth, self.seeds = bandwidth, seeds
         self.bin_seeding, self.min_bin_freq = bin_seeding, min_bin_freq
         self.cluster_all, self.max_iter = cluster_all, max_iter
 
-    def fit(self, X, y=None):
+    def fit(self: _Modes, X: ArrayLike, y: object = None) -> _Modes:
         x = _array(X)
         seeds = None if self.seeds is None else _array(self.seeds)
         settings = (self.bandwidth, self.bin_seeding, _integer(self.min_bin_freq, "min_bin_freq", 1),
@@ -327,10 +369,10 @@ class MeanShift(_Estimator):
         self.__dict__.update(model.attributes())
         return self._store(model, x)
 
-    def fit_predict(self, X, y=None):
+    def fit_predict(self, X: ArrayLike, y: object = None) -> _Labels:
         return self.fit(X).labels_
 
-    def predict(self, X):
+    def predict(self, X: ArrayLike) -> _Labels:
         return self._fitted().predict(_array(X)).view(np.intp)
 
 
@@ -340,12 +382,20 @@ class AffinityPropagation(_Estimator):
     _sparse_input = True
     _params = ("damping", "max_iter", "convergence_iter", "preference", "affinity", "random_state")
 
-    def __init__(self, *, damping=.5, max_iter=200, convergence_iter=15, preference=None,
-                 affinity="euclidean", random_state=None):
+    affinity_matrix_: _Values
+    cluster_centers_indices_: _Labels
+    cluster_centers_: _Matrix | _CSR
+    labels_: _Labels
+    converged_: bool
+    n_iter_: int
+
+    def __init__(self, *, damping: _Number = .5, max_iter: _Count = 200,
+                 convergence_iter: _Count = 15, preference: ArrayLike | None = None,
+                 affinity: str = "euclidean", random_state: _Seed = None) -> None:
         self.damping, self.max_iter, self.convergence_iter = damping, max_iter, convergence_iter
         self.preference, self.affinity, self.random_state = preference, affinity, random_state
 
-    def fit(self, X, y=None):
+    def fit(self: _Exemplars, X: _Rows, y: object = None) -> _Exemplars:
         if self.affinity not in ("euclidean", "precomputed"):
             raise ValueError("Expected 'euclidean' or 'precomputed' affinity")
         x = _features(X)
@@ -364,16 +414,20 @@ class AffinityPropagation(_Estimator):
         if "cluster_centers_" in attrs:
             attrs["cluster_centers_"] = _unpack(attrs["cluster_centers_"])
         elif self.affinity == "euclidean":
-            attrs["cluster_centers_"] = X.tocsr()[:0] if hasattr(X, "tocsr") else _array(X)[:0].copy()
+            if hasattr(X, "tocsr"):
+                rows: Any = X.tocsr()
+                attrs["cluster_centers_"] = rows[:0]
+            else:
+                attrs["cluster_centers_"] = _array(X)[:0].copy()
         else:
             self.__dict__.pop("cluster_centers_", None)
         self.__dict__.update(attrs)
         return self._store(model, x)
 
-    def fit_predict(self, X, y=None):
+    def fit_predict(self, X: _Rows, y: object = None) -> _Labels:
         return self.fit(X).labels_
 
-    def predict(self, X):
+    def predict(self, X: _Rows) -> _Labels:
         return self._fitted().predict(_features(X))
 
 
@@ -382,12 +436,20 @@ class _Hierarchy(_Estimator):
     _params = ("n_clusters", "metric", "linkage", "distance_threshold", "compute_distances")
     _columns = False
 
-    def __init__(self, n_clusters=2, *, metric="euclidean", linkage="ward",
-                 distance_threshold=None, compute_distances=False):
+    n_clusters_: int
+    n_leaves_: int
+    n_connected_components_: int
+    labels_: _Labels
+    children_: _Labels
+    distances_: _Values  # when computing distances or cutting at a threshold
+
+    def __init__(self, n_clusters: _Count | None = 2, *, metric: str = "euclidean",
+                 linkage: str = "ward", distance_threshold: _Number | None = None,
+                 compute_distances: bool = False) -> None:
         self.n_clusters, self.metric, self.linkage = n_clusters, metric, linkage
         self.distance_threshold, self.compute_distances = distance_threshold, compute_distances
 
-    def fit(self, X, y=None):
+    def fit(self: _HierarchyT, X: _Rows, y: object = None) -> _HierarchyT:
         x = _features(X)
         model = _native.Hierarchy(x, self._columns, self.linkage, self.metric,
                                   _clusters(self.n_clusters), self.distance_threshold)
@@ -398,7 +460,7 @@ class _Hierarchy(_Estimator):
         self.__dict__.update(attrs)
         return self._store(model, x)
 
-    def cut(self, n_clusters=None, *, distance_threshold=None):
+    def cut(self, n_clusters: _Count | None = None, *, distance_threshold: _Number | None = None) -> _Labels:
         """Get another partition from this dendrogram without refitting."""
         return self._fitted().cut(_clusters(n_clusters), distance_threshold).view(np.intp)
 
@@ -406,7 +468,7 @@ class _Hierarchy(_Estimator):
 class AgglomerativeClustering(_Hierarchy):
     """Build a full dendrogram with Ward, complete, average or single linkage."""
 
-    def fit_predict(self, X, y=None):
+    def fit_predict(self, X: _Rows, y: object = None) -> _Labels:
         return self.fit(X).labels_
 
 
@@ -414,19 +476,19 @@ class FeatureAgglomeration(_Hierarchy):
     """Group columns by linkage and average each group on new samples."""
     _columns = True
 
-    def fit_transform(self, X, y=None):
+    def fit_transform(self, X: _Rows, y: object = None) -> _Values:
         return self.fit(X).transform(X)
 
-    def transform(self, X):
+    def transform(self, X: _Rows) -> _Values:
         return self._fitted().transform(_features(X))
 
-    def inverse_transform(self, X):
+    def inverse_transform(self, X: ArrayLike) -> _Values:
         x = _array(X)
         if x.ndim == 1:
             return self._fitted().inverse_transform(x[None, :])[0]
         return self._fitted().inverse_transform(x)
 
-    def get_feature_names_out(self, input_features=None):
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         self._fitted()
         return self._prefixed_names(input_features, self.n_clusters_)
 
@@ -437,7 +499,15 @@ class Birch(_Estimator):
     _sparse_input = True
     _params = ("threshold", "branching_factor", "n_clusters", "compute_labels")
 
-    def __init__(self, *, threshold=.5, branching_factor=50, n_clusters=3, compute_labels=True):
+    subcluster_centers_: _Values
+    subcluster_labels_: _Labels
+    subcluster_sizes_: _Labels
+    subcluster_radii_: _Values
+    n_samples_seen_: int
+    labels_: _Labels  # only for batches fitted with compute_labels
+
+    def __init__(self, *, threshold: _Number = .5, branching_factor: _Count = 50,
+                 n_clusters: _Count | None = 3, compute_labels: bool = True) -> None:
         self.threshold, self.branching_factor = threshold, branching_factor
         self.n_clusters, self.compute_labels = n_clusters, compute_labels
 
@@ -460,27 +530,27 @@ class Birch(_Estimator):
         self.__dict__.update(attrs)
         return self if x is None else self._store(model, x)
 
-    def fit(self, X, y=None):
+    def fit(self: _Birch, X: _Rows, y: object = None) -> _Birch:
         return self._train(X, False)
 
-    def partial_fit(self, X=None, y=None):
+    def partial_fit(self: _Birch, X: _Rows | None = None, y: object = None) -> _Birch:
         """With no batch, perform only the final clustering of the summaries."""
         return self._train(X, True)
 
-    def predict(self, X):
+    def predict(self, X: _Rows) -> _Labels:
         return self._fitted().predict(_features(X)).view(np.intp)
 
-    def transform(self, X):
+    def transform(self, X: _Rows) -> _Values:
         return self._fitted().transform(_features(X))
 
-    def fit_predict(self, X, y=None):
+    def fit_predict(self, X: _Rows, y: object = None) -> _Labels:
         self.fit(X)
         return self.labels_ if self.compute_labels else self.predict(X)
 
-    def fit_transform(self, X, y=None):
+    def fit_transform(self, X: _Rows, y: object = None) -> _Values:
         return self.fit(X).transform(X)
 
-    def get_feature_names_out(self, input_features=None):
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         self._fitted()
         return self._prefixed_names(input_features, len(self.subcluster_centers_))
 
@@ -492,15 +562,21 @@ class SpectralClustering(_Estimator):
     _params = ("n_clusters", "n_components", "random_state", "n_init", "gamma", "affinity",
                "n_neighbors", "assign_labels", "degree", "coef0")
 
-    def __init__(self, n_clusters=8, *, n_components=None, random_state=None, n_init=10,
-                 gamma=1., affinity="rbf", n_neighbors=10, assign_labels="kmeans",
-                 degree=3, coef0=1.):
+    labels_: _Labels
+    affinity_matrix_: _Matrix | _CSR
+    embedding_: _Values
+    eigenvalues_: _Values
+
+    def __init__(self, n_clusters: _Count = 8, *, n_components: _Count | None = None,
+                 random_state: _Seed = None, n_init: _Count = 10, gamma: _Number | None = 1.,
+                 affinity: str = "rbf", n_neighbors: _Count | None = 10,
+                 assign_labels: str = "kmeans", degree: _Count = 3, coef0: _Number = 1.) -> None:
         self.n_clusters, self.n_components = n_clusters, n_components
         self.random_state, self.n_init = random_state, n_init
         self.gamma, self.affinity, self.n_neighbors = gamma, affinity, n_neighbors
         self.assign_labels, self.degree, self.coef0 = assign_labels, degree, coef0
 
-    def fit(self, X, y=None):
+    def fit(self: _Spectral, X: _Rows, y: object = None) -> _Spectral:
         x = _features(X)
         k = _integer(self.n_clusters, "n_clusters", 1)
         components = k if self.n_components is None else self.n_components
@@ -512,14 +588,20 @@ class SpectralClustering(_Estimator):
         self.n_features_in_ = x.shape[1]
         return self
 
-    def fit_predict(self, X, y=None):
+    def fit_predict(self, X: _Rows, y: object = None) -> _Labels:
         return self.fit(X).labels_
 
 
 class _Biclusters(_Estimator):
     _params: tuple[str, ...] = ("n_clusters", "mini_batch", "init", "n_init", "random_state")
 
-    def __init__(self, n_clusters=3, *, mini_batch=False, init="k-means++", n_init=10, random_state=None):
+    row_labels_: _Labels
+    column_labels_: _Labels
+    rows_: NDArray[np.bool_]
+    columns_: NDArray[np.bool_]
+
+    def __init__(self, n_clusters: _Count | tuple[_Count, _Count], *, mini_batch: bool,
+                 init: str, n_init: _Count, random_state: _Seed) -> None:
         self.n_clusters, self.mini_batch = n_clusters, mini_batch
         self.init, self.n_init, self.random_state = init, n_init, random_state
 
@@ -538,27 +620,35 @@ class _Biclusters(_Estimator):
         return self
 
     @property
-    def biclusters_(self):
+    def biclusters_(self) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
         return self.rows_, self.columns_
 
-    def get_indices(self, i):
+    def get_indices(self, i: _Count) -> tuple[_Labels, _Labels]:
         return np.flatnonzero(self.rows_[i]), np.flatnonzero(self.columns_[i])
 
-    def get_shape(self, i):
-        return tuple(map(len, self.get_indices(i)))
-
-    def get_submatrix(self, i, data):
+    def get_shape(self, i: _Count) -> tuple[int, int]:
         rows, columns = self.get_indices(i)
-        if not hasattr(data, "shape"):
-            data = np.asarray(data)
-        return data[rows][:, columns]
+        return len(rows), len(columns)
+
+    @overload
+    def get_submatrix(self, i: _Count, data: NDArray[_Scalar]) -> NDArray[_Scalar]: ...
+    @overload
+    def get_submatrix(self, i: _Count, data: _Rows) -> NDArray[np.generic] | _SparseRows: ...
+    def get_submatrix(self, i: _Count, data: _Rows) -> NDArray[np.generic] | _SparseRows:
+        rows, columns = self.get_indices(i)
+        source: Any = data if hasattr(data, "shape") else np.asarray(data)
+        return source[rows][:, columns]
 
 
 class SpectralCoclustering(_Biclusters):
     """Partition rows and columns jointly, pairing each row group with a column group."""
     _sparse_input = True
 
-    def fit(self, X, y=None):
+    def __init__(self, n_clusters: _Count = 3, *, mini_batch: bool = False, init: str = "k-means++",
+                 n_init: _Count = 10, random_state: _Seed = None) -> None:
+        super().__init__(n_clusters, mini_batch=mini_batch, init=init, n_init=n_init, random_state=random_state)
+
+    def fit(self: _Co, X: _Rows, y: object = None) -> _Co:
         return self._fit(X, _integer(self.n_clusters, "n_clusters", 2), None, ("scale", 1, 1))
 
 
@@ -567,12 +657,13 @@ class SpectralBiclustering(_Biclusters):
     _sparse_input = True
     _params = _Biclusters._params + ("method", "n_components", "n_best")
 
-    def __init__(self, n_clusters=3, *, method="bistochastic", n_components=6, n_best=3,
-                 mini_batch=False, init="k-means++", n_init=10, random_state=None):
+    def __init__(self, n_clusters: _Count | tuple[_Count, _Count] = 3, *, method: str = "bistochastic",
+                 n_components: _Count = 6, n_best: _Count = 3, mini_batch: bool = False,
+                 init: str = "k-means++", n_init: _Count = 10, random_state: _Seed = None) -> None:
         super().__init__(n_clusters, mini_batch=mini_batch, init=init, n_init=n_init, random_state=random_state)
         self.method, self.n_components, self.n_best = method, n_components, n_best
 
-    def fit(self, X, y=None):
+    def fit(self: _Bi, X: _Rows, y: object = None) -> _Bi:
         groups = self.n_clusters
         if isinstance(groups, (int, np.integer)):
             groups = (groups, groups)

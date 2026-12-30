@@ -223,6 +223,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 
 ### Changed
 
+- Python cluster estimators expose typed constructors, fitted arrays and
+  chained calls. The [caller checks](benchmarks/cluster_types.py) cover
+  density cuts, incremental summaries and spectral partitions
+  ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).
 - Python `GridSearchCV` and `RandomizedSearchCV` accept `pre_dispatch` to
   bound outstanding parallel search tasks (#167).
 - Python linear and quadratic discriminant analysis expose typed
