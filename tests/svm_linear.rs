@@ -1,8 +1,51 @@
 use sklearn_rust::{
-    Matrix, Vector, array,
-    csr::Features,
-    svm::{ClassWeight, LinearOptions, LinearSVC, LinearSVCFit, LinearSVR},
+    Matrix, Result, Vector, array,
+    csr::{CsrMatrix, Features},
+    svm::{ClassWeight, Kernel, LinearOptions, LinearSVC, LinearSVCFit, LinearSVR, SVC, SVR},
 };
+
+#[test]
+fn oversized_csr_width_only_rules_out_dense_hyperplanes() -> Result<()> {
+    let rows = |p: usize| CsrMatrix::new((3, p), vec![0, 1, 1, 2], vec![p - 1; 2], vec![-1., 1.]);
+    let limit = isize::MAX as usize / size_of::<f64>();
+    let labels = array![1, 1, 2];
+    let targets = array![-1., 0., 1.];
+    let weights = array![1., 2., 1.];
+    let svc = LinearSVC::default();
+    let svr = LinearSVR::default();
+    let error = Err("linear SVM workspace is too large");
+    for width in [limit + 1, usize::MAX] {
+        let x = rows(width)?;
+        assert_eq!(svc.fit(&x, &labels).map(drop), error);
+        assert_eq!(svr.fit(&x, &targets).map(drop), error);
+        assert_eq!(
+            svr.fit_with_sample_weight(&x, &targets, &weights).map(drop),
+            error
+        );
+    }
+    // Each row of slopes would fit individually, but three rows cannot.
+    let multi = rows(limit / 3 + 1)?;
+    assert_eq!(
+        svc.fit_with_sample_weight(&multi, &array![1, 2, 3], &weights)
+            .map(drop),
+        error
+    );
+
+    // Sparse support vectors need only the stored entries.
+    let wide = rows(limit + 1)?;
+    let narrow = rows(1)?;
+    let c = SVC::new(1.).with_kernel(Kernel::Linear);
+    let r = SVR::new(1.).with_kernel(Kernel::Linear);
+    assert_eq!(
+        c.fit(&wide, &labels)?.predict(&wide)?,
+        c.fit(&narrow, &labels)?.predict(&narrow)?
+    );
+    assert_eq!(
+        r.fit(&wide, &targets)?.predict(&wide)?,
+        r.fit(&narrow, &targets)?.predict(&narrow)?
+    );
+    Ok(())
+}
 
 #[test]
 fn hinge_and_squared_hinge_have_different_optimal_margins() {

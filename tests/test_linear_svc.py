@@ -1,4 +1,5 @@
 """Linear classification: row costs, one-vs-rest margins and exact ties."""
+import sys
 import warnings
 
 import numpy as np
@@ -10,6 +11,18 @@ from sklearn.exceptions import DataConversionWarning
 from sklearn.svm import LinearSVC as Reference
 
 from sklearn_rust import LinearSVC, _native
+
+
+@pytest.mark.parametrize("rows", [sparse.csr_matrix, sparse.csr_array])
+@pytest.mark.parametrize("labels, planes", [([1, 1, 2], 1), ([1, 2, 3], 3)])
+def test_oversized_sparse_refit_keeps_the_previous_margins(rows, labels, planes):
+    x = rows([[-1.], [0.], [1.]])
+    model = LinearSVC().fit(x, labels)
+    before = model.decision_function(x)
+    with pytest.raises(ValueError, match="linear SVM workspace"):
+        model.fit(rows((3, sys.maxsize // 8 // planes + 1)), labels, sample_weight=[1., 2., 1.])
+    assert model.n_features_in_ == 1
+    assert_array_equal(model.decision_function(x), before)
 
 
 @pytest.mark.parametrize("loss", ["hinge", "squared_hinge"])

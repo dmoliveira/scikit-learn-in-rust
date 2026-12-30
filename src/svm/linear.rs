@@ -91,6 +91,16 @@ struct Coordinate {
     diagonal: f64,
 }
 
+fn check_workspace((n, p): (usize, usize), planes: usize) -> Result<()> {
+    // Even for CSR, each hyperplane stores p slopes and n dual coefficients
+    // in separate dense tables. The solver visits one plane at a time.
+    let bytes = isize::MAX as usize;
+    if n.max(p) > bytes / size_of::<f64>() / planes || n > bytes / size_of::<Coordinate>() {
+        return Err("linear SVM workspace is too large");
+    }
+    Ok(())
+}
+
 impl LinearOptions {
     // Signed dual u: minimize ||X' u||²/2 - y'u + eps ||u||₁.
     // Squared loss replaces the C box by u_i²/(4 C_i). Classification
@@ -241,6 +251,7 @@ impl LinearSVC {
         let costs = penalties(x, self.options.c, w)?;
         let (classes, costs) = classification(costs, y, &self.class_weight, None)?;
         let k = if classes.len() == 2 { 1 } else { classes.len() };
+        check_workspace(x.shape(), k)?;
         let mut coef = Matrix::zeros((k, x.shape().1));
         let mut dual_coef = Matrix::zeros((k, y.len()));
         let mut intercept = Vector::zeros(k);
@@ -424,6 +435,7 @@ impl LinearSVR {
 
     fn train(&self, x: Features<'_>, y: &Vector, w: Option<&Vector>) -> Result<LinearSVRFit> {
         let costs = regression(x, y, self.options.c, w, self.epsilon)?;
+        check_workspace(x.shape(), 1)?;
         self.options
             .solve(x, y, &costs, self.squared, Some(self.epsilon))
     }
@@ -451,5 +463,17 @@ impl LinearSVRFit {
             return Err("nonfinite prediction");
         }
         Ok(out)
+    }
+}
+
+#[test]
+fn workspace_bounds_include_both_tables_and_per_row_coordinates() {
+    let limit = isize::MAX as usize / size_of::<f64>();
+    for planes in [1, 3, 8] {
+        let p = limit / planes;
+        let n = p.min(isize::MAX as usize / size_of::<Coordinate>());
+        assert!(check_workspace((n, p), planes).is_ok());
+        assert!(check_workspace((n, p + 1), planes).is_err());
+        assert!(check_workspace((n + 1, p), planes).is_err());
     }
 }

@@ -1,4 +1,5 @@
 """Linear support vector regression on dense and sparse rows."""
+import sys
 import warnings
 
 import numpy as np
@@ -10,6 +11,18 @@ from sklearn.exceptions import DataConversionWarning
 from sklearn.svm import LinearSVR as Reference
 
 from sklearn_rust import LinearSVR
+
+
+@pytest.mark.parametrize("rows", [sparse.csr_matrix, sparse.csr_array])
+def test_oversized_sparse_refit_keeps_the_previous_predictions(rows):
+    x = rows([[-1.], [0.], [1.]])
+    y = [-1., 0., 1.]
+    model = LinearSVR().fit(x, y)
+    before = model.predict(x)
+    with pytest.raises(ValueError, match="linear SVM workspace"):
+        model.fit(rows((3, sys.maxsize // 8 + 1)), y)
+    assert model.n_features_in_ == 1
+    assert_array_equal(model.predict(x), before)
 
 
 @pytest.mark.parametrize("loss,penalty,slope", [

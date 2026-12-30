@@ -259,6 +259,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   are too far apart to subtract. This can change leaf counts and outlier
   labels at extreme scales
   ([#978](https://github.com/dmoliveira/scikit-learn-in-rust/issues/978)).
+- `LinearSVC` and `LinearSVR` return a fit error if a CSR matrix is too
+  wide for their dense coefficients. Python raises `ValueError` and keeps
+  the previous fit
+  ([#989](https://github.com/dmoliveira/scikit-learn-in-rust/issues/989)).
 - The last charts in the [fourth row](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/notebooks/fourth-row.ipynb)
   and [repeated sensor](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/notebooks/repeat-sensor.ipynb)
   Rust notebooks now reflect changes to the learning rate or the readings
