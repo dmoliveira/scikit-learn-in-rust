@@ -10,6 +10,8 @@ use crate::{
 };
 use ndarray::ArrayView2;
 
+mod codes;
+pub use codes::IndicatorCodes;
 mod cv;
 pub use cv::{RidgeCV, RidgeClassifierCV, RidgeSelection};
 mod indicator;
