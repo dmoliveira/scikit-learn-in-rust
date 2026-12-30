@@ -407,9 +407,63 @@ impl RidgeStats {
     /// If a pivot is below the resolution of the stored Gram matrix, use a
     /// larger penalty or call [`Ridge::solve`] with the original observations.
     pub fn solve(&self, alpha: f64) -> Result<LinearModel> {
+        self.solve_with_scale(alpha, None)
+    }
+
+    /// Solve with the penalty in standardized feature units. Population
+    /// scales come from these training statistics, using the same unit
+    /// divisor for constant and numerically constant columns as
+    /// [`crate::preprocessing::StandardScaler`].
+    ///
+    /// The returned slopes and intercept operate directly on original
+    /// feature values. Like [`Self::solve`], this requires a finite positive
+    /// penalty and reports unresolved pivots. The statistics can be reused at
+    /// other penalties without keeping or replaying the training rows.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, linear_model::RidgeStats};
+    /// let mut stats = RidgeStats::from_batch(&array![[0., 0.], [0., 2000.]], &array![6., 12.])?;
+    /// stats.partial_fit(&array![[2., 0.], [2., 2000.]], &array![10., 16.])?;
+    /// let model = stats.solve_standardized(4.)?;
+    /// assert!((model.predict_one(&[3., 500.])? - 12.25).abs() < 1e-12);
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn solve_standardized(&self, alpha: f64) -> Result<LinearModel> {
+        let scale = Vector::from_shape_fn(self.mx.len(), |j| {
+            crate::preprocessing::standard_divisor(self.mx[j], self.gram[[j, j]], self.count as f64)
+        });
+        self.solve_with_scale(alpha, Some(scale))
+    }
+
+    fn solve_with_scale(&self, alpha: f64, scale: Option<Vector>) -> Result<LinearModel> {
         if !alpha.is_finite() || alpha <= 0.0 {
             return Err("streaming ridge requires positive finite alpha");
         }
+        let standardized = scale.as_ref().map(|s| {
+            let gram = Matrix::from_shape_fn(self.gram.dim(), |(i, j)| {
+                let (large, small) = (s[i].max(s[j]), s[i].min(s[j]));
+                let value = self.gram[[i, j]];
+                // Dividing separately avoids a rounded or overflowing product.
+                // If the first division loses significant bits and the second
+                // would enlarge the result, divide in the opposite order.
+                let first = value / large;
+                if first.abs() < f64::MIN_POSITIVE && value != 0. && small < 1. {
+                    (value / small) / large
+                } else {
+                    first / small
+                }
+            });
+            (gram, &self.rhs / s)
+        });
+        let (gram, rhs) = match &standardized {
+            Some((gram, rhs)) => {
+                if !crate::finite_matrix(gram.view()) || rhs.iter().any(|x| !x.is_finite()) {
+                    return Err("standardized ridge statistics overflow; rescale inputs");
+                }
+                (gram, rhs)
+            }
+            None => (&self.gram, &self.rhs),
+        };
         let p = self.mx.len();
         // For m identical centered features, the optimum splits their total
         // slope s equally. Solve for s with penalty alpha*s²/m. This avoids
@@ -419,10 +473,10 @@ impl RidgeStats {
         let mut group = Vec::with_capacity(p);
         for j in 0..p {
             let duplicate = columns.iter().position(|&i| {
-                self.rhs[i] == self.rhs[j]
-                    && self.gram[[i, i]] == self.gram[[j, j]]
-                    && self.gram[[i, j]] == self.gram[[j, j]]
-                    && self.gram.row(i) == self.gram.row(j)
+                rhs[i] == rhs[j]
+                    && gram[[i, i]] == gram[[j, j]]
+                    && gram[[i, j]] == gram[[j, j]]
+                    && gram.row(i) == gram.row(j)
             });
             let index = duplicate.unwrap_or_else(|| {
                 columns.push(j);
@@ -433,7 +487,7 @@ impl RidgeStats {
             group.push(index);
         }
         let q = columns.len();
-        let mut a = DMatrix::from_fn(q, q, |i, j| self.gram[[columns[i], columns[j]]]);
+        let mut a = DMatrix::from_fn(q, q, |i, j| gram[[columns[i], columns[j]]]);
         for i in 0..q {
             a[(i, i)] += alpha / counts[i] as f64;
         }
@@ -444,14 +498,16 @@ impl RidgeStats {
         // Cholesky succeeds. Compare against that feature's own scale.
         for (i, &j) in columns.iter().enumerate() {
             let pivot = factor.l_dirty()[(i, i)];
-            if !pivot.is_finite() || pivot * pivot <= (q as f64 * f64::EPSILON) * self.gram[[j, j]]
-            {
+            if !pivot.is_finite() || pivot * pivot <= (q as f64 * f64::EPSILON) * gram[[j, j]] {
                 return Err("ill-conditioned system; increase alpha");
             }
         }
-        let b = DVector::from_iterator(q, columns.iter().map(|&j| self.rhs[j]));
+        let b = DVector::from_iterator(q, columns.iter().map(|&j| rhs[j]));
         let w = factor.solve(&b);
-        let coef = Vector::from_iter(group.into_iter().map(|i| w[i] / counts[i] as f64));
+        let mut coef = Vector::from_iter(group.into_iter().map(|i| w[i] / counts[i] as f64));
+        if let Some(scale) = scale {
+            coef /= &scale;
+        }
         let intercept = (self.my - self.mx.dot(&coef)) + (self.tail.y - self.tail.x.dot(&coef));
         if !intercept.is_finite() || coef.iter().any(|v| !v.is_finite()) {
             return Err("ridge solution overflow; rescale inputs");
