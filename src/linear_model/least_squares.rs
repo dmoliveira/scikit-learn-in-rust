@@ -239,8 +239,16 @@ impl<'a> RegressionData<'a> {
         weights: Option<&'a Vector>,
     ) -> Result<Self> {
         x.validate(|_| true)?;
-        if y.is_empty() || x.shape().0 != y.nrows() || !crate::finite_matrix(y) {
+        let (n, p) = x.shape();
+        if y.is_empty() || n != y.nrows() || !crate::finite_matrix(y) {
             return Err("expected one finite target row per sample");
+        }
+        // Empty CSR rows can declare any width. Check the dense coefficient
+        // table and the full n + p workspace for damped LSQR before a fold
+        // or subset tries to allocate even the first feature mean.
+        let limit = isize::MAX as usize / size_of::<f64>();
+        if p > limit / y.ncols() || (matches!(x, Features::Sparse(_)) && n > limit - p) {
+            return Err("too many features for least squares");
         }
         sample_weight::check(weights, y.nrows(), Rules::POSITIVE)?;
         Ok(Self { x, y, weights })
@@ -431,4 +439,21 @@ fn lsqr(
         }
     }
     Ok((x, report))
+}
+
+#[test]
+fn sparse_workspace_limits_include_damping_and_all_responses() -> Result<()> {
+    use crate::csr::CsrMatrix;
+    let limit = isize::MAX as usize / size_of::<f64>();
+    // Check the boundary without allocating the solver's work arrays.
+    for k in [1, 2, 3] {
+        let y = Matrix::zeros((4, k));
+        let last = (limit / k).min(limit - 4);
+        for p in [last, last + 1, usize::MAX] {
+            let x = CsrMatrix::new((4, p), vec![0; 5], vec![], vec![])?;
+            let data = RegressionData::new((&x).into(), y.view(), None);
+            assert_eq!(data.is_ok(), p == last, "width {p}, responses {k}");
+        }
+    }
+    Ok(())
 }

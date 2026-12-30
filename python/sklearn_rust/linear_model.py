@@ -249,11 +249,18 @@ class Ridge(_Linear):
         return self._linear(model, x)
 
 
-def _cv_features(design, cv, weights, *, targets=None):
+def _cv_features(design, cv, weights, *, targets=None, ridge_outputs=None):
     """Reject bad data before calling a splitter or taking its first pair."""
     if cv is not None and not isinstance(cv, Integral):
         # Rust validates integer plans and leave-one-out internally. CSR
         # construction checks stored values even for external plans.
+        if ridge_outputs is not None:
+            # Mirror the native coefficient and damped LSQR limits before
+            # consuming a one-shot splitter, including the final refit.
+            n, p = design.shape
+            limit = np.iinfo(np.intp).max // np.dtype(np.float64).itemsize
+            if p > limit // ridge_outputs or (hasattr(design, "tocsr") and n > limit - p):
+                raise ValueError("too many features for least squares")
         if not hasattr(design, "tocsr"):
             design = _array(design)
             if not np.isfinite(design.min()) or not np.isfinite(design.max()):
@@ -319,7 +326,7 @@ class RidgeCV(_RidgeGrid, _Linear):
         if len(targets) != design.shape[0]:
             raise ValueError("Expected one target row per sample")
         w = _linear_sample_weight(sample_weight, len(targets))
-        x = _cv_features(design, self.cv, w, targets=targets)
+        x = _cv_features(design, self.cv, w, targets=targets, ridge_outputs=targets.shape[1])
         grid = self._grid(X, y, groups, alpha_per_target=self.alpha_per_target)
         model, results = _native.ridge_cv(x, targets, single, grid, self.alpha_per_target, w)
         self._results(results, single)
@@ -472,7 +479,8 @@ class RidgeClassifierCV(_RidgeGrid, _RidgeLabels):
     def fit(self: _MarginCV, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None,
             *, groups: ArrayLike | None = None) -> _MarginCV:
         design, classes, codes, w = self._training(X, y, sample_weight)
-        x = _cv_features(design, self.cv, w)
+        outputs = 1 if codes.ndim == 1 and len(classes) == 2 else len(classes)
+        x = _cv_features(design, self.cv, w, ridge_outputs=outputs)
         grid = self._grid(X, y, groups)
         model, results = _native.Margins.select(x, codes, grid, self.class_weight == "balanced", w)
         self._results(results)

@@ -1,8 +1,42 @@
 use sklearn_rust::{
     Axis, Matrix, Result, Vector, array,
     csr::{CsrMatrix, Features},
-    linear_model::{LinearModel, LinearRegression, MultiLinearModel, Ridge},
+    linear_model::{
+        LinearModel, LinearRegression, MultiLinearModel, RANSACRegressor, Ridge, RidgeCV,
+        RidgeClassifier, RidgeClassifierCV,
+    },
 };
+
+#[test]
+fn oversized_csr_width_returns_a_fit_error_before_centering() -> Result<()> {
+    let y = array![0., 1., 0., 1.];
+    let labels = array![0, 1, 0, 1];
+    let targets = y.view().insert_axis(Axis(1));
+    let ridge = Ridge::new(1.);
+    let ransac = RANSACRegressor::new().with_min_samples(2);
+    for width in [usize::MAX, isize::MAX as usize / size_of::<f64>() + 1] {
+        let x = CsrMatrix::new((4, width), vec![0; 5], vec![], vec![])?;
+        for result in [
+            LinearRegression.fit(&x, &y).map(drop),
+            ridge.fit(&x, &y).map(drop),
+            ridge
+                .solve_lsqr(&x, targets, None, false, 1e-9, 2)
+                .map(drop),
+            RidgeCV::default().fit(&x, &y).map(drop),
+            RidgeClassifier::new(1.).fit(&x, &labels).map(drop),
+            RidgeClassifierCV::default().fit(&x, &labels).map(drop),
+            ransac.fit(&x, &y).map(drop),
+        ] {
+            assert_eq!(result, Err("too many features for least squares"));
+        }
+    }
+    // The same empty rows are valid when the full model fits.
+    let x = CsrMatrix::new((4, 1024), vec![0; 5], vec![], vec![])?;
+    let fit = ridge.fit(&x, &y)?;
+    assert_eq!(fit.coef, Vector::zeros(1024));
+    assert_eq!(fit.intercept, 0.5);
+    Ok(())
+}
 
 #[test]
 fn overflowing_products_cancel_before_rounding_the_prediction() -> Result<()> {
