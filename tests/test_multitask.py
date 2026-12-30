@@ -9,6 +9,56 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("name", ["Lasso", "ElasticNet", "MultiTaskLasso", "MultiTaskElasticNet"])
+@pytest.mark.parametrize("seed", [0, 1, np.uint32(42)])
+def test_random_selection_uses_seeded_draws_with_replacement(name, seed):
+    x = np.eye(4)
+    y = np.arange(1., 5.)
+    targets = np.column_stack((3 * y, 4 * y))
+    opts = dict(alpha=.0625, max_iter=1, tol=1e-12, selection="random",
+                random_state=seed, fit_intercept=False)
+    # All four columns are active at the start. One sweep distinguishes
+    # sampling with replacement from visiting each column once.
+    with pytest.warns(Warning, match="converge"):
+        ref = getattr(linear_model, name)(**opts).fit(x, targets)
+    assert np.any(ref.coef_ == 0.)
+    for rows in (x, sparse.csr_array(x)):
+        model = clone(getattr(rust, name)(**opts))
+        with pytest.warns(RuntimeWarning, match="max_iter"):
+            model.fit(rows, targets)
+        assert not model.converged_
+        assert_allclose(model.coef_, ref.coef_, rtol=0., atol=1e-14)
+        assert_allclose(model.predict(x), ref.predict(x), rtol=0., atol=1e-14)
+
+
+@pytest.mark.parametrize("name", ["Lasso", "ElasticNet", "MultiTaskLasso", "MultiTaskElasticNet",
+                                  "LassoCV", "ElasticNetCV", "MultiTaskLassoCV", "MultiTaskElasticNetCV"])
+def test_selection_validation_and_random_streams(blocks, name):
+    x, y, w = blocks
+    if not name.startswith("Multi"):
+        y = y[:, 0]
+    opts = dict(cv=3, alphas=[.1, .02]) if name.endswith("CV") else dict(alpha=.1)
+    stream = np.random.RandomState(13)
+    control = np.random.RandomState(13)
+    model = getattr(rust, name)(random_state=stream, **opts)
+    assert model.selection == "cyclic"
+    model.fit(x, y, w)
+    model.set_params(selection="random")
+    # Cyclic fits leave the generator untouched. Random fits take one
+    # seed per fit, independent of the number of workers and responses.
+    seed = control.randint(2**32, dtype=np.int64)
+    expected = clone(model).set_params(random_state=int(seed)).fit(x, y, w)
+    model.fit(x, y, w)
+    np.testing.assert_array_equal(model.coef_, expected.coef_)
+    assert stream.randint(2**32) == control.randint(2**32)
+    before = model.predict(x)
+    for order, seed in [("shuffle", 0), (None, 0), ("cyclic", -1), ("random", 2**32),
+                        ("random", np.random.default_rng(1))]:
+        with pytest.raises(ValueError, match="selection|random_state|32-bit seed"):
+            model.set_params(selection=order, random_state=seed).fit(x, y, w)
+        np.testing.assert_array_equal(model.predict(x), before)
+
+
 @pytest.fixture
 def blocks():
     rng = np.random.default_rng(9125)
@@ -52,11 +102,13 @@ def test_weighted_coefficients_and_prediction(blocks, name, kw, intercept):
     ("MultiTaskElasticNetCV", dict(l1_ratio=[.5, .85])),
 ])
 @pytest.mark.parametrize("alphas", [12, [.01, .001, .2, .025]])
-def test_validation_paths_and_final_refit(blocks, name, kw, alphas):
+@pytest.mark.parametrize("selection", ["cyclic", "random"])
+def test_validation_paths_and_final_refit(blocks, name, kw, alphas, selection):
     x, y, w = blocks
     if not name.startswith("Multi"):
         y = y[:, 1]
-    args = dict(alphas=alphas, cv=4, tol=1e-10, max_iter=3000, **kw)
+    args = dict(alphas=alphas, cv=4, tol=1e-12, max_iter=3000,
+                selection=selection, random_state=4, **kw)
     ref = getattr(linear_model, name)(**args).fit(x, y, sample_weight=w)
     for a in (x, sparse.csr_matrix(x)):
         model = getattr(rust, name)(**args).fit(a, y, sample_weight=w)
@@ -70,6 +122,10 @@ def test_validation_paths_and_final_refit(blocks, name, kw, alphas):
             assert not hasattr(model, "l1_ratio_")
         assert_allclose(model.coef_, ref.coef_, atol=2e-8)
         assert_allclose(model.predict(x), ref.predict(x), atol=2e-8)
+        if selection == "random":
+            serial = clone(model).set_params(n_jobs=1).fit(a, y, sample_weight=w)
+            np.testing.assert_array_equal(model.mse_path_, serial.mse_path_)
+            np.testing.assert_array_equal(model.coef_, serial.coef_)
 
 
 @pytest.mark.parametrize("name", [

@@ -686,7 +686,14 @@ class TweedieRegressor(_Generalized):
         self.power, self.link = power, link
 
 
+_Seed = int | np.integer[Any] | np.random.RandomState | None
+_Selection = Literal["cyclic", "random"]
+
+
 class _Coordinate(_Linear):
+    # Defaults also apply to wrappers saved before feature order was configurable.
+    selection: _Selection = "cyclic"
+    random_state: _Seed = None
     _joint = False
     _independent = False
     _target_multi_output = property(lambda self: self._joint or self._independent)
@@ -694,6 +701,16 @@ class _Coordinate(_Linear):
     n_iter_: int | list[int]
     dual_gap_: float | NDArray[np.float64]
     converged_: bool
+
+    def _order_seed(self) -> int | None:
+        if not isinstance(self.selection, str) or self.selection not in ("cyclic", "random"):
+            raise ValueError("selection must be 'cyclic' or 'random'")
+        if self.selection == "random":
+            return _seed(self.random_state)
+        # Validate integer seeds even when cyclic updates need no draws.
+        if self.random_state is not None and not isinstance(self.random_state, np.random.RandomState):
+            _seed(self.random_state)
+        return None
 
     def _inputs(self, X, y, sample_weight):
         y = _real_array(y)
@@ -732,30 +749,37 @@ class _Coordinate(_Linear):
 
 
 class ElasticNet(_Coordinate):
-    """Cyclic coordinate descent with independent L1 and L2 penalties per target."""
+    """Independent L1 and L2 penalties per target.
+
+    With selection="random", each sweep draws one feature per column with
+    replacement. An integer random_state repeats the order on every fit.
+    """
     _sparse_input = True
     _independent = True
-    _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol", "positive")
+    _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol",
+                                "positive", "random_state", "selection")
 
     def __init__(self, alpha: float = 1.0, *, l1_ratio: float = 0.5, fit_intercept: bool = True,
-                 max_iter: int = 1000, tol: float = 1e-4, positive: bool = False) -> None:
+                 max_iter: int = 1000, tol: float = 1e-4, positive: bool = False,
+                 random_state: _Seed = None, selection: _Selection = "cyclic") -> None:
         self.alpha = alpha
         self.l1_ratio = l1_ratio
         self.fit_intercept = fit_intercept
         self.max_iter = max_iter
         self.tol = tol
         self.positive = positive
+        self.random_state, self.selection = random_state, selection
 
     def fit(self: _Net, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _Net:
         x, targets, w = self._inputs(X, y, sample_weight)
         settings = (self.alpha, self.l1_ratio, self.fit_intercept,
                     _integer(self.max_iter, "max_iter", 1), self.tol)
         if self._joint:
-            fit = _native.Joint.coordinate(x, targets, settings, w)
+            fit = _native.Joint.coordinate(x, targets, settings, w, self._order_seed())
             return self._finish(x, fit)
         column = targets.ndim == 2 and targets.shape[1] == 1
         fit = _native.Linear.coordinate(x, targets[:, 0] if column else targets,
-                                        settings + (self.positive,), w)
+                                        settings + (self.positive,), w, self._order_seed())
         self._finish(x, fit)
         # A single target column has scalar diagnostics and vector predictions.
         if column and self.fit_intercept:
@@ -766,38 +790,43 @@ class ElasticNet(_Coordinate):
 
 
 class Lasso(ElasticNet):
-    """Cyclic L1-penalized regression with dense or compressed sparse inputs."""
+    """L1-penalized regression with cyclic or random feature updates."""
     _sparse_input = True
-    _params = ("alpha", "fit_intercept", "max_iter", "tol", "positive")
+    _params = ("alpha", "fit_intercept", "max_iter", "tol", "positive", "random_state", "selection")
 
     def __init__(self, alpha: float = 1.0, *, fit_intercept: bool = True, max_iter: int = 1000,
-                 tol: float = 1e-4, positive: bool = False) -> None:
+                 tol: float = 1e-4, positive: bool = False, random_state: _Seed = None,
+                 selection: _Selection = "cyclic") -> None:
         super().__init__(alpha, l1_ratio=1.0, fit_intercept=fit_intercept,
-                         max_iter=max_iter, tol=tol, positive=positive)
+                         max_iter=max_iter, tol=tol, positive=positive,
+                         random_state=random_state, selection=selection)
 
 
 class MultiTaskElasticNet(ElasticNet):
     """Joint regression with a feature-wise Euclidean norm penalty."""
     _sparse_input = True
-    _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol")
+    _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol",
+                                "random_state", "selection")
     _joint = True
     n_iter_: int
     dual_gap_: float
 
     def __init__(self, alpha: float = 1., *, l1_ratio: float = .5, fit_intercept: bool = True,
-                 max_iter: int = 1000, tol: float = 1e-4) -> None:
+                 max_iter: int = 1000, tol: float = 1e-4, random_state: _Seed = None,
+                 selection: _Selection = "cyclic") -> None:
         super().__init__(alpha, l1_ratio=l1_ratio, fit_intercept=fit_intercept,
-                         max_iter=max_iter, tol=tol)
+                         max_iter=max_iter, tol=tol, random_state=random_state, selection=selection)
 
 
 class MultiTaskLasso(MultiTaskElasticNet):
     """Select a shared set of features across related targets."""
     _sparse_input = True
-    _params = ("alpha", "fit_intercept", "max_iter", "tol")
+    _params = ("alpha", "fit_intercept", "max_iter", "tol", "random_state", "selection")
 
     def __init__(self, alpha: float = 1., *, fit_intercept: bool = True, max_iter: int = 1000,
-                 tol: float = 1e-4) -> None:
-        super().__init__(alpha, l1_ratio=1., fit_intercept=fit_intercept, max_iter=max_iter, tol=tol)
+                 tol: float = 1e-4, random_state: _Seed = None, selection: _Selection = "cyclic") -> None:
+        super().__init__(alpha, l1_ratio=1., fit_intercept=fit_intercept, max_iter=max_iter, tol=tol,
+                         random_state=random_state, selection=selection)
 
 
 class ElasticNetCV(_Coordinate):
@@ -811,14 +840,17 @@ class ElasticNetCV(_Coordinate):
     dual_gap_: float
     _params: tuple[str, ...] = (
         "l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "positive", "n_jobs",
+        "random_state", "selection",
     )
 
     def __init__(self, *, l1_ratio: ArrayLike = .5, eps: float = 1e-3, alphas: ArrayLike = 100,
                  fit_intercept: bool = True, max_iter: int = 1000, tol: float = 1e-4, cv: Any = None,
-                 positive: bool = False, n_jobs: int | None = None) -> None:
+                 positive: bool = False, n_jobs: int | None = None, random_state: _Seed = None,
+                 selection: _Selection = "cyclic") -> None:
         self.l1_ratio, self.eps, self.alphas = l1_ratio, eps, alphas
         self.fit_intercept, self.max_iter, self.tol = fit_intercept, max_iter, tol
         self.cv, self.positive, self.n_jobs = cv, positive, n_jobs
+        self.random_state, self.selection = random_state, selection
 
     def fit(self: _NetCV, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None,
             *, groups: ArrayLike | None = None) -> _NetCV:
@@ -834,7 +866,7 @@ class ElasticNetCV(_Coordinate):
             raise ValueError("Expected one-dimensional penalty grids")
         count = _integer(self.alphas, "alphas", 1) if auto else 0
         grid = (ratios.tolist(), None if fixed is None else fixed.tolist(), count, self.eps)
-        fit, alpha, ratio, grids, scores = _native.coordinate_path(x, y, grid, settings, w)
+        fit, alpha, ratio, grids, scores = _native.coordinate_path(x, y, grid, settings, w, self._order_seed())
         self._finish(x, fit)
         self.alpha_ = alpha
         if "l1_ratio" in self._params:
@@ -851,13 +883,16 @@ class LassoCV(ElasticNetCV):
     https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
     """
     _sparse_input = True
-    _params = ("eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "positive", "n_jobs")
+    _params = ("eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "positive", "n_jobs",
+               "random_state", "selection")
 
     def __init__(self, *, eps: float = 1e-3, alphas: ArrayLike = 100, fit_intercept: bool = True,
                  max_iter: int = 1000, tol: float = 1e-4, cv: Any = None, positive: bool = False,
-                 n_jobs: int | None = None) -> None:
+                 n_jobs: int | None = None, random_state: _Seed = None,
+                 selection: _Selection = "cyclic") -> None:
         super().__init__(l1_ratio=1., eps=eps, alphas=alphas, fit_intercept=fit_intercept,
-                         max_iter=max_iter, tol=tol, cv=cv, positive=positive, n_jobs=n_jobs)
+                         max_iter=max_iter, tol=tol, cv=cv, positive=positive, n_jobs=n_jobs,
+                         random_state=random_state, selection=selection)
 
 
 class MultiTaskElasticNetCV(ElasticNetCV):
@@ -867,14 +902,17 @@ class MultiTaskElasticNetCV(ElasticNetCV):
     https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
     """
     _sparse_input = True
-    _params: tuple[str, ...] = ("l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "n_jobs")
+    _params: tuple[str, ...] = ("l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol",
+                                "cv", "n_jobs", "random_state", "selection")
     _joint = True
 
     def __init__(self, *, l1_ratio: ArrayLike = .5, eps: float = 1e-3, alphas: ArrayLike = 100,
                  fit_intercept: bool = True, max_iter: int = 1000, tol: float = 1e-4,
-                 cv: Any = None, n_jobs: int | None = None) -> None:
+                 cv: Any = None, n_jobs: int | None = None, random_state: _Seed = None,
+                 selection: _Selection = "cyclic") -> None:
         super().__init__(l1_ratio=l1_ratio, eps=eps, alphas=alphas, fit_intercept=fit_intercept,
-                         max_iter=max_iter, tol=tol, cv=cv, n_jobs=n_jobs)
+                         max_iter=max_iter, tol=tol, cv=cv, n_jobs=n_jobs,
+                         random_state=random_state, selection=selection)
 
 
 class MultiTaskLassoCV(MultiTaskElasticNetCV):
@@ -884,12 +922,14 @@ class MultiTaskLassoCV(MultiTaskElasticNetCV):
     https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
     """
     _sparse_input = True
-    _params = ("eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "n_jobs")
+    _params = ("eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "n_jobs", "random_state", "selection")
 
     def __init__(self, *, eps: float = 1e-3, alphas: ArrayLike = 100, fit_intercept: bool = True,
-                 max_iter: int = 1000, tol: float = 1e-4, cv: Any = None, n_jobs: int | None = None) -> None:
+                 max_iter: int = 1000, tol: float = 1e-4, cv: Any = None, n_jobs: int | None = None,
+                 random_state: _Seed = None, selection: _Selection = "cyclic") -> None:
         super().__init__(l1_ratio=1., eps=eps, alphas=alphas, fit_intercept=fit_intercept,
-                         max_iter=max_iter, tol=tol, cv=cv, n_jobs=n_jobs)
+                         max_iter=max_iter, tol=tol, cv=cv, n_jobs=n_jobs,
+                         random_state=random_state, selection=selection)
 
 
 def _targets(y, *, single=False):

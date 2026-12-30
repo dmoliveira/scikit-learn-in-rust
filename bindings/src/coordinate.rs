@@ -2,8 +2,13 @@ use super::{Linear, X, Y, features::Input, folds::Cv, invalid};
 use numpy::{IntoPyArray, PyArray1, PyArray2, ToPyArray};
 use pyo3::prelude::*;
 use sklearn_rust::linear_model::{
-    AlphaGrid, ElasticNetCV, MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskFit, PathOptions,
+    AlphaGrid, CoordinateOrder, ElasticNetCV, MultiTaskElasticNet, MultiTaskElasticNetCV,
+    MultiTaskFit, PathOptions,
 };
+
+pub(super) fn order(seed: Option<u32>) -> CoordinateOrder {
+    seed.map_or(CoordinateOrder::Cyclic, CoordinateOrder::Random)
+}
 
 #[pyclass(frozen)]
 pub struct Joint(MultiTaskFit);
@@ -25,6 +30,7 @@ impl Joint {
         y: X<'_>,
         settings: (f64, f64, bool, usize, f64),
         weights: Option<Y<'_>>,
+        seed: Option<u32>,
     ) -> PyResult<Diagnostics<Self>> {
         let (alpha, ratio, intercept, steps, tol) = settings;
         let cfg = MultiTaskElasticNet::new()
@@ -35,12 +41,9 @@ impl Joint {
             .with_tol(tol);
         let y = y.as_array().to_owned();
         let w = weights.map(|w| w.as_array().to_owned());
-        py.detach(|| match w {
-            Some(w) => cfg.fit_with_sample_weight(x.view(), &y, &w),
-            None => cfg.fit(x.view(), &y),
-        })
-        .map(joint)
-        .map_err(invalid)
+        py.detach(|| cfg.fit_with_order(x.view(), &y, w.as_ref(), order(seed)))
+            .map(joint)
+            .map_err(invalid)
     }
 
     fn parameters<'py>(&self, py: Python<'py>) -> Parameters<'py> {
@@ -73,6 +76,7 @@ pub fn coordinate_path<'py>(
     grid: Grid,
     settings: Settings<'_>,
     weights: Option<Y<'_>>,
+    seed: Option<u32>,
 ) -> PyResult<Selection<'py>> {
     let (l1_ratios, fixed, count, eps) = grid;
     let (cv, parallel_folds, fit_intercept, max_iter, tol, positive) = settings;
@@ -95,11 +99,7 @@ pub fn coordinate_path<'py>(
             positive,
         };
         let result = py
-            .detach(|| match (splits, w.as_ref()) {
-                (Some(rows), w) => cfg.fit_with_splits(x.view(), &y, rows, w),
-                (None, Some(w)) => cfg.fit_with_sample_weight(x.view(), &y, w),
-                (None, None) => cfg.fit(x.view(), &y),
-            })
+            .detach(|| cfg.fit_with_order(x.view(), &y, splits, w.as_ref(), order(seed)))
             .map_err(invalid)?;
         let m = result.fit;
         let fit = (Linear(m.model), m.n_iter, m.dual_gap, m.converged);
@@ -116,11 +116,7 @@ pub fn coordinate_path<'py>(
         let y = y.extract::<X<'_>>()?.as_array().to_owned();
         let cfg = MultiTaskElasticNetCV { options, l1_ratios };
         let result = py
-            .detach(|| match (splits, w.as_ref()) {
-                (Some(rows), w) => cfg.fit_with_splits(x.view(), &y, rows, w),
-                (None, Some(w)) => cfg.fit_with_sample_weight(x.view(), &y, w),
-                (None, None) => cfg.fit(x.view(), &y),
-            })
+            .detach(|| cfg.fit_with_order(x.view(), &y, splits, w.as_ref(), order(seed)))
             .map_err(invalid)?;
         (
             joint(result.fit).into_pyobject(py)?.into_any(),

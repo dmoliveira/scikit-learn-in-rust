@@ -1,5 +1,5 @@
 //! Select L1 and L2 penalties using weighted K-fold or explicit validation.
-use super::{CoordinateFit, ElasticNet, MultiTaskFit, Solver, design::weights};
+use super::{CoordinateFit, CoordinateOrder, ElasticNet, MultiTaskFit, Solver, design::weights};
 use crate::{
     Axis, Matrix, Result, Vector,
     csr::Features,
@@ -149,6 +149,7 @@ struct Validation<'a> {
     weight: Option<Vector>,
     options: &'a PathOptions,
     positive: bool,
+    order: CoordinateOrder,
 }
 
 impl Validation<'_> {
@@ -216,8 +217,9 @@ impl Validation<'_> {
                 solver.coef.fill(0.);
                 solver.residual.assign(initial.as_ref().unwrap());
             }
+            let mut seeds = self.order.seeds();
             for &a in alphas {
-                solver.solve(self.config(a, *ratio))?;
+                solver.solve(self.config(a, *ratio), seeds.next())?;
                 errors.push(self.loss(&solver, test.clone())?);
             }
         }
@@ -309,7 +311,7 @@ impl Validation<'_> {
         let (_, alpha, l1_ratio) = best;
         let fit = full
             .map_or_else(prepare, Ok)?
-            .fit(self.config(alpha, l1_ratio))?;
+            .fit(self.config(alpha, l1_ratio), self.order)?;
         Ok(CoordinateSelection {
             fit,
             alpha,
@@ -320,23 +322,22 @@ impl Validation<'_> {
 }
 
 impl PathOptions {
-    fn select(
-        &self,
-        x: Features<'_>,
-        y: ArrayView2<'_, f64>,
+    fn validation<'a>(
+        &'a self,
+        x: Features<'a>,
+        y: ArrayView2<'a, f64>,
         w: Option<&Vector>,
         positive: bool,
-        ratios: &[f64],
-        splits: Option<&[Split]>,
-    ) -> Result<CoordinateSelection<MultiTaskFit>> {
-        Validation {
+        order: CoordinateOrder,
+    ) -> Result<Validation<'a>> {
+        Ok(Validation {
             x,
             y,
             weight: weights(w, y.nrows())?,
             options: self,
             positive,
-        }
-        .select(ratios, splits)
+            order,
+        })
     }
 }
 
@@ -351,7 +352,7 @@ macro_rules! methods {
                 x: impl Into<Features<'a>>,
                 y: &$target,
             ) -> Result<CoordinateSelection<$fit>> {
-                self.train(x.into(), y, None, None)
+                self.fit_with_order(x, y, None, None, CoordinateOrder::Cyclic)
             }
             pub fn fit_with_sample_weight<'a>(
                 &self,
@@ -359,7 +360,7 @@ macro_rules! methods {
                 y: &$target,
                 w: &Vector,
             ) -> Result<CoordinateSelection<$fit>> {
-                self.train(x.into(), y, Some(w), None)
+                self.fit_with_order(x, y, None, Some(w), CoordinateOrder::Cyclic)
             }
             /// Use the supplied training and validation rows instead of `options.cv`.
             pub fn fit_with_splits<'a>(
@@ -369,7 +370,21 @@ macro_rules! methods {
                 splits: &[Split],
                 weights: Option<&Vector>,
             ) -> Result<CoordinateSelection<$fit>> {
-                self.train(x.into(), y, weights, Some(splits))
+                self.fit_with_order(x, y, Some(splits), weights, CoordinateOrder::Cyclic)
+            }
+            /// Choose the feature order for every fold and the full-data refit.
+            /// `None` for `splits` uses `options.cv`. Each fold and L1 ratio starts
+            /// from the same seed, with a new draw stream per descending penalty.
+            /// The final refit restarts the seed, just like a standalone fit.
+            pub fn fit_with_order<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &$target,
+                splits: Option<&[Split]>,
+                weights: Option<&Vector>,
+                order: CoordinateOrder,
+            ) -> Result<CoordinateSelection<$fit>> {
+                self.train(x.into(), y, weights, splits, order)
             }
         }
     };
@@ -387,15 +402,12 @@ impl ElasticNetCV {
         y: &Vector,
         w: Option<&Vector>,
         splits: Option<&[Split]>,
+        order: CoordinateOrder,
     ) -> Result<CoordinateSelection<CoordinateFit>> {
-        let m = self.options.select(
-            x,
-            y.view().insert_axis(Axis(1)),
-            w,
-            self.positive,
-            &self.l1_ratios,
-            splits,
-        )?;
+        let m = self
+            .options
+            .validation(x, y.view().insert_axis(Axis(1)), w, self.positive, order)?
+            .select(&self.l1_ratios, splits)?;
         Ok(CoordinateSelection {
             fit: m.fit.single(),
             alpha: m.alpha,
@@ -412,13 +424,14 @@ impl LassoCV {
         y: &Vector,
         w: Option<&Vector>,
         splits: Option<&[Split]>,
+        order: CoordinateOrder,
     ) -> Result<CoordinateSelection<CoordinateFit>> {
         ElasticNetCV {
             options: self.options.clone(),
             positive: self.positive,
             l1_ratios: vec![1.],
         }
-        .train(x, y, w, splits)
+        .train(x, y, w, splits, order)
     }
 }
 
@@ -429,9 +442,11 @@ impl MultiTaskElasticNetCV {
         y: &Matrix,
         w: Option<&Vector>,
         splits: Option<&[Split]>,
+        order: CoordinateOrder,
     ) -> Result<CoordinateSelection<MultiTaskFit>> {
         self.options
-            .select(x, y.view(), w, false, &self.l1_ratios, splits)
+            .validation(x, y.view(), w, false, order)?
+            .select(&self.l1_ratios, splits)
     }
 }
 
@@ -442,7 +457,10 @@ impl MultiTaskLassoCV {
         y: &Matrix,
         w: Option<&Vector>,
         splits: Option<&[Split]>,
+        order: CoordinateOrder,
     ) -> Result<CoordinateSelection<MultiTaskFit>> {
-        self.options.select(x, y.view(), w, false, &[1.], splits)
+        self.options
+            .validation(x, y.view(), w, false, order)?
+            .select(&[1.], splits)
     }
 }
