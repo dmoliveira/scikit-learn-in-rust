@@ -133,6 +133,87 @@ fn repeated_eigenvalues_define_a_subspace_and_shrinkage_restores_rank() -> Resul
 }
 
 #[test]
+fn near_tied_cut_reports_the_gap_even_when_the_retained_eigenvalue_is_unchanged() -> Result<()> {
+    let y = array![4, 9];
+    let query = array![[99., 0.], [0., 1.]];
+    let mut log_power = Vec::new();
+    for eps in [1e-9, -1e-9] {
+        let a = array![[0.5 + eps, 0.], [0., 0.5 - eps]];
+        let b = array![[0.5 - eps, 0.], [0., 0.5 + eps]];
+        let rows = [a, b];
+        let fit = CommonSpatialPatterns::new(1).fit_covariances(&rows, &y, None)?;
+        let all = CommonSpatialPatterns::default().fit_covariances(&rows, &y, None)?;
+        let cuts: Vec<_> = fit.selection_boundaries().collect();
+        assert_eq!(cuts.len(), 1);
+        let cut = cuts[0];
+        assert_eq!((cut.kept_index, cut.dropped_index), (0, 1));
+        assert_eq!(cut.kept_eigenvalue, fit.eigenvalues()[0]);
+        assert_eq!(cut.dropped_eigenvalue, all.eigenvalues()[1]);
+        assert!((cut.gap() - 2e-9).abs() < 1e-14);
+        log_power.push(fit.transform_covariances(std::slice::from_ref(&query))?[[0, 0]]);
+    }
+    assert!((log_power[0] - log_power[1] - 99_f64.ln()).abs() < 1e-10);
+
+    let identity = Matrix::eye(2);
+    let tied =
+        CommonSpatialPatterns::new(1).fit_covariances(&[identity.clone(), identity], &y, None)?;
+    let cuts: Vec<_> = tied.selection_boundaries().collect();
+    assert_eq!(cuts.len(), 1);
+    assert_eq!(cuts[0].gap(), 0.);
+    Ok(())
+}
+
+#[test]
+fn cuts_follow_spectral_order_for_trial_and_covariance_fits() -> Result<()> {
+    let a = array![7., 6., 4., 2., 1.];
+    let b = array![1., 2., 4., 6., 7.];
+    let y = array![4, 9];
+    let covariances = [Matrix::from_diag(&a), Matrix::from_diag(&b)];
+    let trials = covariances.each_ref().map(|covariance| {
+        let width = covariance.ncols();
+        Matrix::from_shape_fn((2 * width, width), |(i, j)| {
+            if i / 2 == j {
+                let sample = (width as f64 * covariance[[j, j]]).sqrt();
+                if i % 2 == 0 { sample } else { -sample }
+            } else {
+                0.
+            }
+        })
+    });
+    let all = CommonSpatialPatterns::default().fit_covariances(&covariances, &y, None)?;
+    for (order, n, expected) in [
+        (CspOrder::Descending, 3, &[(2, 3)][..]),
+        (CspOrder::Alternating, 1, &[(0, 1)][..]),
+        (CspOrder::Alternating, 2, &[(0, 1), (4, 3)][..]),
+        (CspOrder::Alternating, 3, &[(1, 2), (4, 3)][..]),
+        (CspOrder::Alternating, 4, &[(1, 2), (3, 2)][..]),
+        (CspOrder::Alternating, 5, &[][..]),
+        (CspOrder::Descending, 5, &[][..]),
+    ] {
+        let cfg = CommonSpatialPatterns {
+            order,
+            ..CommonSpatialPatterns::new(n)
+        };
+        let trial_fit = cfg.fit(&trials, &y, None)?;
+        let covariance_fit = cfg.fit_covariances(&covariances, &y, None)?;
+        for model in [trial_fit, covariance_fit] {
+            let cuts: Vec<_> = model.selection_boundaries().collect();
+            assert_eq!(cuts.len(), expected.len());
+            for (cut, &(kept, dropped)) in cuts.iter().zip(expected) {
+                assert_eq!((cut.kept_index, cut.dropped_index), (kept, dropped));
+                assert!((cut.kept_eigenvalue - all.eigenvalues()[kept]).abs() < 1e-12);
+                assert!((cut.dropped_eigenvalue - all.eigenvalues()[dropped]).abs() < 1e-12);
+                assert!(cut.gap() >= 0.125 - 1e-12);
+            }
+        }
+    }
+    let one_channel =
+        CommonSpatialPatterns::new(1).fit_covariances(&[array![[1.]], array![[2.]]], &y, None)?;
+    assert_eq!(one_channel.selection_boundaries().count(), 0);
+    Ok(())
+}
+
+#[test]
 fn unit_trace_retains_large_and_small_signals() -> Result<()> {
     let y = array![0, 1];
     let u = array![[1., 1.], [-1., -1.]];
