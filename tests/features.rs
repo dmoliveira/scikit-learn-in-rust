@@ -108,6 +108,151 @@ fn windows_count_characters_and_join_only_retained_words() -> Result<()> {
 }
 
 #[test]
+fn literal_rows_match_analyzed_documents_bit_for_bit() -> Result<()> {
+    let docs = [
+        "École AND cafe\u{301}  🤍",
+        "猫\t東京\n dog",
+        "",
+        " \n\t ",
+        "cat dog dog",
+    ];
+    for analyzer in [HashAnalyzer::Word, HashAnalyzer::Char, HashAnalyzer::CharWb] {
+        for binary in [false, true] {
+            for norm in [
+                None,
+                Some(preprocessing::Norm::L1),
+                Some(preprocessing::Norm::L2),
+                Some(preprocessing::Norm::Max),
+            ] {
+                let options = HashingOptions {
+                    analyzer,
+                    binary,
+                    norm,
+                    ngram_range: (1, 3),
+                    stop_words: ["and".to_owned()].into(),
+                    ..Default::default()
+                };
+                let hasher = HashingVectorizer(23);
+                let expected = hasher.transform_sparse_with(docs, options.clone())?;
+                let mut stream = hasher.stream(options.clone())?;
+                for doc in docs {
+                    let mut buffer = options.analyze(doc)?;
+                    stream.push_tokens(buffer.iter());
+                    buffer.clear();
+                }
+                let actual = stream.finish()?;
+                assert_eq!(actual.shape(), expected.shape());
+                let (ap, ai, av) = actual.into_parts();
+                let (bp, bi, bv) = expected.into_parts();
+                assert_eq!((ap, ai), (bp, bi));
+                assert!(av.iter().zip(&bv).all(|(a, b)| a.to_bits() == b.to_bits()));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn literal_tokens_keep_boundaries_and_postprocess_signed_occupancy() -> Result<()> {
+    let rows: [&[&str]; 5] = [
+        &["glass lid", "C++", "C++"],
+        &["glass", "lid", "C"],
+        &["🤍", "cafe\u{301}"],
+        &[],
+        &["dog", "cat"],
+    ];
+    for alternate_sign in [false, true] {
+        let mut stream = HashingVectorizer(1024).stream(HashingOptions {
+            analyzer: HashAnalyzer::CharWb,
+            alternate_sign,
+            stop_words: ["glass".to_owned()].into(),
+            norm: None,
+            ..Default::default()
+        })?;
+        for row in rows {
+            stream.push_tokens(row.iter().copied());
+        }
+        let actual = stream.finish()?;
+        assert!(!actual.row(0).eq(actual.row(1)));
+        assert_eq!(actual.row(3).count(), 0);
+        let reference = FeatureHasher(1024).transform_pairs(
+            rows.iter().map(|row| row.iter().map(|term| (*term, 1.))),
+            alternate_sign,
+        )?;
+        assert_eq!(actual.shape(), reference.shape());
+        assert_eq!(actual.into_parts(), reference.into_parts());
+    }
+    for (binary, expected) in [(false, 0.), (true, 1.)] {
+        let mut stream = HashingVectorizer(1).stream(HashingOptions {
+            binary,
+            norm: None,
+            ..Default::default()
+        })?;
+        stream.push_tokens(["dog", "cat"]);
+        stream.push_tokens([] as [&str; 0]);
+        assert_eq!(
+            stream.finish()?.into_parts(),
+            (vec![0, 1, 1], vec![0], vec![expected])
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn documents_and_literal_rows_share_the_same_row_normalization() -> Result<()> {
+    use preprocessing::Norm;
+
+    let docs = ["dog cat cat", "", "MAT  mat glass", ""];
+    let literal: [&[&str]; 4] = [
+        &[],
+        &["glass lid", "C++", "C++", "cat"],
+        &[],
+        &["dog", "dog", "cat"],
+    ];
+    for norm in [Norm::L1, Norm::L2, Norm::Max] {
+        let options = HashingOptions {
+            norm: Some(norm),
+            ..Default::default()
+        };
+        let mut stream = HashingVectorizer(127).stream(options.clone())?;
+        let mut terms = Vec::new();
+        for (i, (doc, tokens)) in docs.into_iter().zip(literal).enumerate() {
+            if i % 2 == 0 {
+                stream.push(doc);
+                terms.push(options.analyze(doc)?);
+            } else {
+                stream.push_tokens(tokens.iter().copied());
+                terms.push(tokens.iter().map(|s| (*s).to_owned()).collect());
+            }
+        }
+        stream.push_tokens([] as [&str; 0]);
+        terms.push(vec![]);
+        let expected = FeatureHasher(127).transform_pairs(
+            terms
+                .iter()
+                .map(|row| row.iter().map(|word| (word.as_str(), 1.))),
+            true,
+        )?;
+        let (p, c, mut v) = expected.into_parts();
+        for row in p.windows(2) {
+            let values = &mut v[row[0]..row[1]];
+            let scale = match norm {
+                Norm::L1 => values.iter().map(|v| v.abs()).sum::<f64>(),
+                Norm::L2 => values.iter().fold(0_f64, |s, &v| s.hypot(v)),
+                Norm::Max => values.iter().map(|v| v.abs()).fold(0., f64::max),
+            };
+            if scale > 0. {
+                values.iter_mut().for_each(|v| *v /= scale);
+            }
+        }
+        let (actual_p, actual_c, values) = stream.finish()?.into_parts();
+        assert_eq!((actual_p, actual_c), (p, c));
+        assert!(values.iter().zip(v).all(|(a, b)| (a - b).abs() < 1e-15));
+    }
+    Ok(())
+}
+
+#[test]
 fn dictionary_matches_only_training_keys_and_retains_stored_zeros() -> Result<()> {
     let model = DictVectorizer::fit(&[
         Record::from([("z".into(), 1.), ("a".into(), 2.)]),

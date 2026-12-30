@@ -105,6 +105,12 @@ the built-in windows with float64 output. Custom token streams and other
 dtypes use `FeatureHasher`, which also buffers the contributions until
 they can be cast and combined.
 
+If your application already chose the final terms, use `push_tokens` on
+the Rust document stream. For example, `push_tokens(["glass lid", "C++"])`
+hashes two literal names without lowercasing or splitting them. You can
+mix these rows with `push` in the same stream. Sign alternation, binary
+occupancy, and row normalization apply to both.
+
 ## Where does rounding happen?
 
 Python defaults to numeric mappings and CSR output. With `input_type="pair"`
