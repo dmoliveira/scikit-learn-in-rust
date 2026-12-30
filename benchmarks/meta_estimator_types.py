@@ -60,7 +60,13 @@ class Sparse(Protocol):
     def tocsr(self) -> object: ...
 
 
-def check_sparse(x: Sparse, y: NDArray[np.intp]) -> None:
+def check_sparse(x: Sparse, y: NDArray[np.intp], memberships: Sparse) -> None:
+    indicator = OneVsRestClassifier(LogisticRegression()).fit(x, memberships).predict(x)
+    if isinstance(indicator, np.ndarray):
+        assert_type(indicator, NDArray[np.generic])
+    else:
+        assert_type(indicator.format, Literal["csr"])
+        assert_type(indicator.nnz, int)
     assert_type(Pairs(LogisticRegression()).fit(x, y).predict(x), NDArray[Any])
     assert_type(Forecasts(Ridge()).fit(x, y).predict(x), NDArray[Any])
     assert_type(Dual().fit(x, y).predict(x), NDArray[np.float64])
@@ -123,8 +129,14 @@ def check() -> None:
 
     rest = assert_type(OneVsRestClassifier(inner, verbose=0, n_jobs=2).fit(x, y), OneVsRestClassifier)
     assert_type(rest.classes_, NDArray[Any])
-    assert_type(rest.predict(q), NDArray[Any])
+    result = rest.predict(q)
+    assert isinstance(result, np.ndarray) and result.shape == (8,)
     assert_type(rest.predict_proba(q), NDArray[Any])
+    memberships = assert_type(rest.fit(x, binary), OneVsRestClassifier)
+    assert_type(memberships.multilabel_, bool)
+    assert_type(memberships.n_classes_, int)
+    assert_type(memberships.score(x, binary), float)
+    assert memberships.decision_function(q).shape == (8, 2)
     pairs = assert_type(Pairs(inner, n_jobs=np.int64(2)).set_params(n_jobs=1).fit(x, y), Pairs)
     assert_type(pairs.decision_function(q), NDArray[np.float64])
     assert_type(pairs.predict(q), NDArray[Any])

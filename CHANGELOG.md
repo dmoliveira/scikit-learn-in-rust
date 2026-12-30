@@ -36,6 +36,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Rust `WeightedTargetMap::transform_with_priors` can shrink each query
   toward a different estimate using the original weighted category sums
   ([#859](https://github.com/dmoliveira/scikit-learn-in-rust/issues/859)).
+- `OneVsRestClassifier` accepts [sparse label indicators](src/multiclass/indicators.rs)
+  in Rust and Python. Each label keeps its own probability, including when
+  there are only two columns. Python also accepts dense indicators
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - `GradientBoostingClassifier` and `GradientBoostingRegressor` support
   finite CSR rows for fitting, leaf IDs and staged predictions in Rust
   and Python. The [iterators](tests/boosting.rs) retain the original

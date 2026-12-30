@@ -1,5 +1,6 @@
 use sklearn_rust::{
     Labels, Matrix, Result, array,
+    csr::{CsrMatrix, Features},
     dummy::DummyClassifier,
     linear_model::{LogisticRegression, RidgeClassifier},
     multiclass::{
@@ -63,6 +64,109 @@ fn multilabel_memberships_are_independent_and_allow_constant_columns() -> Result
     assert_eq!(m.score(&x, &array![[1, 0, 0], [1, 0, 0]])?, 0.5);
     assert!(ovr.fit_multilabel(&x, &array![[0], [2]]).is_err());
     assert!(m.predict(&array![[0., 1.]]).is_err());
+    Ok(())
+}
+
+#[test]
+fn sparse_memberships_keep_column_order_explicit_zeros_and_strict_ties() -> Result<()> {
+    let x = array![[-1.], [1.], [-2.], [2.]];
+    let y = array![[0, 1, 0, 0], [1, 1, 0, 1], [0, 1, 0, 1], [1, 1, 0, 1]];
+    let labels = CsrMatrix::new(
+        (4, 4),
+        vec![0, 2, 5, 7, 10],
+        vec![0, 1, 0, 1, 3, 1, 3, 0, 1, 3],
+        vec![0., 1., 1., 1., 1., 1., 1., 1., 1., 1.],
+    )?;
+    let base = OneVsRestClassifier::new(LogisticRegression::default());
+    let dense = base.fit_multilabel(&x, &y)?;
+    let sparse = base.fit_sparse_indicators(&x, &labels)?;
+    let q = array![[0.], [1.], [-1.]];
+    assert!(matches!(
+        sparse.estimators()[1],
+        BinaryModel::Constant(true)
+    ));
+    assert!(matches!(
+        sparse.estimators()[2],
+        BinaryModel::Constant(false)
+    ));
+    assert_eq!(dense.predict_proba(&q)?, sparse.predict_proba(&q)?);
+    assert_eq!(dense.decision_function(&q)?, sparse.decision_function(&q)?);
+    let predicted = dense.predict(&q)?.mapv(|v| v as f64);
+    for model in [&dense, &sparse] {
+        assert_eq!(model.predict_sparse_indicators(&q)?.to_dense(), predicted);
+        assert_eq!(
+            model.score_sparse_indicators(&x, &labels)?,
+            model.score(&x, &y)?
+        );
+    }
+    // A probability of one half is a negative prediction.
+    let prior =
+        OneVsRestClassifier::new(DummyClassifier::fit).fit_sparse_indicators(&x, &labels)?;
+    assert_eq!(prior.predict_proba(&q)?.row(0), array![0.5, 1., 0., 0.75]);
+    assert_eq!(
+        prior
+            .predict_sparse_indicators(&q)?
+            .row(0)
+            .collect::<Vec<_>>(),
+        [(1, 1.), (3, 1.)]
+    );
+    assert_eq!(prior.score_sparse_indicators(&x, &labels)?, 0.25);
+    // Only row 2 has exactly the two predicted memberships.
+    let w = array![0., 2., 5., 1.];
+    assert_eq!(prior.score_with_sample_weight(&x, &y, &w)?, 5. / 8.);
+    assert_eq!(
+        prior.score_sparse_indicators_with_sample_weight(&x, &labels, &w)?,
+        5. / 8.
+    );
+    for invalid in [
+        array![1.],
+        array![0., 0., 0., 0.],
+        array![1., 2., 3., -1.],
+        array![1., 2., 3., f64::NAN],
+        array![0., f64::MAX, 0., f64::MAX],
+    ] {
+        assert!(prior.score_with_sample_weight(&x, &y, &invalid).is_err());
+        assert!(
+            prior
+                .score_sparse_indicators_with_sample_weight(&x, &labels, &invalid)
+                .is_err()
+        );
+    }
+    let mut invalid = y.clone();
+    invalid[[1, 2]] = 2;
+    assert!(prior.score(&x, &invalid).is_err());
+    let margin =
+        OneVsRestClassifier::new(RidgeClassifier::default()).fit_sparse_indicators(&x, &labels)?;
+    assert_eq!(margin.decision_function(&q)?[[0, 0]], 0.);
+    assert_eq!(margin.predict_sparse_indicators(&q)?.to_dense()[[0, 0]], 0.);
+    let bad = Features::from(&array![[0., 0.], [1., 0.], [1., 1.], [0., -1.]]).to_csr()?;
+    assert!(base.fit_sparse_indicators(&x, &bad).is_err());
+    assert!(base.fit_sparse_indicators(&q, &labels).is_err());
+    assert!(sparse.score_sparse_indicators(&x, &bad).is_err());
+    assert!(sparse.predict_sparse_indicators(&array![[0., 1.]]).is_err());
+    assert!(
+        sparse
+            .predict_sparse_indicators(&array![[f64::NAN]])
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn empty_labels_do_not_require_a_dense_membership_table() -> Result<()> {
+    // A dense usize target on a 64-bit host would occupy 8 GiB.
+    let (n, k) = (1 << 16, 1 << 14);
+    let x = Matrix::zeros((n, 1));
+    let labels = CsrMatrix::new((n, k), vec![0; n + 1], vec![], vec![])?;
+    let base = OneVsRestClassifier::new(DummyClassifier::fit);
+    let model = base.fit_sparse_indicators(&x, &labels)?;
+    let prediction = model.predict_sparse_indicators(&x)?;
+    assert_eq!(prediction.shape(), (n, k));
+    assert_eq!(prediction.nnz(), 0);
+    assert_eq!(model.score_sparse_indicators(&x, &labels)?, 1.);
+    let huge = CsrMatrix::new((n, usize::MAX), vec![0; n + 1], vec![], vec![])?;
+    assert!(base.fit_sparse_indicators(&x, &huge).is_err());
+    assert!(model.score_sparse_indicators(&x, &huge).is_err());
     Ok(())
 }
 

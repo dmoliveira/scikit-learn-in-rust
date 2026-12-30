@@ -119,12 +119,20 @@ pub mod native {
         predicted: &Labels,
         weights: &Vector,
     ) -> Result<f64> {
-        use crate::sample_weight::{self, Rules};
         validate(actual, predicted)?;
-        sample_weight::check(Some(weights), actual.len(), Rules::POSITIVE)?;
+        weighted_matches(actual.iter().zip(predicted).map(|(a, b)| a == b), weights)
+    }
+
+    /// Accumulate row matches directly, including sparse multilabel comparisons.
+    pub(crate) fn weighted_matches(
+        matches: impl ExactSizeIterator<Item = bool>,
+        weights: &Vector,
+    ) -> Result<f64> {
+        use crate::sample_weight::{self, Rules};
+        sample_weight::check(Some(weights), matches.len(), Rules::POSITIVE)?;
         let mut mass = [0.; 2];
-        for ((a, b), w) in actual.iter().zip(predicted).zip(weights) {
-            mass[usize::from(a == b)] += w;
+        for (correct, w) in matches.zip(weights) {
+            mass[usize::from(correct)] += w;
         }
         let total = mass[0] + mass[1];
         if !total.is_finite() {

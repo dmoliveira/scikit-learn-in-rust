@@ -2,14 +2,89 @@
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
+from scipy import sparse
 from sklearn.linear_model import RidgeClassifier
 from sklearn.multiclass import OneVsOneClassifier, OneVsRestClassifier, OutputCodeClassifier
+from sklearn.utils import get_tags
 
 import sklearn_rust as sr
 
 
 X = np.array([[1, 3], [1, 2], [-1, 3], [-2, 0], [0, 2], [3, -2]])
 Y = np.array([10, 10, 20, 20, 30, 30])
+
+
+@pytest.mark.parametrize("storage", [np.asarray, sparse.csr_matrix, sparse.coo_array])
+@pytest.mark.parametrize("margin", [False, True])
+def test_rest_two_indicators_are_independent_after_reload(storage, margin, restore):
+    x = sparse.csr_array([[-1.], [1.], [-2.], [2.]])
+    y = storage([[0, 1], [1, 1], [1, 0], [1, 1]])
+    base = sr.RidgeClassifier() if margin else sr.DummyClassifier(strategy="prior")
+    model = sr.OneVsRestClassifier(base, n_jobs=2)
+    assert not hasattr(model, "multilabel_") and not hasattr(model, "n_classes_")
+    assert get_tags(model).target_tags == get_tags(OneVsRestClassifier(base)).target_tags
+    ref = OneVsRestClassifier(base).fit(x, y)
+    model = restore(model.fit(x, y))
+    assert_array_equal(model.classes_, [0, 1])
+    assert model.multilabel_ and model.n_classes_ == len(model.estimators_) == 2
+    weights = [2., 3., 5., 7.]
+    if margin:
+        assert not hasattr(model, "predict_proba")
+        assert_allclose(model.decision_function(x), ref.decision_function(x))
+        assert model.decision_function(x).shape == (4, 2)
+    else:
+        assert not hasattr(model, "decision_function")
+        assert_array_equal(model.predict_proba(x), np.full((4, 2), .75))
+        assert model.score(x, y, weights) == 10 / 17
+    actual, expected = model.predict(x), ref.predict(x)
+    assert sparse.issparse(actual) == sparse.issparse(y)
+    if sparse.issparse(y):
+        assert actual.format == "csr"
+        actual, expected = actual.toarray(), expected.toarray()
+    assert_array_equal(actual, expected)
+    assert model.score(x, y, weights) == pytest.approx(ref.score(x, y, sample_weight=weights))
+    for target in (expected, sparse.csc_array(expected)):
+        assert model.score(x, target, weights) == 1.
+    for invalid in (np.zeros((3, 2)), np.zeros((4, 0)), [[0, 1], [1, 0], [0, 1], [2, 0]]):
+        with pytest.raises(ValueError):
+            model.fit(x, invalid)
+        with pytest.raises(ValueError):
+            model.score(x, invalid)
+    assert model.multilabel_
+    model.fit(x, np.array([1, 2, 1, 2])[:, None])
+    assert not model.multilabel_ and model.n_classes_ == 2
+    assert model.predict(x).shape == (4,) and len(model.estimators_) == 1
+    del model._multilabel, model._sparse_output  # Previously saved wrapper.
+    assert not model.multilabel_ and model.predict(x).shape == (4,)
+
+
+def test_rest_sparse_constants_ties_and_implicit_zeros(capsys):
+    x = np.array([[-1.], [1.]])
+    y = sparse.csc_array(([0., 1., 1., 1.], [0, 1, 0, 1], [0, 2, 4, 4]), shape=(2, 3))
+    model = sr.OneVsRestClassifier(sr.RidgeClassifier(), verbose=1).fit(x, y)
+    assert capsys.readouterr().err.count("fitted class") == 3
+    assert_array_equal(model.decision_function([[0.]]), [[0., 1., 0.]])
+    assert_array_equal(model.predict([[0.]]).toarray(), [[0, 1, 0]])
+    assert model.score(x, y) == 1. and y.nnz == 4
+    model.set_params(estimator=sr.DummyClassifier(strategy="prior")).fit(x, y)
+    assert_array_equal(model.predict_proba(x), [[.5, 1., 0.]] * 2)
+    assert_array_equal(model.predict(x).toarray(), [[0, 1, 0]] * 2)
+    for value in (-1, 2, .5, np.inf, np.nan, 1j):
+        with pytest.raises(ValueError, match="indicator"):
+            model.fit(x, sparse.csr_matrix([[1, 0], [value, 1]]))
+    duplicated = sparse.coo_matrix((np.array([1, 1], dtype=np.uint8), ([0, 0], [1, 1])), shape=(2, 3))
+    with pytest.raises(ValueError, match="indicator"):
+        model.fit(x, duplicated)
+    assert model.score(x, y) == .5
+
+
+def test_rest_sparse_indicators_stay_sparse_when_every_label_is_absent():
+    n, k = 1 << 15, 1 << 12
+    x = np.zeros((n, 1))
+    y = sparse.csr_matrix((n, k), dtype=bool)
+    model = sr.OneVsRestClassifier(sr.RidgeClassifier()).fit(x, y)
+    assert model.predict(x).nnz == 0
+    assert model.score(x, y) == 1.
 
 
 @pytest.mark.parametrize("jobs", [None, 2])
