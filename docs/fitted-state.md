@@ -153,6 +153,10 @@ The [round-trip tests](../tests/test_fitted_state.py) cover `pickle`,
 - `LinearRegression`, `Lasso`, `ElasticNet`, `RidgeClassifier` and
   `LogisticRegression` keep their fitted predictions. Binary decisions
   need one margin; multiclass decisions need one per class.
+  For independent `Lasso` and `ElasticNet` targets, Rust callers can
+  serialize `MultiCoordinateFit::model` as a `MultiLinearModel`.
+  Python [also saves the iteration counts and gaps](../tests/test_multi_coordinates.py).
+  A single target column still produces vector predictions in Python.
   Python `LogisticRegression` pickles from before `l1_ratio` reload with
   `l1_ratio=0` and `solver="auto"`; previously fitted models report
   `solver_="lbfgs"`. Pickles without a `warm_start` setting default to

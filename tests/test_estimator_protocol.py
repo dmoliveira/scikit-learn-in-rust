@@ -197,7 +197,7 @@ def test_tags_match_reference(name):
 @pytest.mark.parametrize("name", [
     "LinearRegression", "Ridge", "Lars", "LassoLars", "OrthogonalMatchingPursuit",
     "KernelRidge", "TransformedTargetRegressor", "MultiTaskElasticNet", "MultiTaskElasticNetCV",
-    "MultiTaskLasso", "MultiTaskLassoCV",
+    "MultiTaskLasso", "MultiTaskLassoCV", "ElasticNet", "Lasso", "RANSACRegressor",
 ])
 def test_regressor_target_shape_tags_match_actual_fits(name):
     from scipy import sparse
@@ -205,7 +205,7 @@ def test_regressor_target_shape_tags_match_actual_fits(name):
     rng = np.random.default_rng(162)
     x = rng.normal(size=(45, 5))
     y = x[:, [3, 0]] + [1., 3.]
-    model = getattr(rust, name)()
+    model = getattr(rust, name)(**({"random_state": 42} if name == "RANSACRegressor" else {}))
     tags = get_tags(model).target_tags
     expected = get_tags(REFERENCE[name]()).target_tags
     assert tags.multi_output == expected.multi_output is True

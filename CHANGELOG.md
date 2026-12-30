@@ -44,6 +44,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   `fit_multiple` and Python `fit`. Multi-output classifiers return one
   probability matrix per output. See the [example](tests/multi_trees.rs)
   (#162, #166).
+- `Lasso` and `ElasticNet` accept multiple targets in Rust and Python,
+  with a [separate convergence check](tests/multi_coordinates.rs) for
+  each column. Python also advertises the existing multi-output support
+  in `RANSACRegressor` (#162, #166).
 - Rust `LogisticRegression::fit_with_preconditioner` can center and scale
   search directions for binary CSR L2 fits. The experimental method reports
   the selected preconditioner and objective evaluation count

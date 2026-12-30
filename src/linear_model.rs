@@ -13,8 +13,8 @@ pub use pursuit::{
 mod coordinate;
 pub use coordinate::{
     AlphaGrid, CoordinateFit, CoordinateSelection, ElasticNet, ElasticNetCV, Lasso, LassoCV,
-    MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskFit, MultiTaskLasso, MultiTaskLassoCV,
-    PathOptions, PenaltyPath,
+    MultiCoordinateFit, MultiTaskElasticNet, MultiTaskElasticNetCV, MultiTaskFit, MultiTaskLasso,
+    MultiTaskLassoCV, PathOptions, PenaltyPath,
 };
 mod bayesian;
 pub use bayesian::{ARDRegression, BayesianFit, BayesianOptions, BayesianRidge};

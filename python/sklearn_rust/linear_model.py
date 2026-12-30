@@ -138,6 +138,7 @@ class QuantileRegressor(_Linear):
 class RANSACRegressor(_Regressor, _Estimator):
     """Random sample consensus with a weighted linear least-squares estimator."""
     _sparse_input = True
+    _target_multi_output = True
     _params = ("estimator", "min_samples", "residual_threshold", "max_trials", "max_skips",
                "stop_n_inliers", "stop_score", "stop_probability", "loss", "random_state")
 
@@ -648,32 +649,43 @@ class TweedieRegressor(_Generalized):
 
 class _Coordinate(_Linear):
     _joint = False
-    _target_multi_output = property(lambda self: self._joint)
+    _independent = False
+    _target_multi_output = property(lambda self: self._joint or self._independent)
     _target_single_output = property(lambda self: not self._joint)
-    n_iter_: int
-    dual_gap_: float
+    n_iter_: int | list[int]
+    dual_gap_: float | NDArray[np.float64]
     converged_: bool
 
     def _inputs(self, X, y, sample_weight):
-        y = _array(y)
-        if not self._joint and y.ndim == 2 and y.shape[1] == 1:
+        y = _real_array(y)
+        if not self._target_multi_output and y.ndim == 2 and y.shape[1] == 1:
             y = y[:, 0]
-        if y.ndim != (2 if self._joint else 1):
-            raise ValueError("Expected a target matrix" if self._joint else "Expected a target vector")
+        if self._joint and y.ndim != 2:
+            raise ValueError("Expected a target matrix")
+        if not self._target_multi_output and y.ndim != 1:
+            raise ValueError("Expected a target vector")
+        if y.ndim not in (1, 2) or not y.size:
+            raise ValueError("Expected a nonempty target vector or matrix")
         # Coordinate descent ignores a scalar (even 0); a vector must
         # normalize to mean one, so a vector of zeros is still invalid.
         if isinstance(sample_weight, Real):
             if not np.isfinite(float(sample_weight)):
                 raise ValueError("Expected a finite sample weight")
             sample_weight = None
-        w = None if sample_weight is None else _array(sample_weight)
+        w = None if sample_weight is None else _real_array(sample_weight)
         if w is not None and w.ndim != 1:
             raise ValueError("Expected one sample weight per row")
         return _features(X), y, w
 
     def _finish(self, x, fit):
         model, steps, gap, converged = fit
-        if not converged:
+        if isinstance(steps, list):
+            for j, ok in enumerate(converged):
+                if not ok:
+                    warnings.warn(f"Coordinate descent reached max_iter for output {j} "
+                                  f"with dual gap {gap[j]:.3g}", RuntimeWarning, stacklevel=3)
+            converged = all(converged)
+        elif not converged:
             warnings.warn(f"Coordinate descent reached max_iter with dual gap {gap:.3g}",
                           RuntimeWarning, stacklevel=3)
         self.n_iter_, self.dual_gap_, self.converged_ = steps, gap, converged
@@ -681,8 +693,9 @@ class _Coordinate(_Linear):
 
 
 class ElasticNet(_Coordinate):
-    """Cyclic coordinate descent for positive alpha and a mix of L1 and L2 penalties."""
+    """Cyclic coordinate descent with independent L1 and L2 penalties per target."""
     _sparse_input = True
+    _independent = True
     _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol", "positive")
 
     def __init__(self, alpha: float = 1.0, *, l1_ratio: float = 0.5, fit_intercept: bool = True,
@@ -695,14 +708,22 @@ class ElasticNet(_Coordinate):
         self.positive = positive
 
     def fit(self: _Net, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _Net:
-        x, y, w = self._inputs(X, y, sample_weight)
+        x, targets, w = self._inputs(X, y, sample_weight)
         settings = (self.alpha, self.l1_ratio, self.fit_intercept,
                     _integer(self.max_iter, "max_iter", 1), self.tol)
         if self._joint:
-            fit = _native.Joint.coordinate(x, y, settings, w)
-        else:
-            fit = _native.Linear.coordinate(x, y, settings + (self.positive,), w)
-        return self._finish(x, fit)
+            fit = _native.Joint.coordinate(x, targets, settings, w)
+            return self._finish(x, fit)
+        column = targets.ndim == 2 and targets.shape[1] == 1
+        fit = _native.Linear.coordinate(x, targets[:, 0] if column else targets,
+                                        settings + (self.positive,), w)
+        self._finish(x, fit)
+        # A single target column has scalar diagnostics and vector predictions.
+        if column and self.fit_intercept:
+            self.intercept_ = np.atleast_1d(self.intercept_)
+        elif not self.fit_intercept:
+            self.intercept_ = 0.
+        return self
 
 
 class Lasso(ElasticNet):
@@ -721,6 +742,8 @@ class MultiTaskElasticNet(ElasticNet):
     _sparse_input = True
     _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol")
     _joint = True
+    n_iter_: int
+    dual_gap_: float
 
     def __init__(self, alpha: float = 1., *, l1_ratio: float = .5, fit_intercept: bool = True,
                  max_iter: int = 1000, tol: float = 1e-4) -> None:
@@ -745,6 +768,8 @@ class ElasticNetCV(_Coordinate):
     https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#python-job-limits
     """
     _sparse_input = True
+    n_iter_: int
+    dual_gap_: float
     _params: tuple[str, ...] = (
         "l1_ratio", "eps", "alphas", "fit_intercept", "max_iter", "tol", "cv", "positive", "n_jobs",
     )

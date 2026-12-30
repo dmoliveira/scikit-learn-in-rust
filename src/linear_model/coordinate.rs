@@ -1,4 +1,4 @@
-use super::LinearModel;
+use super::{LinearModel, MultiLinearModel};
 use crate::{Axis, Matrix, Result, Vector, csr::Features};
 use std::ops::Deref;
 
@@ -82,6 +82,42 @@ impl Deref for CoordinateFit {
     }
 }
 
+/// One independent coordinate-descent solution per response. The model has
+/// one coefficient row per target. Diagnostics follow the same order.
+///
+/// ```
+/// use sklearn_rust::{array, linear_model::Lasso};
+/// let x = array![[-1.,0.], [1.,0.], [0.,-1.], [0.,1.]];
+/// let y = array![[-1.,-2.], [1.,2.], [0.,-1.], [0.,1.]];
+/// let fit = Lasso::new().with_alpha(0.125).fit_multiple(&x, &y, None)?;
+/// assert_eq!(fit.coef, array![[0.75,0.], [1.75,0.75]]);
+/// assert_eq!(fit.converged, [true, true]);
+/// assert_eq!(fit.predict(&array![[1.,1.]])?, array![[0.75,2.5]]);
+/// # Ok::<_, sklearn_rust::Error>(())
+/// ```
+#[derive(Debug)]
+pub struct MultiCoordinateFit {
+    pub model: MultiLinearModel,
+    pub n_iter: Vec<usize>,
+    pub dual_gap: Vector,
+    pub converged: Vec<bool>,
+}
+
+impl Deref for MultiCoordinateFit {
+    type Target = MultiLinearModel;
+    fn deref(&self) -> &Self::Target {
+        &self.model
+    }
+}
+
+impl MultiCoordinateFit {
+    /// Uniform mean of the per-target R² scores.
+    pub fn score<'a>(&self, x: impl Into<Features<'a>>, y: &Matrix) -> Result<f64> {
+        use crate::metrics::native::{RegressionMetric, RegressionStats};
+        RegressionStats::from_batch(y, &self.predict(x)?)?.score(RegressionMetric::R2)
+    }
+}
+
 #[derive(Debug)]
 pub struct MultiTaskFit {
     /// One row per target and one column per input feature.
@@ -155,6 +191,17 @@ impl Lasso {
     ) -> Result<CoordinateFit> {
         self.0.fit_with_sample_weight(x, y, w)
     }
+
+    /// Fit each target separately with the same L1 penalty and optional row weights.
+    /// Use [`MultiTaskLasso`] for a penalty that couples the targets.
+    pub fn fit_multiple<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Matrix,
+        weights: Option<&Vector>,
+    ) -> Result<MultiCoordinateFit> {
+        self.0.fit_multiple(x, y, weights)
+    }
 }
 
 impl ElasticNet {
@@ -180,6 +227,19 @@ impl ElasticNet {
     ) -> Result<CoordinateFit> {
         self.single(x.into(), y, Some(w))
     }
+
+    /// Fit a matrix of targets with independent penalties and stopping tests.
+    /// Dense and CSR inputs share a single prepared design across the solves.
+    /// Use [`MultiTaskElasticNet`] to penalize feature norms across targets.
+    pub fn fit_multiple<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Matrix,
+        weights: Option<&Vector>,
+    ) -> Result<MultiCoordinateFit> {
+        Solver::independent(x.into(), y, weights, *self)
+    }
+
     fn single(&self, x: Features<'_>, y: &Vector, w: Option<&Vector>) -> Result<CoordinateFit> {
         Ok(
             Solver::new(x, y.view().insert_axis(Axis(1)), w, self.fit_intercept)?
