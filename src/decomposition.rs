@@ -9,6 +9,7 @@ mod latent;
 mod nonnegative;
 mod projection;
 mod sparse_axes;
+mod spatial;
 mod topics;
 pub use coding::{CodingAlgorithm, SparseCoding};
 pub use dictionary::{DictionaryLearning, DictionaryMethod, LearnedDictionary};
@@ -21,6 +22,7 @@ pub use nonnegative::{MiniBatchNMF, NMF, NmfInit, NmfModel, NmfOptions, NmfSolve
 pub(crate) use projection::decompose;
 pub use projection::{IncrementalPCA, PCA, Projection, StreamingPCA, TruncatedSVD};
 pub use sparse_axes::{MiniBatchSparsePCA, SparseAxes, SparsePCA, SparseProjection};
+pub use spatial::{CommonSpatialPatterns, CspOrder, CspWeighting, FittedCommonSpatialPatterns};
 pub use topics::{LatentDirichletAllocation, TopicLearning, TopicModel};
 
 #[cfg(feature = "full")]

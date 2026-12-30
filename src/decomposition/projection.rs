@@ -79,7 +79,7 @@ fn axes(vt: &DMatrix<f64>, k: usize) -> Matrix {
     axes
 }
 
-fn orient(axes: &mut Matrix) {
+pub(super) fn orient(axes: &mut Matrix) {
     // Resolve sign ambiguity by making the first largest-magnitude loading positive.
     for mut row in axes.rows_mut() {
         let pivot = row
