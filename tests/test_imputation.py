@@ -103,7 +103,7 @@ def test_kept_empty_features_have_names_before_indicator_columns(name):
     assert_array_equal(model.get_feature_names_out(), expected[:1] + expected[2:])
 
 
-@pytest.mark.parametrize("strategy", ["mean", "median"])
+@pytest.mark.parametrize("strategy", ["mean", "median", "most_frequent", "constant"])
 @pytest.mark.parametrize("keep", [False, True])
 def test_simple_imputer_flags_only_training_gaps_even_if_values_are_dropped(strategy, keep):
     x = [[1., np.nan, 1.], [2., np.nan, np.nan], [9., np.nan, 7.]]
@@ -125,6 +125,46 @@ def test_simple_imputer_flags_only_training_gaps_even_if_values_are_dropped(stra
     model.fit(x)
     assert model.indicator_ is None
     assert_allclose(model.transform(query), expected[:, :-2])
+
+
+@pytest.mark.parametrize("strategy,fill", [("constant", None), ("constant", -2.5),
+                                           ("most_frequent", None)])
+@pytest.mark.parametrize("keep", [False, True])
+@pytest.mark.parametrize("rounds", [0, 2])
+def test_chained_numeric_initial_fills_survive_reload(strategy, fill, keep, rounds, restore):
+    x = np.array([[1, -9, 4], [1, -9, 3], [3, -9, -9], [4, -9, 6]])
+    query = [[-9, 8, 3], [4, -9, -9], [-9, -9, -9]]
+    options = dict(missing_values=-9, initial_strategy=strategy, fill_value=fill,
+                   keep_empty_features=keep, max_iter=rounds, add_indicator=True)
+    model = clone(rust.IterativeImputer(**options))
+    ref = impute.IterativeImputer(**options)
+    assert_allclose(model.fit_transform(x), ref.fit_transform(x), atol=1e-9)
+    # The reference can store constant fills and dropped-column NaNs as objects.
+    assert_array_equal(model.initial_statistics_, ref.initial_imputer_.statistics_.astype(float))
+    expected = ref.transform(query)
+    saved = restore(model)
+    assert_allclose(saved.transform(query), expected, atol=1e-9)
+    assert_allclose(saved.transform(query[-1:]), expected[-1:], atol=1e-9)
+    assert_array_equal(saved.get_feature_names_out(), ref.get_feature_names_out())
+    assert saved.get_params()["fill_value"] == fill
+
+
+@pytest.mark.parametrize("factory,options", [
+    (rust.SimpleImputer, {"strategy": "constant"}),
+    (rust.IterativeImputer, {"initial_strategy": "constant", "max_iter": 0}),
+])
+def test_constant_fill_validates_before_replacing_fitted_values(factory, options, restore):
+    x = [[1., np.nan], [2., 3.]]
+    model = factory(**options, fill_value=4).fit(x)
+    for bad in ["?", np.inf, -np.inf, np.nan, 2**60 + 1, 10**400]:
+        with pytest.raises(ValueError, match="fill_value"):
+            model.set_params(fill_value=bad).fit(x)
+        assert_array_equal(model.transform(x), [[1., 4.], [2., 3.]])
+    prior = factory().fit(x)
+    del prior.fill_value
+    loaded = restore(prior)
+    assert loaded.get_params()["fill_value"] is None
+    assert_array_equal(loaded.transform(x), prior.transform(x))
 
 
 def test_simple_imputer_handles_zero_values_or_zero_flags():

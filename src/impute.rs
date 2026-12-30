@@ -16,14 +16,58 @@ mod sparse;
 pub use ferrolearn_preprocess::{ImputeStrategy, imputer as backend};
 pub use knn::{KNNImputer, NeighborImputation};
 
+/// Numeric fills for [`SimpleImputer`] and the first pass of [`IterativeImputer`].
+/// Retained empty columns use zero unless a constant was supplied.
 #[derive(Clone, Copy, Debug)]
 pub enum Strategy {
     Mean,
     Median,
+    /// Use the smallest value among those tied for the highest count.
+    MostFrequent,
+    /// Use a finite number, including for retained empty columns.
+    Constant(f64),
+}
+
+impl Strategy {
+    fn empty_fill(self) -> f64 {
+        match self {
+            Self::Constant(v) => v,
+            _ => 0.,
+        }
+    }
+}
+
+// Zeros need no storage, even when they tie for the mode. Compare by value
+// so that a negative candidate wins such a tie and a positive one loses.
+fn most_frequent(nonzero: &mut [f64], count: usize) -> f64 {
+    let mut best = 0.;
+    let mut frequency = count - nonzero.len();
+    if frequency > count / 2 {
+        return best;
+    }
+    nonzero.sort_unstable_by(f64::total_cmp);
+    for group in nonzero.chunk_by(|a, b| a == b) {
+        if group.len() > frequency || (group.len() == frequency && group[0] < best) {
+            best = group[0];
+            frequency = group.len();
+        }
+    }
+    best
 }
 
 /// Numeric imputation for NaNs or a finite marker. Fit only on training data. All-missing columns
-/// are dropped unless `keep_empty_features` requests a zero fallback.
+/// are dropped unless `keep_empty_features` requests a fallback.
+///
+/// ```
+/// use sklearn_rust::{array, impute::{SimpleImputer, Strategy}};
+/// let rows = array![[0., 2.], [-1., 4.], [0., 4.], [-1., f64::NAN]];
+/// let q = array![[f64::NAN, f64::NAN]];
+/// let modes = SimpleImputer::new(Strategy::MostFrequent).fit(&rows)?;
+/// assert_eq!(modes.transform(&q)?, array![[-1., 4.]]);
+/// let fixed = SimpleImputer::new(Strategy::Constant(3.)).fit(&rows)?;
+/// assert_eq!(fixed.transform(&q)?, array![[3., 3.]]);
+/// # Ok::<_, sklearn_rust::Error>(())
+/// ```
 pub struct SimpleImputer {
     pub strategy: Strategy,
     pub keep_empty_features: bool,
@@ -200,7 +244,7 @@ impl SimpleImputer {
         self.fit_with_marker(x, f64::NAN, add_indicator)
     }
 
-    /// Fit a mean or median using `marker` for missing observations. With
+    /// Fit column fills using `marker` for missing observations. With
     /// a finite marker, all readings must be finite. The model uses the same
     /// marker on new rows and when appending training-gap indicators.
     ///
@@ -242,6 +286,12 @@ impl SimpleImputer {
                 mean.statistic(rows)
             });
         }
+        if let Strategy::Constant(fill) = self.strategy {
+            return self.fit_columns(x.dim(), marker, add_indicator, |j| {
+                let n = x.column(j).iter().filter(|&&v| !marker.missing(v)).count();
+                (n, (n > 0).then_some(fill))
+            });
+        }
         self.fit_columns(x.dim(), marker, add_indicator, |j| {
             let mut values: Vec<_> = x
                 .column(j)
@@ -249,6 +299,11 @@ impl SimpleImputer {
                 .copied()
                 .filter(|&v| !marker.missing(v))
                 .collect();
+            if matches!(self.strategy, Strategy::MostFrequent) {
+                let n = values.len();
+                values.retain(|&v| v != 0.);
+                return (n, (n > 0).then(|| most_frequent(&mut values, n)));
+            }
             values.sort_unstable_by(f64::total_cmp);
             // The median is the middle value or the midpoint of the two
             // middle values. Halving each reading first can round both to zero.
@@ -258,7 +313,7 @@ impl SimpleImputer {
     }
 
     // Both representations must learn the same output layout, including
-    // indicators for dropped columns and the keep-empty zero fallback.
+    // indicators for dropped columns and the fallback for retained ones.
     fn fit_columns(
         &self,
         (rows, width): (usize, usize),
@@ -266,6 +321,10 @@ impl SimpleImputer {
         add_indicator: bool,
         mut statistic: impl FnMut(usize) -> (usize, Option<f64>),
     ) -> Result<Imputation> {
+        let fallback = self.strategy.empty_fill();
+        if !fallback.is_finite() {
+            return Err("expected a finite constant fill value");
+        }
         let mut statistics = Vector::from_elem(width, f64::NAN);
         let mut retained = Vec::new();
         let mut indicator = add_indicator.then(|| MissingIndicator {
@@ -281,7 +340,7 @@ impl SimpleImputer {
             {
                 flags.columns.push(j);
             }
-            if let Some(v) = value.or(self.keep_empty_features.then_some(0.)) {
+            if let Some(v) = value.or(self.keep_empty_features.then_some(fallback)) {
                 if !v.is_finite() {
                     return Err("invalid imputation statistic");
                 }

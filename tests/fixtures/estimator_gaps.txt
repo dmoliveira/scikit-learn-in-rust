@@ -44,9 +44,9 @@ feature_selection.RFE importance_getter verbose
 feature_selection.RFECV importance_getter n_jobs scoring verbose
 feature_selection.SelectFromModel importance_getter norm_order prefit
 feature_selection.SequentialFeatureSelector n_jobs scoring tol
-impute.IterativeImputer estimator fill_value sample_posterior verbose
+impute.IterativeImputer estimator sample_posterior verbose
 impute.KNNImputer copy metric
-impute.SimpleImputer copy fill_value
+impute.SimpleImputer copy
 kernel_approximation.Nystroem kernel_params n_jobs
 kernel_ridge.KernelRidge kernel_params
 linear_model.ARDRegression copy_X verbose

@@ -18,6 +18,8 @@ impl<'de> Deserialize<'de> for ChainedImputation {
             max_value: Option<f64>,
             initial: Imputation,
             empty: Vec<bool>,
+            #[serde(default)]
+            empty_fill: Option<f64>,
             #[serde(deserialize_with = "Option::deserialize")]
             indicators: Option<MissingIndicator>,
             sequence: Vec<ImputationStep>,
@@ -37,6 +39,7 @@ impl<'de> Deserialize<'de> for ChainedImputation {
             max_value: s.max_value.unwrap_or(f64::INFINITY),
             initial: s.initial,
             empty: s.empty,
+            empty_fill: s.empty_fill,
             indicators: s.indicators,
             sequence: s.sequence,
             n_iter: s.n_iter,
@@ -55,7 +58,7 @@ impl ChainedImputation {
             return Err("invalid imputation bounds or empty columns");
         }
         // Empty training columns are either all dropped, or kept with
-        // fixed zero fills. They always count as missing for indicators.
+        // fixed fills. They always count as missing for indicators.
         let flags = self.indicators.as_ref();
         // The chain appends flags after replay, never during the initial fill.
         if self.initial.indicator().is_some()
@@ -68,9 +71,18 @@ impl ChainedImputation {
         if self.empty.contains(&true) && p != stats.len() {
             return Err("cannot both keep and drop empty features");
         }
+        // Only a constant strategy can supply a nonzero empty fill, and
+        // then it must also be the initial statistic of every other column.
+        if let Some(fill) = self.empty_fill
+            && (!fill.is_finite()
+                || !self.empty.contains(&true)
+                || stats.iter().any(|&v| v != fill))
+        {
+            return Err("inconsistent constant imputation fill");
+        }
         for (j, &v) in stats.iter().enumerate() {
             let fixed = p == stats.len() && self.empty[j];
-            if (fixed && v != 0.)
+            if (fixed && v != self.empty_fill.unwrap_or(0.))
                 || ((fixed || v.is_nan())
                     && flags.is_some_and(|f| f.columns.binary_search(&j).is_err()))
             {

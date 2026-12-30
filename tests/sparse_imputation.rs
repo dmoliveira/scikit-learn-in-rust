@@ -24,7 +24,12 @@ fn simple_marker_ignores_gaps_but_counts_implicit_and_explicit_zeros() -> Result
     let x = train.to_dense();
     let strided = x.t().as_standard_layout().into_owned().reversed_axes();
     assert!(strided.as_slice().is_none());
-    for (strategy, a, b) in [(Strategy::Mean, 0.75, 3.), (Strategy::Median, 0., 2.)] {
+    for (strategy, a, b, empty, d) in [
+        (Strategy::Mean, 0.75, 3., 0., 2.5),
+        (Strategy::Median, 0., 2., 0., 2.5),
+        (Strategy::MostFrequent, 0., 0., 0., 1.),
+        (Strategy::Constant(-2.), -2., -2., -2., -2.),
+    ] {
         for keep_empty_features in [false, true] {
             let rule = SimpleImputer {
                 strategy,
@@ -44,16 +49,39 @@ fn simple_marker_ignores_gaps_but_counts_implicit_and_explicit_zeros() -> Result
                     array![[1., 0., 1.], [0., 1., 0.]]
                 );
                 let expected = if keep_empty_features {
-                    assert_eq!(fit.statistics()[2], 0.);
-                    array![[a, b, 33., 2.5, 1., 0., 1.], [0., 0., 0., 0., 0., 1., 0.]]
+                    assert_eq!(fit.statistics()[2], empty);
+                    array![[a, b, 33., d, 1., 0., 1.], [0., 0., empty, 0., 0., 1., 0.]]
                 } else {
                     assert!(fit.statistics()[2].is_nan());
-                    array![[a, b, 2.5, 1., 0., 1.], [0., 0., 0., 0., 1., 0.]]
+                    array![[a, b, d, 1., 0., 1.], [0., 0., 0., 0., 1., 0.]]
                 };
                 assert_eq!(fit.transform_sparse(&query)?.to_dense(), expected);
                 assert_eq!(fit.transform(&query.to_dense())?, expected);
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn modes_combine_signed_and_implicit_zeros_and_choose_the_smallest_tie() -> Result<()> {
+    // In each of the first two columns, a stored -0. and an absent zero
+    // tie with two copies of a nonzero value. The last column has no gaps.
+    let x = CsrMatrix::with_missing(
+        (5, 3),
+        vec![0, 3, 4, 7, 10, 13],
+        vec![0, 1, 2, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2],
+        vec![-0., -0., 3., 7., -2., 2., 7., -2., 2., 4., NA, NA, 1.],
+    )?;
+    let rule = SimpleImputer::new(Strategy::MostFrequent);
+    for fit in [rule.fit_sparse(&x)?, rule.fit(&x.to_dense())?] {
+        assert_eq!(fit.statistics(), &array![-2., 0., 7.]);
+        assert_eq!(fit.transform(&array![[NA, NA, NA]])?, array![[-2., 0., 7.]]);
+    }
+    for fill in [NA, f64::INFINITY, f64::NEG_INFINITY] {
+        let rule = SimpleImputer::new(Strategy::Constant(fill));
+        assert!(rule.fit_sparse(&x).is_err());
+        assert!(rule.fit(&array![[NA]]).is_err());
     }
     Ok(())
 }
@@ -155,7 +183,12 @@ fn every_six_row_column_places_the_zero_block_between_the_two_signs() -> Result<
         offsets.push(values.len());
     }
     let csr = CsrMatrix::with_missing(train.dim(), offsets, indices, values)?;
-    for strategy in [Strategy::Mean, Strategy::Median] {
+    for strategy in [
+        Strategy::Mean,
+        Strategy::Median,
+        Strategy::MostFrequent,
+        Strategy::Constant(-3.5),
+    ] {
         for keep in [false, true] {
             let rule = SimpleImputer {
                 strategy,
@@ -425,14 +458,19 @@ fn only_stored_gaps_can_expand_the_output() -> Result<()> {
     let mut offsets = vec![2; n + 1];
     offsets[0] = 0;
     let x = CsrMatrix::with_missing((n, n), offsets, vec![0, n - 1], vec![NA, 3.])?;
-    for strategy in [Strategy::Mean, Strategy::Median] {
+    for (strategy, fill) in [
+        (Strategy::Mean, 0.),
+        (Strategy::Median, 0.),
+        (Strategy::MostFrequent, 0.),
+        (Strategy::Constant(7.), 7.),
+    ] {
         let model = SimpleImputer::new(strategy).fit_sparse_with_options(&x, true)?;
         let out = model.transform_sparse(&x)?;
         assert_eq!(out.shape(), (n, n + 1));
         assert_eq!(out.nnz(), 3);
         assert_eq!(
             out.row(0).collect::<Vec<_>>(),
-            [(0, 0.), (n - 1, 3.), (n, 1.)]
+            [(0, fill), (n - 1, 3.), (n, 1.)]
         );
     }
     // A missing-only indicator need not allocate a lookup table of input width.

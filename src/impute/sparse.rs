@@ -1,6 +1,6 @@
 //! An absent CSR coordinate is an observed zero. A stored NaN or
 //! an explicitly selected nonzero marker reduces the count.
-use super::{Imputation, Marker, Mean, MissingIndicator, SimpleImputer, Strategy};
+use super::{Imputation, Marker, Mean, MissingIndicator, SimpleImputer, Strategy, most_frequent};
 use crate::{Result, csr::CsrMatrix};
 
 fn columns<T: Clone>(width: usize, initial: T) -> Result<Vec<T>> {
@@ -39,13 +39,14 @@ fn median(nonzero: &mut [f64], count: usize) -> f64 {
 
 impl SimpleImputer {
     /// Learn the dense-compatible schema from CSR, counting implicit zeros
-    /// in both means and medians without materializing them.
+    /// in all statistics without materializing them.
     pub fn fit_sparse<const MISSING: bool>(&self, x: &CsrMatrix<MISSING>) -> Result<Imputation> {
         self.fit_sparse_with_options(x, false)
     }
 
     /// Optionally append training-gap flags after the retained value columns.
-    /// Means need O(width) workspace. Medians additionally store the nonzeros.
+    /// Means and constants need O(width) workspace. Medians and modes also
+    /// store the observed nonzero values.
     pub fn fit_sparse_with_options<const MISSING: bool>(
         &self,
         x: &CsrMatrix<MISSING>,
@@ -75,7 +76,18 @@ impl SimpleImputer {
                     means[j].statistic(rows)
                 })
             }
-            Strategy::Median => {
+            Strategy::Constant(fill) => {
+                let mut counts = columns(width, rows)?;
+                for (j, value) in x.entries() {
+                    if marker.missing(value) {
+                        counts[j] -= 1;
+                    }
+                }
+                self.fit_columns(x.shape(), marker, add_indicator, |j| {
+                    (counts[j], (counts[j] > 0).then_some(fill))
+                })
+            }
+            Strategy::Median | Strategy::MostFrequent => {
                 let mut counts = columns(width, rows)?;
                 let mut values = columns(width, Vec::new())?;
                 for (j, value) in x.entries() {
@@ -87,7 +99,14 @@ impl SimpleImputer {
                 }
                 self.fit_columns(x.shape(), marker, add_indicator, |j| {
                     let n = counts[j];
-                    (n, (n > 0).then(|| median(&mut values[j], n)))
+                    let statistic = (n > 0).then(|| {
+                        if matches!(self.strategy, Strategy::MostFrequent) {
+                            most_frequent(&mut values[j], n)
+                        } else {
+                            median(&mut values[j], n)
+                        }
+                    });
+                    (n, statistic)
                 })
             }
         }

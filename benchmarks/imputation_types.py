@@ -49,6 +49,11 @@ def check_imputation() -> None:
     assert_type(sentinels.fit([[1., -99.], [0., 3.]]), SimpleImputer)
     assert_type(sentinels.transform([[-99., 1.]]), NDArray[np.float64])
     np.testing.assert_array_equal(sentinels.transform([[-99., 1.]]), [[.5, 1., 0.]])
+    mode = Fill(strategy="most_frequent").fit(sparse)
+    assert_type(mode, Fill)
+    np.testing.assert_array_equal(mode.statistics_, [1., 1.])
+    fixed = Fill(strategy="constant", fill_value=np.float32(-2.5)).fit(sparse)
+    np.testing.assert_array_equal(fixed.transform([[np.nan, 1.]]), [[-2.5, 1.]])
 
     assert_type(fill.indicator_, MissingIndicator | None)
     assert fill.indicator_ is not None
@@ -81,6 +86,10 @@ def check_imputation() -> None:
     initial = Chain(missing_values=-9., max_iter=0, random_state=1).fit(sent)
     assert_type(initial, Chain)
     np.testing.assert_array_equal(initial.transform([[3., -9.]]), [[3., 5.]])
+    fixed_chain = Chain(initial_strategy="constant", fill_value=3, max_iter=0).fit(rows)
+    assert_type(fixed_chain, Chain)
+    np.testing.assert_array_equal(fixed_chain.initial_statistics_, [3., 3.])
+    assert_type(Chain(initial_strategy="most_frequent").fit(rows), Chain)
     chain = Chain(random_state=42).fit(rows)
     assert_type(chain, Chain)
     assert_type(chain.fit_transform(rows), NDArray[np.float64])

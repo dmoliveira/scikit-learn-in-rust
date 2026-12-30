@@ -13,11 +13,15 @@ use sklearn_rust::{
     },
 };
 
-fn strategy(name: &str) -> PyResult<Strategy> {
+fn strategy(name: &str, fill: f64) -> PyResult<Strategy> {
     match name {
         "mean" => Ok(Strategy::Mean),
         "median" => Ok(Strategy::Median),
-        _ => Err(invalid("expected 'mean' or 'median'")),
+        "most_frequent" => Ok(Strategy::MostFrequent),
+        "constant" => Ok(Strategy::Constant(fill)),
+        _ => Err(invalid(
+            "expected 'mean', 'median', 'most_frequent' or 'constant'",
+        )),
     }
 }
 
@@ -41,7 +45,7 @@ impl Impute {
     }
 
     #[new]
-    #[pyo3(signature = (x, name, keep_empty_features, add_indicator=false, marker=f64::NAN))]
+    #[pyo3(signature = (x, name, keep_empty_features, add_indicator=false, marker=f64::NAN, fill_value=0.))]
     fn new(
         py: Python<'_>,
         x: &MissingInput,
@@ -49,9 +53,10 @@ impl Impute {
         keep_empty_features: bool,
         add_indicator: bool,
         marker: f64,
+        fill_value: f64,
     ) -> PyResult<Self> {
         let rule = SimpleImputer {
-            strategy: strategy(name)?,
+            strategy: strategy(name, fill_value)?,
             keep_empty_features,
         };
         py.detach(|| match &x.0 {
@@ -101,7 +106,7 @@ impl Chain {
 
     #[staticmethod]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (x, initial, order, settings, bounds, flags, marker=f64::NAN))]
+    #[pyo3(signature = (x, initial, order, settings, bounds, flags, marker=f64::NAN, fill_value=0.))]
     fn fit<'py>(
         py: Python<'py>,
         x: X<'_>,
@@ -111,6 +116,7 @@ impl Chain {
         bounds: (f64, f64),
         flags: (bool, bool, bool),
         marker: f64,
+        fill_value: f64,
     ) -> PyResult<(Self, Bound<'py, PyArray2<f64>>)> {
         let (max_iter, tol, n_nearest_features, seed) = settings;
         let (min_value, max_value) = bounds;
@@ -124,7 +130,7 @@ impl Chain {
             _ => return Err(invalid("unknown imputation order")),
         };
         let cfg = IterativeImputer {
-            initial_strategy: strategy(initial)?,
+            initial_strategy: strategy(initial, fill_value)?,
             max_iter,
             tol,
             n_nearest_features,

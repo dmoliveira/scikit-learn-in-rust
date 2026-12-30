@@ -44,7 +44,7 @@ impl<'de> Deserialize<'de> for Imputation {
             return Err(D::Error::custom("inconsistent imputation indicators"));
         }
         // Dropped columns have no statistic. A kept all-missing column
-        // has an explicit zero and must still occupy an output column.
+        // has a finite fill and must still occupy an output column.
         let retained = statistics
             .iter()
             .enumerate()
