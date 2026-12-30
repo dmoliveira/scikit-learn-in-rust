@@ -27,21 +27,22 @@ pub fn nan_euclidean_distances(x: &Matrix, y: &Matrix) -> Result<Matrix> {
         .enumerate()
         .try_for_each(|(i, mut row)| {
             for (v, b) in row.iter_mut().zip(y.rows()) {
-                *v = nan_distance(x.row(i), b)?.unwrap_or(f64::NAN);
+                *v = observed_distance(x.row(i), b, f64::is_nan)?.unwrap_or(f64::NAN);
             }
             Ok(())
         })?;
     Ok(out)
 }
 
-pub(crate) fn nan_distance(
+pub(crate) fn observed_distance(
     a: ndarray::ArrayView1<'_, f64>,
     b: ndarray::ArrayView1<'_, f64>,
+    missing: impl Fn(f64) -> bool,
 ) -> Result<Option<f64>> {
     let deltas = a
         .iter()
         .zip(&b)
-        .filter_map(|(&u, &v)| (!u.is_nan() && !v.is_nan()).then_some(u - v));
+        .filter_map(|(&u, &v)| (!missing(u) && !missing(v)).then_some(u - v));
     let (mut shared, mut sum, mut nonzero) = (0usize, 0., false);
     for d in deltas.clone() {
         shared += 1;

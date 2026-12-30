@@ -30,10 +30,13 @@ def test_median_fills_keep_the_middle_readings_at_both_float_limits(restore):
 
 
 @pytest.mark.parametrize("rounds", [0, 1])
-def test_empty_query_replays_the_fitted_chain_even_on_its_own(rounds, restore):
+@pytest.mark.parametrize("marker", [np.nan, -9., 1e300])
+def test_empty_query_replays_the_fitted_chain_even_on_its_own(rounds, marker, restore):
     x = [[0., -1.], [0., 0.], [0., 1.], [4., 0.]]
-    model = restore(rust.IterativeImputer(initial_strategy="median", max_iter=rounds).fit(x))
-    empty = [np.nan, np.nan]
+    model = restore(rust.IterativeImputer(
+        missing_values=marker, initial_strategy="median", max_iter=rounds
+    ).fit(x))
+    empty = [marker, marker]
     observed = [4., 0.]
     filled = [float(rounds), 0.]
     for query, expected in [
@@ -179,6 +182,70 @@ def test_donors_per_feature_and_empty_columns(weights, k, keep):
     assert_array_equal(ours.indicator_.features_, ref.indicator_.features_)
     assert_allclose(ours.transform(query), ref.transform(query), atol=1e-11, rtol=1e-10)
     assert_allclose(ours.transform(query[:1]), ours.transform(query)[:1])
+
+
+@pytest.mark.parametrize("name,options", [
+    ("KNNImputer", {"weights": "distance", "n_neighbors": 4}),
+    ("IterativeImputer", {"max_iter": 4, "n_nearest_features": 3, "random_state": 8,
+                          "imputation_order": "random", "initial_strategy": "median"}),
+])
+@pytest.mark.parametrize("gap", [-9, 0., 1e6])
+def test_dense_markers_follow_original_observations_and_reload(name, options, gap, restore):
+    raw_train, raw_query = masked_rows()
+    train, query = (np.nan_to_num(a, nan=gap) for a in (raw_train, raw_query))
+    opts = dict(missing_values=gap, add_indicator=True, **options)
+    ref = getattr(impute, name)(**opts)
+    model = clone(getattr(rust, name)(**opts))
+    assert not model.__sklearn_tags__().input_tags.allow_nan
+    assert_allclose(model.fit_transform(train), ref.fit_transform(train), atol=1e-8)
+    expected = ref.transform(query)
+    if name == "IterativeImputer":
+        assert model.n_iter_ == ref.n_iter_
+        assert [s.feat_idx for s in model.imputation_sequence_] == [
+            s.feat_idx for s in ref.imputation_sequence_
+        ]
+    saved = restore(model)
+    assert_array_equal(saved.get_feature_names_out(), ref.get_feature_names_out())
+    assert saved.indicator_.missing_values == gap
+    mask = query == gap
+    assert_array_equal(saved.indicator_.transform(mask), mask[:, ref.indicator_.features_])
+    assert_allclose(saved.transform(query), expected, atol=1e-8)
+    for op in (saved.fit, saved.transform):
+        with pytest.raises(ValueError):
+            op(np.full_like(query, np.nan))
+    for bad in (None, "?", np.inf):
+        with pytest.raises(ValueError):
+            saved.set_params(missing_values=bad).fit(train)
+    # A changed parameter applies at the next successful fit.
+    saved.set_params(missing_values=np.nan)
+    assert saved.__sklearn_tags__().input_tags.allow_nan
+    assert_allclose(saved.transform(query), expected, atol=1e-8)
+    assert_allclose(saved.fit(raw_train).transform(raw_query), expected, atol=1e-8)
+
+
+@pytest.mark.parametrize("cls,options", [(rust.KNNImputer, {}), (rust.IterativeImputer, {"max_iter": 0})])
+def test_dense_marker_equality_precedes_conversion_and_old_snapshots_use_nan(cls, options, restore):
+    from scipy.sparse import csr_matrix
+
+    key = 2**63 + 1
+    x = np.array([[key - 1, key], [key + 1, 3]], dtype=np.uint64)
+    fit = cls(missing_values=key, add_indicator=True, **options).fit(x)
+    assert_array_equal(fit.indicator_.features_, [1])
+    assert_array_equal(restore(fit).transform(x), [[float(key), 3., 1.], [float(key), 3., 0.]])
+    with pytest.raises(ValueError):
+        fit.transform([[np.nan, 3.]])
+    with pytest.raises(ValueError, match="dense input"):
+        fit.fit(csr_matrix(x))
+    x = np.array([[.1, 1.], [2., .1]], dtype=np.float32)
+    original = x.copy()
+    fit = cls(missing_values=.1, **options).fit(x)
+    assert_array_equal(restore(fit).transform(x), [[2., 1.], [2., 1.]])
+    assert_array_equal(x, original)
+    legacy = cls(**options).fit([[2., 5.], [2., np.nan]])
+    del legacy.missing_values, legacy._fit_marker
+    saved = restore(legacy)
+    assert np.isnan(saved.get_params()["missing_values"])
+    assert_array_equal(saved.transform([[np.nan, np.nan]]), [[2., 5.]])
 
 
 def test_nan_distances_and_zero_distance_matches():

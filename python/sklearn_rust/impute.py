@@ -17,7 +17,8 @@ _Dense = TypeVar("_Dense", np.bool_, np.float64)
 _Fitted = TypeVar("_Fitted", bound="_ImputationNames[Any, Any, Any]")
 _Chain = TypeVar("_Chain", bound="IterativeImputer")
 _Scalar = TypeVar("_Scalar", bound=np.generic, covariant=True)
-_NumericMarker = int | float | np.integer[Any] | np.floating[Any]
+_Count = int | np.integer[Any]
+_NumericMarker = _Count | float | np.floating[Any]
 _Marker = _NumericMarker | str | None
 _Layout = Literal["auto"] | bool | np.bool_
 if TYPE_CHECKING:
@@ -58,11 +59,7 @@ class _ImputationNames(_Transformer, Generic[_Input, _Dense, _Scalar]):
 
     if TYPE_CHECKING:
         def _fit(self: _Fitted, x: Any) -> _Fitted: ...
-
-    def _input(self, X, width=None):
-        if hasattr(X, "tocsr"):
-            raise ValueError(f"{type(self).__name__} requires dense input; sparse matrices are unsupported")
-        return _array(self._checked_matrix(X, width))
+        def _input(self, X: Any, width: int | None = None) -> Any: ...
 
     def fit(self: _Fitted, X: _Input, y: object = None) -> _Fitted:
         return self._fit(self._input(X))
@@ -136,7 +133,7 @@ def _integer_readings(x, marker, value, *, impute):
     selected = [(i, j, value if total == marker else total)
                 for (i, j), total in totals.items() if impute or total == marker]
     rows, cols, data = zip(*selected) if selected else ([], [], [])
-    return _observations(coo_matrix((np.asarray(data, dtype=np.float64), (rows, cols)), shape=x.shape))
+    return coo_matrix((np.asarray(data, dtype=np.float64), (rows, cols)), shape=x.shape)
 
 
 def _indicator_input(x, marker):
@@ -159,7 +156,7 @@ def _indicator_input(x, marker):
         return _observations(data.reshape(x.shape))
     if x.dtype.kind not in "iuf" or not isinstance(marker, Real):
         raise ValueError("Expected numeric observations and marker, or an object array")
-    return _numeric_readings(x, marker, value, impute=False)
+    return _observations(_numeric_readings(x, marker, value, impute=False))
 
 
 def _numeric_readings(x, marker, value, *, impute):
@@ -190,7 +187,7 @@ def _numeric_readings(x, marker, value, *, impute):
             x.data = encoded
         else:
             x = encoded
-    return _observations(x)
+    return x
 
 
 class MissingIndicator(_ImputationNames[_Rows, np.bool_, np.bool_], Generic[_Mode]):
@@ -299,7 +296,35 @@ class MissingIndicator(_ImputationNames[_Rows, np.bool_, np.bool_], Generic[_Mod
 
 class _Imputer(_ImputationNames[_Input, np.float64, np.float32 | np.float64]):
     indicator_: MissingIndicator | None
-    _allow_nan = True
+    # NaN is the convention in snapshots predating explicit markers.
+    missing_values: _NumericMarker = np.nan
+    _fit_marker: _NumericMarker = np.nan
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        marker = self.missing_values
+        tags.input_tags.allow_nan = isinstance(marker, Real) and bool(marker != marker)
+        return tags
+
+    def _input(self, X, width=None):
+        if not self._sparse_input and hasattr(X, "tocsr"):
+            raise ValueError(f"{type(self).__name__} requires dense input; sparse matrices are unsupported")
+        x = self._checked_matrix(X, width)
+        marker = self.missing_values if width is None else self._fit_marker
+        if not isinstance(marker, Real):
+            raise ValueError(f"{type(self).__name__} requires a numeric missing_values marker")
+        value = _numeric_marker(marker)
+        if not np.isnan(value):
+            if x.dtype.kind not in "iuf":
+                x = x.astype(np.float64)
+            x = _numeric_readings(x, marker, value, impute=True)
+        # SimpleImputer also accepts compressed rows. The two dense models
+        # take a float array directly and own the training copy in Rust.
+        return _observations(x) if self._sparse_input else _array(x)
+
+    def _native_marker(self) -> float:
+        value = _numeric_marker(self.missing_values)
+        return np.nan if abs(value) >= 2**53 else value
 
     def __setstate__(self, state):
         # Older SimpleImputer snapshots have no flag settings. Attached
@@ -316,8 +341,9 @@ class _Imputer(_ImputationNames[_Input, np.float64, np.float32 | np.float64]):
     def _store(self, model, x):
         flags = model.indicator()
         self.indicator_ = None if flags is None else MissingIndicator(
-            missing_values=getattr(self, "missing_values", np.nan), error_on_new=False
+            missing_values=self.missing_values, error_on_new=False
         )._finish(flags, x, precomputed=True)
+        self._fit_marker = self.missing_values
         return super()._store(model, x)
 
 
@@ -332,8 +358,6 @@ class SimpleImputer(_Imputer[_Rows]):
     statistics_: NDArray[np.float64]
     _sparse_input = True
     _params = ("missing_values", "strategy", "add_indicator", "keep_empty_features")
-    missing_values: _NumericMarker = np.nan
-    _fit_marker: _NumericMarker = np.nan
 
     def __init__(self, *, missing_values: _NumericMarker = np.nan,
                  strategy: Literal["mean", "median"] = "mean", add_indicator: bool = False,
@@ -343,29 +367,9 @@ class SimpleImputer(_Imputer[_Rows]):
         self.add_indicator = add_indicator
         self.keep_empty_features = keep_empty_features
 
-    def __sklearn_tags__(self):
-        tags = super().__sklearn_tags__()
-        marker = self.missing_values
-        tags.input_tags.allow_nan = isinstance(marker, Real) and bool(marker != marker)
-        return tags
-
-    def _input(self, X, width=None):
-        x = self._checked_matrix(X, width)
-        marker = self.missing_values if width is None else self._fit_marker
-        if not isinstance(marker, Real):
-            raise ValueError("SimpleImputer requires a numeric missing_values marker")
-        value = _numeric_marker(marker)
-        if np.isnan(value):
-            return _observations(x)
-        if x.dtype.kind not in "iuf":
-            x = x.astype(np.float64)
-        return _numeric_readings(x, marker, value, impute=True)
-
     def _fit(self, x):
-        value = _numeric_marker(self.missing_values)
         model = _native.Impute(x, self.strategy, self.keep_empty_features, self.add_indicator,
-                               np.nan if abs(value) >= 2**53 else value)
-        self._fit_marker = self.missing_values
+                               self._native_marker())
         self.statistics_ = np.asarray(model.statistics())
         return self._store(model, x)
 
@@ -388,11 +392,13 @@ class SimpleImputer(_Imputer[_Rows]):
 
 
 class KNNImputer(_Imputer[ArrayLike]):
-    """Impute each feature from neighbors with a known value for that feature."""
-    _params = ("n_neighbors", "weights", "keep_empty_features", "add_indicator")
+    """Fill dense NaNs or a finite marker using neighbors that observed each feature."""
+    _params = ("missing_values", "n_neighbors", "weights", "keep_empty_features", "add_indicator")
 
-    def __init__(self, *, n_neighbors=5, weights="uniform", keep_empty_features=False,
-                 add_indicator=False):
+    def __init__(self, *, missing_values: _NumericMarker = np.nan, n_neighbors: _Count = 5,
+                 weights: Literal["uniform", "distance"] = "uniform", keep_empty_features: bool = False,
+                 add_indicator: bool = False) -> None:
+        self.missing_values = missing_values
         self.n_neighbors = n_neighbors
         self.weights = weights
         self.keep_empty_features = keep_empty_features
@@ -400,7 +406,8 @@ class KNNImputer(_Imputer[ArrayLike]):
 
     def _fit(self, x):
         k = _integer(self.n_neighbors, "n_neighbors", 1)
-        model = _native.NeighborFill(x, k, self.weights, self.keep_empty_features, self.add_indicator)
+        model = _native.NeighborFill(x, k, self.weights, self.keep_empty_features, self.add_indicator,
+                                     self._native_marker())
         return self._store(model, x)
 
 
@@ -411,18 +418,23 @@ class _Step(NamedTuple):
 
 
 class IterativeImputer(_Imputer[ArrayLike]):
-    """Chained Bayesian ridge means with a reproducible order and predictor sampling."""
+    """Fill dense NaNs or a finite marker with a sequence of Bayesian ridge predictions."""
     n_iter_: int
     converged_: bool
     n_features_with_missing_: int
     initial_statistics_: NDArray[np.float64]
-    _params = ("max_iter", "tol", "n_nearest_features", "initial_strategy", "imputation_order",
+    _params = ("missing_values", "max_iter", "tol", "n_nearest_features", "initial_strategy", "imputation_order",
                "skip_complete", "min_value", "max_value", "random_state", "add_indicator",
                "keep_empty_features")
 
-    def __init__(self, *, max_iter=10, tol=1e-3, n_nearest_features=None, initial_strategy="mean",
-                 imputation_order="ascending", skip_complete=False, min_value=-np.inf,
-                 max_value=np.inf, random_state=None, add_indicator=False, keep_empty_features=False):
+    def __init__(self, *, missing_values: _NumericMarker = np.nan, max_iter: _Count = 10,
+                 tol: float = 1e-3, n_nearest_features: _Count | None = None,
+                 initial_strategy: Literal["mean", "median"] = "mean",
+                 imputation_order: Literal["ascending", "descending", "roman", "arabic", "random"] = "ascending",
+                 skip_complete: bool = False, min_value: float = -np.inf, max_value: float = np.inf,
+                 random_state: _Count | np.random.RandomState | None = None, add_indicator: bool = False,
+                 keep_empty_features: bool = False) -> None:
+        self.missing_values = missing_values
         self.max_iter, self.tol = max_iter, tol
         self.n_nearest_features, self.initial_strategy = n_nearest_features, initial_strategy
         self.imputation_order, self.skip_complete = imputation_order, skip_complete
@@ -439,7 +451,7 @@ class IterativeImputer(_Imputer[ArrayLike]):
         settings = (_integer(self.max_iter, "max_iter", 0), self.tol, k, seed)
         flags = (self.skip_complete, self.keep_empty_features, self.add_indicator)
         model, z = _native.Chain.fit(x, self.initial_strategy, self.imputation_order,
-                                     settings, (self.min_value, self.max_value), flags)
+                                     settings, (self.min_value, self.max_value), flags, self._native_marker())
         self.n_iter_, self.converged_, count, stats = model.diagnostics()
         self.n_features_with_missing_ = count // max(self.n_iter_, 1)
         self.initial_statistics_ = np.asarray(stats)

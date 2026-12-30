@@ -74,6 +74,13 @@ def check_imputation() -> None:
     assert_type(donors, Donors)
     assert_type(donors.transform(rows), NDArray[np.float64])
     assert_type(donors.fit_transform(rows), NDArray[np.float64])
+    sent = [[1., -9.], [2., 3.], [3., 7.]]
+    near = Donors(missing_values=-9, n_neighbors=np.int64(1), weights="distance").fit(sent)
+    assert_type(near, Donors)
+    np.testing.assert_array_equal(near.transform([[3., -9.]]), [[3., 7.]])
+    initial = Chain(missing_values=-9., max_iter=0, random_state=1).fit(sent)
+    assert_type(initial, Chain)
+    np.testing.assert_array_equal(initial.transform([[3., -9.]]), [[3., 5.]])
     chain = Chain(random_state=42).fit(rows)
     assert_type(chain, Chain)
     assert_type(chain.fit_transform(rows), NDArray[np.float64])

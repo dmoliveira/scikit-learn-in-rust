@@ -134,12 +134,46 @@ impl IterativeImputer {
     }
     /// Return the fitted sequence and completed training rows in one pass.
     pub fn fit_transform(&self, x: &Matrix) -> Result<(ChainedImputation, Matrix)> {
-        self.fit_with_linear(x, |x, y| Ok(BayesianRidge::default().fit(x, y)?.model))
+        self.fit_transform_with_marker(x, f64::NAN)
+    }
+    /// Learn a chain for a finite missing marker or NaN. A finite marker
+    /// requires finite training and query rows.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, impute::IterativeImputer};
+    /// let x = array![[1., 3.], [2., 5.], [3., -99.], [4., 9.]];
+    /// let fit = IterativeImputer::default().fit_with_marker(&x, -99.)?;
+    /// let filled = fit.transform(&array![[5., -99.]])?;
+    /// assert!((filled[[0, 1]] - 11.).abs() < 1e-4);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_with_marker(&self, x: &Matrix, marker: f64) -> Result<ChainedImputation> {
+        self.fit_transform_with_marker(x, marker)
+            .map(|(fit, _)| fit)
+    }
+    /// Return the fitted chain and completed rows for the chosen marker.
+    pub fn fit_transform_with_marker(
+        &self,
+        x: &Matrix,
+        marker: f64,
+    ) -> Result<(ChainedImputation, Matrix)> {
+        self.fit_with_linear_and_marker(x, marker, |x, y| {
+            Ok(BayesianRidge::default().fit(x, y)?.model)
+        })
     }
     /// Supply another linear estimator, e.g. `|x,y| Ridge::new(1.).fit(x,y)`.
     pub fn fit_with_linear(
         &self,
         x: &Matrix,
+        train: impl FnMut(&Matrix, &Vector) -> Result<LinearModel>,
+    ) -> Result<(ChainedImputation, Matrix)> {
+        self.fit_with_linear_and_marker(x, f64::NAN, train)
+    }
+    /// Supply a linear estimator and a marker for gaps in the original data.
+    pub fn fit_with_linear_and_marker(
+        &self,
+        x: &Matrix,
+        marker: f64,
         mut train: impl FnMut(&Matrix, &Vector) -> Result<LinearModel>,
     ) -> Result<(ChainedImputation, Matrix)> {
         if !self.tol.is_finite()
@@ -155,7 +189,8 @@ impl IterativeImputer {
             strategy: self.initial_strategy,
             keep_empty_features: self.keep_empty_features,
         }
-        .fit_with_options(x, self.add_indicator)?;
+        .fit_with_marker(x, marker, self.add_indicator)?;
+        let marker = initial.marker;
         // Flags describe the original input; they are not predictors in the chain.
         let indicators = initial.indicator.take();
         let mut z = initial.transform(x)?;
@@ -163,7 +198,7 @@ impl IterativeImputer {
         let mut counts: Vec<_> = initial
             .retained
             .iter()
-            .map(|&c| x.column(c).iter().filter(|v| v.is_nan()).count())
+            .map(|&c| x.column(c).iter().filter(|&&v| marker.missing(v)).count())
             .collect();
         let empty = counts.iter().map(|&m| m == n).collect();
         // Kept all-missing columns use the initial fill as a fixed observation.
@@ -216,7 +251,12 @@ impl IterativeImputer {
             .n_nearest_features
             .filter(|&k| k < p)
             .map(|k| (k, correlations(&z)));
-        let tolerance = self.tol * x.iter().fold(0f64, |m, v| m.max(v.abs()));
+        // A large sentinel must not loosen the stopping criterion.
+        let observed_max = x
+            .iter()
+            .filter(|&&v| !marker.missing(v))
+            .fold(0f64, |m, v| m.max(v.abs()));
+        let tolerance = self.tol * observed_max;
         let mut change = vec![0.; n];
         for _ in 0..self.max_iter {
             if self.order == ImputationOrder::Random {
@@ -269,6 +309,11 @@ impl ImputationStep {
 }
 
 impl ChainedImputation {
+    /// The fitted finite marker, or NaN for the default convention.
+    pub fn missing_value(&self) -> f64 {
+        self.initial.missing_value()
+    }
+
     pub fn sequence(&self) -> &[ImputationStep] {
         &self.sequence
     }
@@ -287,7 +332,8 @@ impl ChainedImputation {
     }
 
     fn missing(&self, x: &Matrix, i: usize, j: usize) -> bool {
-        !self.empty[j] && x[[i, self.initial.retained[j]]].is_nan()
+        let col = self.initial.retained[j];
+        !self.empty[j] && self.initial.marker.missing(x[[i, col]])
     }
     fn apply(
         &self,

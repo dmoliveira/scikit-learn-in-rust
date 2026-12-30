@@ -249,6 +249,122 @@ fn neighbor_means_agree_with_the_fallback_for_the_same_donors() -> Result<()> {
 }
 
 #[test]
+fn neighbor_distances_and_donor_selection_ignore_the_marker() -> Result<()> {
+    for gap in [-9., 0., 1e300] {
+        // The first row has the same first coordinate as the query but
+        // cannot supply column 2. Only the first coordinate is shared
+        // with the second row; it is the exact match.
+        let x = array![[1., 8., gap, gap], [1., gap, 3., gap], [2., 8., 9., gap]];
+        let q = array![[1., 8., gap, 4.], [gap, gap, gap, gap]];
+        let cfg = KNNImputer {
+            weights: Weights::Distance,
+            add_indicator: true,
+            ..KNNImputer::new(3)
+        };
+        let fit = cfg.fit_with_marker(&x, gap)?;
+        assert_eq!(fit.missing_value(), gap);
+        assert_eq!(fit.indicator().unwrap().missing_value(), gap);
+        assert_eq!(fit.indicator_features(), [1, 2, 3]);
+        assert_eq!(
+            fit.transform(&q)?,
+            array![[1., 8., 3., 0., 1., 0.], [4. / 3., 8., 6., 1., 1., 1.]]
+        );
+        assert!(fit.transform(&array![[NA, 1., 2., gap]]).is_err());
+        let retained = KNNImputer {
+            keep_empty_features: true,
+            ..cfg
+        }
+        .fit_owned_with_marker(x, gap)?;
+        assert_eq!(retained.transform(&q)?.column(3), array![0., 0.]);
+    }
+    let x = array![[1., NA], [2., 3.]];
+    assert!(KNNImputer::new(1).fit_with_marker(&x, 0.).is_err());
+    assert!(
+        KNNImputer::new(1)
+            .fit_with_marker(&x, f64::INFINITY)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn a_marker_preserves_cancellation_in_both_donor_and_fallback_means() -> Result<()> {
+    let a = 2f64.powi(200);
+    let b = 2f64.powi(60);
+    let x = array![[1., a], [1., b], [1., 5.], [1., -b], [1., -a], [1., -99.]];
+    let fit = KNNImputer::new(6).fit_with_marker(&x, -99.)?;
+    assert_eq!(
+        fit.transform(&array![[1., -99.], [-99., -99.]])?,
+        array![[1., 1.], [1., 1.]]
+    );
+    Ok(())
+}
+
+#[test]
+fn finite_markers_replay_singleton_queries_and_keep_subnormal_medians() -> Result<()> {
+    let t = f64::from_bits(1);
+    let x = array![[0., -1., t], [0., 0., t], [0., 1., t], [4., 0., t]];
+    for gap in [-9., 1e300] {
+        let init = IterativeImputer {
+            initial_strategy: Strategy::Median,
+            max_iter: 0,
+            ..Default::default()
+        };
+        let q = array![[gap, gap, gap]];
+        let fill = init.fit_with_marker(&x, gap)?;
+        assert_eq!(fill.transform(&q)?, array![[0., 0., t]]);
+        let replay = IterativeImputer {
+            max_iter: 1,
+            ..init
+        }
+        .fit_with_marker(&x, gap)?;
+        let solo = replay.transform(&q)?;
+        let mixed = replay.transform(&array![[4., 0., t], [gap, gap, gap]])?;
+        assert_eq!(solo.row(0), mixed.row(1));
+        assert!((solo[[0, 0]] - 1.).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
+fn chained_markers_control_target_selection_and_do_not_set_the_tolerance() -> Result<()> {
+    let x = array![[1., NA, 3.], [2., NA, 5.], [3., NA, NA], [4., NA, 9.]];
+    let q = array![[5., 0., NA], [NA, NA, 13.]];
+    let cfg = IterativeImputer {
+        add_indicator: true,
+        skip_complete: true,
+        ..Default::default()
+    };
+    let (base, filled) = cfg.fit_transform(&x)?;
+    assert!(base.converged && base.n_iter >= 2);
+    assert!((filled[[2, 1]] - 7.).abs() < 1e-4);
+    for gap in [-9., 0., 1e300] {
+        let encode = |v: f64| if v.is_nan() { gap } else { v };
+        let train = x.mapv(encode);
+        let query = q.mapv(encode);
+        let (chain, z) = cfg.fit_transform_with_marker(&train, gap)?;
+        assert_eq!(chain.missing_value(), gap);
+        assert_eq!(chain.indicator().unwrap().missing_value(), gap);
+        assert_eq!(chain.n_iter, base.n_iter);
+        assert_eq!(chain.sequence().len(), base.n_iter);
+        assert_eq!(z, filled);
+        assert_eq!(chain.transform(&train)?, z);
+        let held = chain.transform(&query)?;
+        assert!((held[[0, 1]] - 11.).abs() < 1e-4);
+        assert_eq!(held.row(1), array![2.5, 13., 1., 0.]);
+        assert!(chain.transform(&q).is_err());
+        let (_, custom) = cfg.fit_with_linear_and_marker(&train, gap, |a, b| {
+            assert_eq!(b, &array![3., 5., 9.]);
+            sklearn_rust::linear_model::Ridge::new(1.).fit(a, b)
+        })?;
+        assert_eq!(custom.column(3), filled.column(3));
+    }
+    assert!(cfg.fit_with_marker(&x, -9.).is_err());
+    assert!(cfg.fit_with_marker(&x, f64::NEG_INFINITY).is_err());
+    Ok(())
+}
+
+#[test]
 fn each_feature_has_its_own_donors_and_imputed_values_never_affect_distance() -> Result<()> {
     let x = array![[0., 100., NA], [1., NA, 10.], [2., 102., 40.], [4., 0., 5.]];
     let q = array![[0., NA, NA], [NA, NA, NA]];
