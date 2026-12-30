@@ -2,6 +2,7 @@
 mod adaboost;
 mod adapters;
 mod bagging;
+mod soft_vote_weights;
 mod stacking;
 mod voting_classifier;
 pub use adaboost::{
@@ -13,6 +14,7 @@ pub use bagging::{
     BaggingClassifier, BaggingOptions, BaggingRegressor, FittedBaggingClassifier,
     FittedBaggingRegressor,
 };
+pub use soft_vote_weights::SoftVotingWeights;
 pub use stacking::{Stack, StackingClassifier, StackingRegressor};
 pub use voting_classifier::{
     FittedVotingClassifier, ProbabilityPredictor, ProbabilityTrainer, VotingClassifier,

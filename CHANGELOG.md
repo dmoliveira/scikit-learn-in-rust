@@ -170,6 +170,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
 - Rust stacking estimators accept explicit train/test splits and can check
   that each group stays in one test fold. See the [nested validation example](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/bounded-folds.md#keeping-repeated-readings-together)
   (#774).
+- Rust `SoftVotingWeights` learns nonnegative weights from
+  [out-of-fold binary probabilities](docs/research/voting-weights.md).
+  Penalize departures from equal weighting and reuse the fitted blend on
+  held-out rows ([#994](https://github.com/dmoliveira/scikit-learn-in-rust/issues/994)).
 - Rust histogram classifiers can select a fitted prefix by validation ROC
   AUC on an explicit split. The default loss monitor is unchanged (#754).
 - Rust model selection adds seeded stratified group folds with coverage
