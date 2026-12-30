@@ -80,6 +80,10 @@ pub struct TreeOptions {
     /// inclusive. Must be in `[0, 0.5]`. Independent of `min_samples_leaf`.
     pub min_weight_fraction_leaf: f64,
     pub min_impurity_decrease: f64,
+    /// Cost per leaf in units of impurity divided by total tree weight.
+    /// A finite positive value prunes after growing both children. Zero
+    /// (the default) keeps the entire tree, including zero-gain splits.
+    pub ccp_alpha: f64,
     pub max_features: MaxFeatures,
     pub random_state: u64,
 }
@@ -92,6 +96,7 @@ impl Default for TreeOptions {
             min_samples_leaf: 1,
             min_weight_fraction_leaf: 0.,
             min_impurity_decrease: 0.,
+            ccp_alpha: 0.,
             max_features: MaxFeatures::All,
             random_state: 0,
         }
@@ -370,6 +375,12 @@ macro_rules! options {
             /// Require this fraction of the root weight in each child.
             pub fn with_min_weight_fraction_leaf(mut self, fraction: f64) -> Self {
                 self.options.min_weight_fraction_leaf = fraction;
+                self
+            }
+            /// Set the cost per leaf for minimal cost-complexity pruning.
+            /// A tie favors the smaller subtree. Zero disables pruning.
+            pub fn with_ccp_alpha(mut self, alpha: f64) -> Self {
+                self.options.ccp_alpha = alpha;
                 self
             }
             pub fn with_min_impurity_decrease(mut self, v: f64) -> Self {

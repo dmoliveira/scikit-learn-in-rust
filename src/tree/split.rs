@@ -12,6 +12,7 @@ use crate::{
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
 mod multiple;
+mod pruning;
 pub(super) use multiple::{ClassTargets, Multiple};
 
 #[derive(Clone, Copy)]
@@ -527,6 +528,9 @@ pub(crate) fn validate(
     if !(0. ..=0.5).contains(&options.min_weight_fraction_leaf) {
         return Err("min_weight_fraction_leaf must be in [0, 0.5]");
     }
+    if !options.ccp_alpha.is_finite() || options.ccp_alpha < 0. {
+        return Err("ccp_alpha must be finite and nonnegative");
+    }
     if options.max_depth == Some(0)
         || options.min_samples_split < 2
         || options.min_samples_leaf == 0
@@ -644,6 +648,8 @@ fn grow_rows(
         impurity_decrease: 0.,
         depth: 0,
     };
+    let mut pruning =
+        (options.ccp_alpha > 0.).then(|| pruning::Pruner::new(options.ccp_alpha, mass));
     // Partition one array of row IDs in place. Even a very deep, unbalanced
     // tree uses no recursion and never copies the feature matrix at a split.
     let mut stack = vec![(ids.as_mut_slice(), 0, None::<usize>, 0)];
@@ -698,9 +704,16 @@ fn grow_rows(
             tree.nodes.push(Node::Leaf(y.prediction(stats)));
             #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
             storage.record(tree.nodes.capacity());
+            if let Some(pruner) = &mut pruning {
+                pruner.finish_leaf(&mut tree);
+            }
             continue;
         };
-        tree.importance[feature] += gain.max(0.);
+        if let Some(pruner) = &mut pruning {
+            pruner.split(id, y.prediction(stats), feature, gain);
+        } else {
+            tree.importance[feature] += gain.max(0.);
+        }
         tree.nodes.push(Node::Split {
             feature,
             threshold,
@@ -725,6 +738,9 @@ fn grow_rows(
         let known = search.marked.len();
         stack.push((right, depth + 1, Some(id), known));
         stack.push((left, depth + 1, None, known));
+    }
+    if let Some(pruner) = pruning {
+        pruner.finish(&mut tree);
     }
     let total = tree.importance.sum();
     tree.impurity_decrease = total / mass;

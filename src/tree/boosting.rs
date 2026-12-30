@@ -489,6 +489,11 @@ macro_rules! builders {
                 self.options.tree.min_weight_fraction_leaf = fraction;
                 self
             }
+            /// Prune each residual tree before any classification leaf updates.
+            pub fn with_ccp_alpha(mut self, alpha: f64) -> Self {
+                self.options.tree.ccp_alpha = alpha;
+                self
+            }
             pub fn with_random_state(mut self, v: u64) -> Self {
                 self.options.tree.random_state = v;
                 self

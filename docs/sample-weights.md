@@ -598,6 +598,31 @@ each row's weight once. See [Rust tests](../tests/tree.rs) and the
 [Python comparison](../tests/test_tree_weights.py). Randomized thresholds
 can differ across libraries.
 
+### When is a branch worth keeping?
+
+Fit a regression tree at `0, 1, 2, 3` with targets `0, 2, 10, 10`.
+The unrestricted tree has three leaves. Merging the first two replaces
+`0, 2` with their mean, `1`. That adds two units of squared error, or
+`2 / 4 = 0.5` per training row. It also saves one leaf.
+
+| `ccp_alpha` | Leaves | Predictions |
+|---:|---:|---|
+| `0` | 3 | `[0, 2, 10, 10]` |
+| `0.5` | 2 | `[1, 1, 10, 10]` |
+| `20.25` | 1 | `[5.5, 5.5, 5.5, 5.5]` |
+
+Use `DecisionTreeRegressor::new().with_ccp_alpha(0.5)` in Rust or
+`DecisionTreeRegressor(ccp_alpha=0.5)` in Python. For a positive penalty,
+the tree minimizes the sum of weighted leaf losses divided by total tree
+weight, plus `ccp_alpha` per leaf. Ties favor fewer leaves. Zero disables
+pruning. A split with no immediate gain can survive when its descendants
+reduce the loss enough.
+
+Forests use each tree's own sample and class weights. Gradient boosting
+prunes each residual tree before updating its terminal values. Only the
+retained splits contribute to feature importances. See the [Rust checks](../tests/pruning.rs)
+and [Python comparisons](../tests/test_pruning.py).
+
 ## When does a forest balance classes?
 
 For `RandomForestClassifier` and `ExtraTreesClassifier`, try one constant
