@@ -374,6 +374,9 @@ fn train(
     }
     let (n, p) = x.shape();
     let mut init = initial(y, w)?;
+    // Multiclass fits retain one tree per raw score at every stage.
+    // A tree occupies more bytes than an entry in any stage loss history.
+    super::check_tree_count(n_estimators, init.len())?;
     if options.init_zero {
         init.fill(0.);
     }

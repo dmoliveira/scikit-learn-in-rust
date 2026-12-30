@@ -297,6 +297,10 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   multiplying row losses by very large or small weights would overflow
   or round away the error
   ([#969](https://github.com/dmoliveira/scikit-learn-in-rust/issues/969)).
+- Random forests, Extra Trees and gradient boosting reject `n_estimators`
+  values whose fitted tree table cannot fit in a Rust allocation. Failed
+  Python refits raise `ValueError` and preserve the earlier model
+  ([#992](https://github.com/dmoliveira/scikit-learn-in-rust/issues/992)).
 - `RandomForestRegressor` and `ExtraTreesRegressor` keep finite predictions
   when the sum of the tree responses overflows, including out-of-bag
   predictions. `BaggingRegressor` also preserves tiny contributions that
