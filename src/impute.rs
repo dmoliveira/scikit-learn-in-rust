@@ -15,6 +15,7 @@ mod sparse;
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{ImputeStrategy, imputer as backend};
 pub use knn::{KNNImputer, NeighborImputation};
+pub(crate) use sparse::median as sparse_median;
 
 /// Numeric fills for [`SimpleImputer`] and the first pass of [`IterativeImputer`].
 /// Retained empty columns use zero unless a constant was supplied.

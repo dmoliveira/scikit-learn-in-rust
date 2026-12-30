@@ -1,11 +1,48 @@
-"""Sparse class means count empty rows, including after a restart."""
+"""Sparse class means and medians count empty rows, including after a restart."""
 import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
 from scipy import sparse
+from sklearn.base import clone
 from sklearn.neighbors import NearestCentroid as Reference
 
 import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("factory", [np.asarray, sparse.coo_matrix, sparse.csc_array])
+def test_manhattan_median_ties_and_refits(factory, restore):
+    rows = factory([[0.], [0.], [9.], [5.], [6.], [7.]])
+    labels = ["a", "a", "a", "b", "b", "b"]
+    query = np.array([[2.], [3.], [4.], [5.]])
+    model = rust.NearestCentroid("manhattan").fit(rows, labels)
+    ref = Reference(metric="manhattan").fit(rows, labels)
+    assert_array_equal(model.centroids_, [[0.], [6.]])
+    assert_array_equal(model.centroids_, ref.centroids_)
+    saved = restore(model)
+    assert clone(saved).metric == "manhattan"
+    for q in (query, sparse.csr_matrix(query)):
+        assert_array_equal(saved.predict(q), ["a", "a", "b", "b"])
+        assert_array_equal(saved.predict(q), ref.predict(q))
+    for bad in ("cityblock", "sqeuclidean", None, True):
+        with pytest.raises(ValueError, match="metric"):
+            saved.set_params(metric=bad).fit(rows, labels)
+        assert_array_equal(saved.predict(query), model.predict(query))
+    saved.set_params(metric="euclidean")
+    assert_array_equal(saved.predict(query), model.predict(query))
+    saved.fit(rows, labels)
+    assert_array_equal(saved.centroids_, [[3.], [6.]])
+    assert_array_equal(saved.predict(query), ["a", "a", "a", "b"])
+    del saved.metric
+    assert clone(restore(saved)).metric == "euclidean"
+
+
+def test_manhattan_csr_medians_and_predictions_never_expand_the_feature_rows(monkeypatch):
+    x = sparse.csr_matrix([[0., 1.], [0., 3.], [0., -2.], [8., 0.], [-6., 0.], [12., 2.]])
+    q = sparse.csr_matrix([[0., 0.], [0., 1.], [0., -1.]])
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", lambda *_: pytest.fail("densified CSR"))
+    model = rust.NearestCentroid(metric="manhattan").fit(x, [1, 1, 2, 1, 1, 2])
+    assert_array_equal(model.centroids_, [[0., .5], [6., 0.]])
+    assert_array_equal(model.predict(q), [1, 1, 1])
 
 
 @pytest.mark.parametrize("train,query", [

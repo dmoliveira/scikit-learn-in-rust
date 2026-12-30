@@ -12,7 +12,8 @@ fn columns<T: Clone>(width: usize, initial: T) -> Result<Vec<T>> {
     Ok(columns)
 }
 
-fn median(nonzero: &mut [f64], count: usize) -> f64 {
+/// Middle of `count` observations, including the zeros left out of `nonzero`.
+pub(crate) fn median(nonzero: &mut [f64], count: usize) -> f64 {
     let zeros = count - nonzero.len();
     if zeros > count / 2 {
         return 0.;

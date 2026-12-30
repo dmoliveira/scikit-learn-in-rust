@@ -1,7 +1,47 @@
-//! Reuse each center's distance to zero for a batch of sparse queries.
-//! Subtracting a squared coordinate is safe only after checking exactness.
-use crate::{Labels, Matrix, csr::CsrMatrix};
+//! Class medians and the Euclidean shortcut for sparse queries.
+use crate::{
+    Labels, Matrix, Result,
+    csr::{CsrMatrix, Features},
+    impute::sparse_median,
+};
 use rayon::prelude::*;
+
+pub(super) fn medians(x: Features<'_>, rows: &[usize], centers: &mut Vec<f64>) -> Result<()> {
+    let count = rows.len();
+    match x {
+        Features::Dense(x) => {
+            let mut values = Vec::with_capacity(count);
+            for col in x.columns() {
+                values.clear();
+                values.extend(rows.iter().map(|&i| col[i]).filter(|&v| v != 0.));
+                centers.push(sparse_median(&mut values, count));
+            }
+        }
+        Features::Sparse(x) => {
+            // Collect only this class's stored nonzeros. The missing ranks
+            // sit between the negative and positive values of each column.
+            let width = x.shape().1;
+            let mut columns = Vec::new();
+            columns
+                .try_reserve_exact(width)
+                .map_err(|_| "too many features for class medians")?;
+            columns.resize_with(width, Vec::new);
+            for &i in rows {
+                for (j, v) in x.row(i) {
+                    if v != 0. {
+                        columns[j].push(v);
+                    }
+                }
+            }
+            centers.extend(
+                columns
+                    .into_iter()
+                    .map(|mut col| sparse_median(&mut col, count)),
+            );
+        }
+    }
+    Ok(())
+}
 
 // Find a common power-of-two scale S so that every coordinate is an
 // integer in units of 1/S. Doubling S preserves all earlier integers,
@@ -32,6 +72,7 @@ fn exact_grid(width: usize, values: impl Iterator<Item = f64>) -> bool {
     true
 }
 
+// Reuse each center's squared distance to zero only on an exact grid.
 pub(super) fn predict(centers: &Matrix, labels: &[usize], x: &CsrMatrix) -> Option<Labels> {
     let (rows, width) = x.shape();
     // Amortize the grid check and norm pass. Leave validation of mismatched

@@ -21,14 +21,17 @@ impl ClassMeans {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: &Input, y: Classes<'_>) -> PyResult<Self> {
+    #[pyo3(signature = (x, y, metric="euclidean"))]
+    fn new(py: Python<'_>, x: &Input, y: Classes<'_>, metric: &str) -> PyResult<Self> {
+        let metric = match metric {
+            "euclidean" => DistanceMetric::Euclidean,
+            "manhattan" => DistanceMetric::Manhattan,
+            _ => return Err(invalid("metric must be 'euclidean' or 'manhattan'")),
+        };
         let y = y.as_array().to_owned();
-        py.detach(|| match x.view() {
-            Features::Dense(rows) => NearestCentroid::fit(rows, &y),
-            Features::Sparse(rows) => NearestCentroid::fit_sparse(rows, &y),
-        })
-        .map(Self)
-        .map_err(invalid)
+        py.detach(|| NearestCentroid::fit_with_metric(x.view(), &y, metric))
+            .map(Self)
+            .map_err(invalid)
     }
     fn centroids<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
         self.0.centroids().clone().into_pyarray(py)
