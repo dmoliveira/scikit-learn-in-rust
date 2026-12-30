@@ -461,6 +461,8 @@ fn train(
     if options.max_samples == Some(0) {
         return Err("max_samples must be positive");
     }
+    // The tree table is wider than the corresponding table of seed pairs.
+    super::check_tree_count(options.n_estimators, 1)?;
     let per_draw = options.bootstrap && class_weight == ForestClassWeight::BalancedSubsample;
     let mut balanced;
     let mut sampling_mass = mass;

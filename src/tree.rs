@@ -104,6 +104,17 @@ pub struct Tree {
     depth: usize,
 }
 
+fn check_tree_count(stages: usize, trees_per_stage: usize) -> Result<()> {
+    let limit = isize::MAX as usize / size_of::<Tree>();
+    if stages
+        .checked_mul(trees_per_stage)
+        .is_none_or(|count| count > limit)
+    {
+        return Err("n_estimators requires too many trees");
+    }
+    Ok(())
+}
+
 pub(crate) fn check_features(x: Features<'_>, p: usize) -> Result<()> {
     let valid = match x {
         Features::Dense(a) => !a.is_empty() && a.iter().all(|&v| !(v as f32).is_infinite()),
