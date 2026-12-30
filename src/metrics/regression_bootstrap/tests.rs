@@ -12,9 +12,9 @@ fn readings() -> [Vector; 3] {
     [y, a, b]
 }
 
-// Explicitly duplicate the selected rows. Compute each model's two losses
+// Explicitly duplicate the selected rows. Compute each model's losses
 // independently on the resulting sample, including its variable denominator.
-fn expanded(data: &[Vector; 3], draw: &[usize]) -> [f64; 2] {
+fn expanded(data: &[Vector; 3], draw: &[usize]) -> ([f64; 2], f64) {
     let [y, a, b] = data;
     let mut sample = Vec::new();
     for &g in draw {
@@ -29,11 +29,11 @@ fn expanded(data: &[Vector; 3], draw: &[usize]) -> [f64; 2] {
         let errors = sample.iter().map(|r| r[0] - r[k]);
         let mae = errors.clone().map(f64::abs).sum::<f64>() / n;
         let mse = errors.map(|e| e * e).sum::<f64>() / n;
-        (mae, mse.sqrt())
+        (mae, mse)
     };
-    let (ma, ra) = loss(1);
-    let (mb, rb) = loss(2);
-    [ma - mb, ra - rb]
+    let (ma, sa) = loss(1);
+    let (mb, sb) = loss(2);
+    ([ma - mb, sa.sqrt() - sb.sqrt()], sa - sb)
 }
 
 fn close(got: RegressionChange, [mae, rmse]: [f64; 2]) {
@@ -57,7 +57,9 @@ fn all_ordered_draws_share_rows_and_pool_both_losses() {
     );
     for (i, id) in ITEMS.into_iter().enumerate() {
         let remaining: Vec<_> = (0..4).filter(|&j| j != i).collect();
-        close(plan.leave_one_out(id).unwrap(), expanded(&data, &remaining));
+        let (losses, mse) = expanded(&data, &remaining);
+        close(plan.leave_one_out(id).unwrap(), losses);
+        assert!((plan.leave_one_out_mse(id).unwrap() - mse).abs() < 1e-14);
     }
     let orders = (0..256).map(|i: usize| std::array::from_fn::<_, 4, _>(|j| (i >> (2 * j)) & 3));
     let counts = orders.clone().map(|ids| {
@@ -76,10 +78,15 @@ fn all_ordered_draws_share_rows_and_pool_both_losses() {
     assert_eq!(report.joint, [[33, 0, 28], [4, 0, 0], [29, 0, 162]]);
     assert_eq!(report, reordered.resample(counts.clone()).unwrap());
     assert_eq!(report.draws().len(), 256);
-    for ((&point, draw), m) in report.draws().iter().zip(orders).zip(counts) {
-        close(point, expanded(&data, &draw));
+    let mse = plan.resample_mse(counts.clone()).unwrap();
+    assert_eq!(mse, reordered.resample_mse(counts.clone()).unwrap());
+    for (((&point, draw), m), change) in report.draws().iter().zip(orders).zip(counts).zip(mse) {
+        let (losses, expected) = expanded(&data, &draw);
+        close(point, losses);
         let swap = reverse.difference(&m).unwrap();
         assert_eq!((point.mae, point.rmse), (-swap.mae, -swap.rmse));
+        assert!((change - expected).abs() < 1e-14);
+        assert_eq!(change, -reverse.difference_mse(&m).unwrap());
     }
     for (p, expected) in [
         (0., [-1., -1.]),
@@ -110,9 +117,13 @@ fn seeded_pairs_match_expanded_items_in_draw_order() {
     assert_eq!(sample.joint, [[264, 0, 195], [32, 0, 0], [215, 0, 1294]]);
     assert_eq!(sample.draws().len(), 2000);
     let mut rng = Mt19937::new(42);
-    for &point in sample.draws() {
+    let mse = plan.sample_mse(2000, 42).unwrap();
+    assert_eq!(mse.len(), 2000);
+    for (&point, change) in sample.draws().iter().zip(mse) {
         let draw: [usize; 4] = std::array::from_fn(|_| rng.interval(3));
-        close(point, expanded(&data, &draw));
+        let (losses, expected) = expanded(&data, &draw);
+        close(point, losses);
+        assert!((change - expected).abs() < 1e-14);
     }
     let same = Plan::new(y, a, a, &IDS).unwrap().sample(13, 7).unwrap();
     assert_eq!(same.joint[1][1], 13);
@@ -203,4 +214,70 @@ fn reject_invalid_inputs_counts_and_quantiles() {
     }
     let y = array![f64::MAX];
     assert!(Plan::new(&y, &(-&y), &y, &[1]).is_err());
+}
+
+#[test]
+fn opt_in_mse_measures_the_margin_and_pools_unequal_items_by_rows() {
+    let y = Vector::zeros(4);
+    let keys = [7, 10, 7, 7];
+    let counts = [[2, 0], [1, 1], [0, 2]];
+    for (a, b, mse) in [(2., 1., 3.), (8., 7., 15.)] {
+        let a = Vector::from_elem(4, a);
+        let b = Vector::from_elem(4, b);
+        let plan = Plan::new(&y, &a, &b, &keys).unwrap();
+        assert_eq!(plan.observed(), RegressionChange { mae: 1., rmse: 1. });
+        assert_eq!(plan.observed_mse().unwrap(), mse);
+        assert_eq!(plan.resample_mse(counts).unwrap(), [mse; 3]);
+        let one = Plan::new(&y, &a, &b, &[7; 4]).unwrap();
+        assert_eq!(one.sample_mse(5, 42).unwrap(), [mse; 5]);
+        assert!(one.leave_one_out_mse(7).is_err());
+    }
+    let plan = Plan::new(&y, &array![1., 1., 1., 1.], &array![0., 2., 0., 0.], &keys).unwrap();
+    assert_eq!(plan.resample_mse(counts).unwrap(), [1., 0., -3.]);
+    assert_eq!(plan.observed_mse().unwrap().to_bits(), 0);
+    assert_eq!(plan.leave_one_out_mse(7).unwrap(), -3.);
+    assert_eq!(plan.leave_one_out_mse(10).unwrap(), 1.);
+    assert!(plan.leave_one_out_mse(9).is_err());
+    assert!(plan.difference_mse(&[3]).is_err());
+    assert!(plan.resample_mse([[1, 1], [usize::MAX, 3]]).is_err());
+    assert!(plan.resample_mse([] as [[usize; 2]; 0]).is_err());
+    assert!(plan.sample_mse(0, 3).is_err());
+    assert!(plan.sample_mse(usize::MAX, 3).is_err());
+}
+
+#[test]
+fn mse_rounds_the_exact_difference_and_rejects_only_its_own_overflow() {
+    let y = array![f64::MAX, 0.];
+    let a = array![-f64::MAX, 1.];
+    let b = array![-f64::MAX, 0.];
+    let plan = Plan::new(&y, &a, &b, &[7, 10]).unwrap();
+    assert_eq!(plan.observed_mse().unwrap(), 0.5);
+    assert_eq!(plan.resample_mse([[2, 0], [0, 2]]).unwrap(), [0., 1.]);
+
+    let y = array![0., 0.];
+    let a = array![2_f64.powi(512), 2_f64.powi(512)];
+    let boundary = 2_f64.powi(486);
+    let b = array![boundary, 0.];
+    let plan = Plan::new(&y, &a, &b, &[7, 10]).unwrap();
+    assert_eq!(plan.observed_mse().unwrap(), f64::MAX);
+    assert_eq!(plan.leave_one_out_mse(10).unwrap(), f64::MAX.next_down());
+    assert!(plan.leave_one_out_mse(7).is_err());
+    assert!(plan.resample_mse([[1, 1], [0, 2]]).is_err());
+    assert!(plan.resample([[1, 1], [0, 2]]).is_ok());
+    let b = array![boundary.next_down(), 0.];
+    for (old, new) in [(&a, &b), (&b, &a)] {
+        let plan = Plan::new(&y, old, new, &[7, 7]).unwrap();
+        assert!(plan.observed_mse().is_err());
+        assert!(plan.sample_mse(3, 42).is_err());
+        assert!(plan.sample(3, 42).is_ok());
+    }
+
+    let root_min = 2_f64.powi(-537);
+    let a = array![root_min, 0.];
+    let plan = Plan::new(&y, &a, &y, &[7, 10]).unwrap();
+    assert_eq!(plan.observed_mse().unwrap().to_bits(), 0);
+    assert_eq!(plan.difference_mse(&[2, 0]).unwrap().to_bits(), 1);
+    let a = array![root_min.next_up(), 0.];
+    let plan = Plan::new(&y, &a, &y, &[7, 10]).unwrap();
+    assert_eq!(plan.observed_mse().unwrap().to_bits(), 1);
 }
