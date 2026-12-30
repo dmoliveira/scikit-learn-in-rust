@@ -1,6 +1,7 @@
 use super::{
     ClassificationCriterion, MaxFeatures, Node, Tree, TreeOptions, check_features, encode,
-    split::{self, Target},
+    multiple::row_weights,
+    split::{self, ClassTargets, Multiple, Objective, Target},
 };
 use crate::{
     Array2, Axis, Labels, Matrix, Result, Vector, argmax,
@@ -20,6 +21,8 @@ use std::ops::Deref;
 
 #[cfg(feature = "serde")]
 mod checkpoint;
+mod multiple;
+pub use multiple::{MultiForestClassifier, MultiForestRegressor};
 
 /// Balance classes before sampling or independently inside each sample.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,6 +82,8 @@ pub struct ExtraTreesRegressor {
 
 /// Predictions averaged over trees that never sampled a given row.
 /// Rows without votes contain zeros; inspect `counts` before using the score.
+/// Multi-output classifiers concatenate columns in vocabulary order. Their
+/// score is exact row accuracy. Regressors average R² over the outputs.
 #[derive(Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
@@ -305,15 +310,11 @@ impl Bootstrap {
     fn out_of_bag(
         &self,
         x: Features<'_>,
-        y: Target<'_>,
+        y: impl ForestTarget,
         trees: &[Tree],
         seeds: &[(u64, u64)],
     ) -> Result<OutOfBag> {
-        let outputs = match y {
-            Target::Numbers(_) => 1,
-            Target::Classes(_, k, _) => k,
-        };
-        let mut predictions = Matrix::zeros((self.n, outputs));
+        let mut predictions = Matrix::zeros((self.n, y.width()));
         let mut counts = Labels::zeros(self.n);
         for (tree, &(seed, _)) in trees.iter().zip(seeds) {
             let drawn = self.counts(seed);
@@ -349,17 +350,41 @@ impl Bootstrap {
                 predictions[[i, j]] = mean.finish(counts[i]);
             }
         }
-        let score = match y {
-            Target::Numbers(values) => r2_score(values, &predictions.column(0).to_owned())?,
-            Target::Classes(codes, _, _) => {
-                accuracy_score(codes, &predictions.map_axis(Axis(1), argmax))?
-            }
-        };
+        let score = y.score(&predictions)?;
         Ok(OutOfBag {
             predictions,
             counts,
             score,
         })
+    }
+}
+
+trait ForestTarget: Objective {
+    fn width(self) -> usize;
+    fn score(self, predictions: &Matrix) -> Result<f64>;
+    fn balance(self, weights: &mut Vector, sampled: bool) -> Result<()>;
+}
+
+impl ForestTarget for Target<'_> {
+    fn width(self) -> usize {
+        match self {
+            Self::Numbers(_) => 1,
+            Self::Classes(_, k, _) => k,
+        }
+    }
+    fn score(self, predictions: &Matrix) -> Result<f64> {
+        match self {
+            Self::Numbers(values) => r2_score(values, &predictions.column(0).to_owned()),
+            Self::Classes(codes, _, _) => {
+                accuracy_score(codes, &predictions.map_axis(Axis(1), argmax))
+            }
+        }
+    }
+    fn balance(self, weights: &mut Vector, sampled: bool) -> Result<()> {
+        let Self::Classes(codes, k, _) = self else {
+            return Err("class_weight requires class labels");
+        };
+        balance(weights, codes, k, sampled)
     }
 }
 
@@ -372,23 +397,27 @@ pub(crate) fn population_sum(weights: ndarray::ArrayView1<'_, f64>) -> f64 {
         .sum()
 }
 
+fn balance_scale(totals: &[f64], sampled: bool) -> Result<(f64, f64)> {
+    let present = totals.iter().filter(|&&mass| mass > 0.).count();
+    let total = if sampled {
+        totals.iter().sum()
+    } else {
+        population_sum(totals.into())
+    };
+    if !total.is_finite() || present == 0 || (!sampled && present != totals.len()) {
+        return Err("balanced class_weight needs positive weight for every class");
+    }
+    Ok((total, present as f64))
+}
+
 fn balance(weights: &mut Vector, codes: &Labels, classes: usize, sampled: bool) -> Result<()> {
     let mut totals = vec![0.; classes];
     for (&code, &weight) in codes.iter().zip(weights.iter()) {
         totals[code] += weight;
     }
-    let present = totals.iter().filter(|&&mass| mass > 0.).count();
-    let total = if sampled {
-        totals.iter().sum()
-    } else {
-        population_sum(totals.as_slice().into())
-    };
-    if !total.is_finite() || (!sampled && present != classes) {
-        return Err("balanced class_weight needs positive weight for every class");
-    }
     // Match the reference's order of operations: a different rounding of
     // the class multiplier can change the winning label in a tied leaf.
-    let k = present as f64;
+    let (total, k) = balance_scale(&totals, sampled)?;
     for (&code, weight) in codes.iter().zip(weights) {
         if *weight > 0. {
             let mass = totals[code];
@@ -406,7 +435,7 @@ fn balance(weights: &mut Vector, codes: &Labels, classes: usize, sampled: bool) 
 
 fn train(
     x: Features<'_>,
-    y: Target<'_>,
+    y: impl ForestTarget,
     weights: &Vector,
     options: ForestOptions,
     extra: bool,
@@ -434,15 +463,13 @@ fn train(
     }
     let per_draw = options.bootstrap && class_weight == ForestClassWeight::BalancedSubsample;
     let mut balanced;
-    let weights = if !per_draw
-        && class_weight != ForestClassWeight::None
-        && let Target::Classes(codes, k, _) = y
-    {
+    let mut sampling_mass = mass;
+    let weights = if !per_draw && class_weight != ForestClassWeight::None {
         // Global balancing preserves a common sign: both the total and
         // each represented class mass change sign together.
         balanced = weights.mapv(f64::abs);
-        balance(&mut balanced, codes, k, false)?;
-        sample_weight::check(Some(&balanced), n, Rules::FINITE_MASS)?;
+        y.balance(&mut balanced, false)?;
+        sampling_mass = sample_weight::check(Some(&balanced), n, Rules::FINITE_MASS)?;
         &balanced
     } else {
         weights
@@ -464,7 +491,7 @@ fn train(
     // With bootstrap, weights specify draw probabilities. Otherwise the tree
     // directly uses the original row weights, as in scikit-learn 1.10.
     let distribution = if options.bootstrap {
-        Bootstrap::distribution(weights, mass)?
+        Bootstrap::distribution(weights, sampling_mass)?
     } else {
         None
     };
@@ -488,8 +515,8 @@ fn train(
                 counts = sampling.counts(seed);
                 // Reweight the observed counts, never the sampling distribution:
                 // OOB membership must still replay the original draws.
-                if per_draw && let Target::Classes(codes, k, _) = y {
-                    balance(&mut counts, codes, k, true)?;
+                if per_draw {
+                    y.balance(&mut counts, true)?;
                 }
                 &counts
             } else {
@@ -590,6 +617,47 @@ macro_rules! classifier {
                 self.criterion = c;
                 self
             }
+            /// Share each bootstrap draw and partition across target columns.
+            pub fn fit_multiple<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &Array2<usize>,
+                weights: Option<&Vector>,
+            ) -> Result<MultiForestClassifier> {
+                let w = row_weights(y.nrows(), weights);
+                self.fit_multiple_with_sampling(x, y, &w, ForestClassWeight::None, None)
+                    .map(|(model, _)| model)
+            }
+
+            /// Combine row weights with the product of per-output class factors.
+            /// Return the fitted model and the number of draws per tree.
+            pub fn fit_multiple_with_sampling<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &Array2<usize>,
+                w: &Vector,
+                class_weight: ForestClassWeight,
+                fraction: Option<f64>,
+            ) -> Result<(MultiForestClassifier, usize)> {
+                let labels = ClassTargets::encode(y)?;
+                let target = Multiple::Classes(&labels, self.criterion);
+                let (forest, draws) = train(
+                    x.into(),
+                    target,
+                    w,
+                    self.options,
+                    $extra,
+                    class_weight,
+                    fraction,
+                )?;
+                Ok((
+                    MultiForestClassifier {
+                        forest,
+                        classes: labels.classes,
+                    },
+                    draws,
+                ))
+            }
             pub fn fit_with_sample_weight<'a>(
                 &self,
                 x: impl Into<Features<'a>>,
@@ -653,6 +721,44 @@ macro_rules! regressor {
             }
         }
         impl $name {
+            /// Split on the mean squared error across target columns.
+            pub fn fit_multiple<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &Matrix,
+                weights: Option<&Vector>,
+            ) -> Result<MultiForestRegressor> {
+                let w = row_weights(y.nrows(), weights);
+                self.fit_multiple_with_sampling(x, y, &w, None)
+                    .map(|(model, _)| model)
+            }
+
+            /// As in `fit_with_sampling`, with one response column per output.
+            pub fn fit_multiple_with_sampling<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &Matrix,
+                w: &Vector,
+                fraction: Option<f64>,
+            ) -> Result<(MultiForestRegressor, usize)> {
+                let (forest, draws) = train(
+                    x.into(),
+                    Multiple::Numbers(y),
+                    w,
+                    self.options,
+                    $extra,
+                    ForestClassWeight::None,
+                    fraction,
+                )?;
+                Ok((
+                    MultiForestRegressor {
+                        forest,
+                        outputs: y.ncols(),
+                    },
+                    draws,
+                ))
+            }
+
             pub fn fit_with_sample_weight<'a>(
                 &self,
                 x: impl Into<Features<'a>>,

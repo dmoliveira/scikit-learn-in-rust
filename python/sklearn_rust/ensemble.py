@@ -19,6 +19,7 @@ from .tree import (_class_weights, _Count, _CountOrFraction, _Features, _minimum
 
 class _Forest(_TreeSettings):
     n_outputs_: int
+    _warn_column = True
     _factory = _native.Grove
     _params = ("n_estimators", "bootstrap", "oob_score", "max_samples") + tuple(
         p for p in _TreeSettings._params if p != "splitter"
@@ -56,7 +57,7 @@ class _Forest(_TreeSettings):
         return (base, _integer(self.n_estimators, "n_estimators", 1), self.bootstrap, draws,
                 self.oob_score, fraction)
 
-    def _finish(self, result, x, settings):
+    def _finish(self, result, x, settings, outputs):
         model, draws = result
         if isinstance(self.max_samples, (float, np.floating)) and draws < max(10, x.shape[0] ** (1 / 3)):
             warnings.warn(f"Using max_samples={self.max_samples} results in a low number "
@@ -72,11 +73,12 @@ class _Forest(_TreeSettings):
         if oob is not None:
             self.oob_score_, self.oob_counts_, values = oob
             if isinstance(self, _TreeClassification):
-                self.oob_decision_function_ = values
+                self.oob_decision_function_ = (values if outputs == 1 else
+                                               values.reshape(len(values), outputs, -1).transpose(0, 2, 1))
             else:
-                self.oob_prediction_ = values[:, 0]
+                self.oob_prediction_ = values[:, 0] if outputs == 1 else values
         self.feature_importances_ = np.asarray(model.importance())
-        self.n_outputs_ = 1
+        self.n_outputs_ = outputs
         return self._store(model, x)
 
 
@@ -105,6 +107,11 @@ class RandomForestClassifier(_TreeClassification, _Forest):
     def _training_settings(self, x, classes, codes, sample_weight):
         # Resolve dictionaries against original labels here. The forest needs
         # the original row weights to balance either before or after sampling.
+        if self.oob_score and isinstance(classes, list):
+            if classes[0].dtype.kind not in "biuf" or np.unique(np.concatenate(classes)).size > 2:
+                raise ValueError("Cannot compute OOB estimates for multiclass-multioutput targets")
+            if len({len(c) for c in classes}) != 1:
+                raise ValueError("OOB estimates require the same number of classes per output")
         balance = self.class_weight if isinstance(self.class_weight, str) else None
         factors = self.class_weight if balance is None else None
         w = _class_weights(classes, codes, factors, sample_weight)

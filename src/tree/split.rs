@@ -11,21 +11,38 @@ use crate::{
 };
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
+mod multiple;
+pub(super) use multiple::{ClassTargets, Multiple};
+
 #[derive(Clone, Copy)]
 pub(crate) enum Target<'a> {
     Classes(&'a Labels, usize, Criterion),
     Numbers(&'a Vector),
 }
 
-// Weighted loss is mass times impurity. Moving one row changes only one
-// histogram bin, so even entropy costs constant time per candidate boundary.
+// Specialize the same split search for single and multiple outputs. Scalar
+// regression keeps its sum inline and needs no heap allocation per boundary.
+pub(crate) trait Objective: Copy + Sync {
+    fn rows(self) -> Result<usize>;
+    fn empty(self, first: usize) -> Stats;
+    fn add(self, stats: &mut Stats, row: usize, weight: f64);
+    fn loss(self, stats: &Stats) -> f64;
+    fn prediction(self, stats: Stats) -> Vector;
+    fn pure(self, stats: &Stats) -> bool;
+    /// Criterion and number of class distributions sharing each cut.
+    fn classification(self) -> Option<(Criterion, usize)>;
+    fn unit_gini(&self) -> Option<&Labels> {
+        None
+    }
+}
+
 #[derive(Clone)]
-struct Stats {
+pub(crate) struct Stats {
     mass: f64,
     bins: Vector,
     sum: f64,
     moment: f64,
-    origin: f64,
+    first: usize,
 }
 
 fn cost(weight: f64, criterion: Criterion) -> f64 {
@@ -37,48 +54,78 @@ fn cost(weight: f64, criterion: Criterion) -> f64 {
 }
 
 impl Stats {
-    fn new(y: Target<'_>, first: usize) -> Self {
-        let (size, origin) = match y {
-            Target::Classes(_, k, _) => (k, 0.),
-            Target::Numbers(values) => (0, values[first]),
-        };
+    fn new(size: usize, first: usize) -> Self {
         Self {
             mass: 0.,
             bins: Vector::zeros(size),
             sum: 0.,
             moment: 0.,
-            origin,
+            first,
         }
     }
-    fn add(&mut self, y: Target<'_>, i: usize, w: f64) {
-        self.mass += w;
-        match y {
-            Target::Classes(codes, _, criterion) => {
-                let bin = &mut self.bins[codes[i]];
-                let next = *bin + w;
-                self.moment += cost(next, criterion) - cost(*bin, criterion);
-                *bin = next;
-            }
-            Target::Numbers(values) => {
+    // One histogram bin changes per output, even for entropy.
+    fn vote(&mut self, code: usize, criterion: Criterion, w: f64) {
+        let bin = &mut self.bins[code];
+        let next = *bin + w;
+        self.moment += cost(next, criterion) - cost(*bin, criterion);
+        *bin = next;
+    }
+}
+
+impl Objective for Target<'_> {
+    fn rows(self) -> Result<usize> {
+        match self {
+            Self::Classes(codes, _, _) => Ok(codes.len()),
+            Self::Numbers(values) if values.iter().all(|v| v.is_finite()) => Ok(values.len()),
+            Self::Numbers(_) => Err("tree targets must be finite"),
+        }
+    }
+    fn empty(self, first: usize) -> Stats {
+        match self {
+            Self::Classes(_, k, _) => Stats::new(k, first),
+            Self::Numbers(_) => Stats::new(0, first),
+        }
+    }
+    fn add(self, stats: &mut Stats, i: usize, w: f64) {
+        stats.mass += w;
+        match self {
+            Self::Classes(codes, _, criterion) => stats.vote(codes[i], criterion, w),
+            Self::Numbers(values) => {
                 // Translate at every node to avoid subtracting large raw squares.
-                let d = values[i] - self.origin;
-                self.sum += w * d;
-                self.moment += w * d * d;
+                let d = values[i] - values[stats.first];
+                stats.sum += w * d;
+                stats.moment += w * d * d;
             }
         }
     }
-    fn loss(&self, y: Target<'_>) -> f64 {
-        match y {
-            Target::Classes(_, _, Criterion::Gini) => self.mass - self.moment / self.mass,
-            Target::Classes(_, _, _) => self.mass * self.mass.log2() - self.moment,
-            Target::Numbers(_) => self.moment - self.sum / self.mass * self.sum,
+    fn loss(self, stats: &Stats) -> f64 {
+        match self {
+            Self::Classes(_, _, Criterion::Gini) => stats.mass - stats.moment / stats.mass,
+            Self::Classes(_, _, _) => stats.mass * stats.mass.log2() - stats.moment,
+            Self::Numbers(_) => stats.moment - stats.sum / stats.mass * stats.sum,
         }
     }
-    fn prediction(self) -> Vector {
-        if self.bins.is_empty() {
-            Vector::from_vec(vec![self.origin + self.sum / self.mass])
-        } else {
-            self.bins / self.mass
+    fn prediction(self, stats: Stats) -> Vector {
+        match self {
+            Self::Numbers(values) => {
+                Vector::from_vec(vec![values[stats.first] + stats.sum / stats.mass])
+            }
+            Self::Classes(..) => stats.bins / stats.mass,
+        }
+    }
+    fn pure(self, stats: &Stats) -> bool {
+        matches!(self, Self::Classes(..)) && stats.bins.iter().filter(|&&w| w > 0.).nth(1).is_none()
+    }
+    fn classification(self) -> Option<(Criterion, usize)> {
+        match self {
+            Self::Classes(_, _, criterion) => Some((criterion, 1)),
+            Self::Numbers(_) => None,
+        }
+    }
+    fn unit_gini(&self) -> Option<&Labels> {
+        match self {
+            Self::Classes(codes, 2..=COUNT_CLASSES, Criterion::Gini) => Some(codes),
+            _ => None,
         }
     }
 }
@@ -193,12 +240,12 @@ impl<'a> Training<'a> {
     }
 }
 
-struct Search<'a> {
+struct Search<'a, Y> {
     x: &'a Training<'a>,
     // A bag can draw the same source column at several local positions.
     columns: Option<&'a [usize]>,
     scratch: Vec<f64>,
-    y: Target<'a>,
+    y: Y,
     weights: &'a Vector,
     options: TreeOptions,
     random: bool,
@@ -270,7 +317,7 @@ fn count_losses(
     Some((n, n as f64 - left / n as f64, m as f64 - right / m as f64))
 }
 
-impl Search<'_> {
+impl<Y: Objective> Search<'_, Y> {
     fn best_split(&mut self, rows: &[usize], parent: &Stats, loss: f64) -> Option<Split> {
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         let (started, mut scans) = (std::time::Instant::now(), 0);
@@ -346,13 +393,13 @@ impl Search<'_> {
             let mut consider =
                 |threshold: f64, missing_left: bool, n: usize, left: &Stats, right: &Stats| {
                     if large_enough(n) && left.mass > 0. && right.mass > 0. {
-                        let gain = loss - left.loss(self.y).max(0.) - right.loss(self.y).max(0.);
+                        let gain = loss - self.y.loss(left).max(0.) - self.y.loss(right).max(0.);
                         candidate(threshold, missing_left, n, gain);
                     }
                 };
             let move_row = |i: usize, left: &mut Stats, right: &mut Stats| {
-                left.add(self.y, i, self.weights[i]);
-                right.add(self.y, i, -self.weights[i]);
+                self.y.add(left, i, self.weights[i]);
+                self.y.add(right, i, -self.weights[i]);
             };
 
             if self.random {
@@ -377,7 +424,7 @@ impl Search<'_> {
                     }
                     continue;
                 }
-                let mut left = Stats::new(self.y, rows[0]);
+                let mut left = self.y.empty(rows[0]);
                 let mut right = parent.clone();
                 let mut n = 0;
                 for &i in rows {
@@ -396,7 +443,7 @@ impl Search<'_> {
                 if missing_left && missing == 0 {
                     break;
                 }
-                let mut left = Stats::new(self.y, rows[0]);
+                let mut left = self.y.empty(rows[0]);
                 let mut right = parent.clone();
                 if missing_left {
                     for &(_, i) in nans {
@@ -428,12 +475,12 @@ impl Search<'_> {
         // so the right histogram is independent of row removal roundoff.
         // The threshold selects the calculation; it never discards a gain.
         if let Some(split) = &mut best
-            && let Target::Classes(_, _, criterion) = self.y
+            && let Some((criterion, outputs)) = self.y.classification()
             && split.gain <= parent.mass * f64::EPSILON.sqrt()
         {
             let source = self.columns.map_or(split.feature, |ids| ids[split.feature]);
             let column = self.x.column(source, rows, &mut self.scratch)?;
-            let mut left = Stats::new(self.y, rows[0]);
+            let mut left = self.y.empty(rows[0]);
             let mut right = left.clone();
             for &i in rows {
                 let child = if super::raw_left(column[i], split.threshold, split.missing_left) {
@@ -441,9 +488,9 @@ impl Search<'_> {
                 } else {
                     &mut right
                 };
-                child.add(self.y, i, self.weights[i]);
+                self.y.add(child, i, self.weights[i]);
             }
-            let gain = class_gain(&left, &right, criterion);
+            let gain = class_gain(&left, &right, criterion) / outputs as f64;
             if gain.is_finite() {
                 split.gain = gain;
             }
@@ -456,7 +503,7 @@ impl Search<'_> {
 
 pub(crate) fn validate(
     x: Features<'_>,
-    y: Target<'_>,
+    y: impl Objective,
     weights: &Vector,
     options: TreeOptions,
     rules: Rules,
@@ -466,16 +513,7 @@ pub(crate) fn validate(
         return Err("too many features for tree column storage");
     }
     check_features(x, p)?;
-    let count = match y {
-        Target::Classes(codes, _, _) => codes.len(),
-        Target::Numbers(values) => {
-            if values.iter().any(|v| !v.is_finite()) {
-                return Err("tree targets must be finite");
-            }
-            values.len()
-        }
-    };
-    if count != n {
+    if y.rows()? != n {
         return Err("expected one target per row");
     }
     let mass = sample_weight::check(Some(weights), n, rules)?;
@@ -493,7 +531,7 @@ pub(crate) fn validate(
 
 pub(super) fn build(
     x: Features<'_>,
-    y: Target<'_>,
+    y: impl Objective,
     weights: &Vector,
     options: TreeOptions,
     random: bool,
@@ -505,7 +543,7 @@ pub(super) fn build(
 // Ensembles validate the shared matrix once before spawning workers.
 pub(crate) fn grow(
     x: &Training<'_>,
-    y: Target<'_>,
+    y: impl Objective,
     weights: &Vector,
     options: TreeOptions,
     random: bool,
@@ -517,7 +555,7 @@ pub(crate) fn grow(
 // the original column only when a candidate or a partition needs values.
 pub(crate) fn grow_selected(
     x: &Training<'_>,
-    y: Target<'_>,
+    y: impl Objective,
     weights: &Vector,
     options: TreeOptions,
     random: bool,
@@ -543,7 +581,7 @@ pub(crate) fn grow_resampled(
 
 fn grow_rows(
     x: &Training<'_>,
-    y: Target<'_>,
+    y: impl Objective,
     weights: &Vector,
     options: TreeOptions,
     random: bool,
@@ -554,15 +592,10 @@ fn grow_rows(
     let p = columns.map_or(width, <[usize]>::len);
     let mass = weights.sum();
     // Up to 2^26 rows every squared count and their sum is exact in f64,
-    // so integer counts reproduce Stats::add, including split ties.
-    let unit_gini = match y {
-        Target::Classes(codes, 2..=COUNT_CLASSES, Criterion::Gini)
-            if random && n <= 1 << 26 && weights.iter().all(|&w| w == 1.) =>
-        {
-            Some(codes)
-        }
-        _ => None,
-    };
+    // so integer counts reproduce the scalar split ties.
+    let unit_gini = y
+        .unit_gini()
+        .filter(|_| random && n <= 1 << 26 && weights.iter().all(|&w| w == 1.));
     let mut search = Search {
         x,
         columns,
@@ -609,17 +642,17 @@ fn grow_rows(
         tree.depth = tree.depth.max(depth);
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         let started = std::time::Instant::now();
-        let mut stats = Stats::new(y, rows[0]);
+        let mut stats = y.empty(rows[0]);
         #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
         trees::stats(started);
         if let Some(codes) = search.unit_gini {
             unit_stats(codes, rows, &mut stats);
         } else {
             for &i in rows.iter() {
-                stats.add(y, i, weights[i]);
+                y.add(&mut stats, i, weights[i]);
             }
         }
-        let loss = stats.loss(y);
+        let loss = y.loss(&stats);
         if !loss.is_finite() {
             return Err("tree impurity overflow; rescale targets or weights");
         }
@@ -627,7 +660,7 @@ fn grow_rows(
             && rows.len() >= options.min_samples_split
             && rows.len() / 2 >= options.min_samples_leaf
             && loss > stats.mass * f64::EPSILON
-            && (stats.bins.is_empty() || stats.bins.iter().filter(|&&w| w > 0.).nth(1).is_some());
+            && !y.pure(&stats);
         let split = eligible
             .then(|| search.best_split(rows, &stats, loss))
             .flatten()
@@ -641,7 +674,7 @@ fn grow_rows(
             gain,
         }) = split
         else {
-            tree.nodes.push(Node::Leaf(stats.prediction()));
+            tree.nodes.push(Node::Leaf(y.prediction(stats)));
             #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
             storage.record(tree.nodes.capacity());
             continue;

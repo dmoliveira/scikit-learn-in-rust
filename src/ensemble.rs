@@ -38,8 +38,8 @@ pub use crate::tree::{
     },
     forest::{
         ExtraTreesClassifier, ExtraTreesRegressor, FittedForestClassifier, FittedForestRegressor,
-        Forest, ForestClassWeight, ForestOptions, OutOfBag, RandomForestClassifier,
-        RandomForestRegressor,
+        Forest, ForestClassWeight, ForestOptions, MultiForestClassifier, MultiForestRegressor,
+        OutOfBag, RandomForestClassifier, RandomForestRegressor,
     },
 };
 use crate::{Array1, Matrix, Result, Vector, check, supervised};

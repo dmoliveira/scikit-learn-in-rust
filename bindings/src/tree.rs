@@ -1,7 +1,32 @@
-use super::{Classes, Y, features::Input, invalid, state};
-use numpy::{IntoPyArray, PyArray1, PyArray2};
-use pyo3::prelude::*;
-use sklearn_rust::{Vector, tree::*};
+use super::{Y, features::Input, invalid, state};
+use numpy::{Element, IntoPyArray, PyArray1, PyReadonlyArrayDyn};
+use pyo3::{prelude::*, types::PyList};
+use sklearn_rust::{Array1, Array2, Matrix, Vector, tree::*};
+
+pub(super) enum Targets<T> {
+    Single(Array1<T>),
+    Multiple(Array2<T>),
+}
+
+// Copy before releasing the GIL. Preserve single-output APIs and checkpoint
+// variants for vectors and for a matrix with a single column.
+pub(super) fn targets<T: Element + Clone>(y: PyReadonlyArrayDyn<'_, T>) -> PyResult<Targets<T>> {
+    let values = y.as_array();
+    match values.shape() {
+        [_] => Ok(Targets::Single(
+            values.into_dimensionality().unwrap().to_owned(),
+        )),
+        [_, 1] => Ok(Targets::Single(Array1::from_iter(values.iter().cloned()))),
+        [_, k] if *k > 1 => Ok(Targets::Multiple(
+            values.into_dimensionality().unwrap().to_owned(),
+        )),
+        _ => Err(invalid("expected a target vector or matrix")),
+    }
+}
+
+pub(super) fn probabilities(py: Python<'_>, blocks: Vec<Matrix>) -> PyResult<Bound<'_, PyAny>> {
+    Ok(PyList::new(py, blocks.into_iter().map(|p| p.into_pyarray(py)))?.into_any())
+}
 
 pub(super) type Settings = (Option<usize>, usize, usize, f64, usize, u64);
 
@@ -40,6 +65,8 @@ pub(super) fn criterion(name: &str) -> PyResult<ClassificationCriterion> {
 enum Model {
     Class(FittedDecisionTreeClassifier),
     Number(FittedDecisionTreeRegressor),
+    MultiClass(MultiTreeClassifier),
+    MultiNumber(MultiTreeRegressor),
 }
 
 #[pyclass(module = "sklearn_rust._native")]
@@ -51,6 +78,8 @@ impl Branches {
         match &self.0 {
             Model::Class(m) => m,
             Model::Number(m) => m,
+            Model::MultiClass(m) => m,
+            Model::MultiNumber(m) => m,
         }
     }
 }
@@ -69,7 +98,7 @@ impl Branches {
     fn classifier(
         py: Python<'_>,
         x: &Input,
-        y: Classes<'_>,
+        y: PyReadonlyArrayDyn<'_, usize>,
         settings: Settings,
         random: bool,
         name: &str,
@@ -78,16 +107,23 @@ impl Branches {
         let criterion = criterion(name)?;
         let options = options(settings);
         let x = x.view();
-        let y = y.as_array().to_owned();
-        let w = weights(w, y.len());
-        py.detach(|| {
-            if random {
+        let y = targets(y)?;
+        let w = weights(w, x.shape().0);
+        py.detach(|| match y {
+            Targets::Single(y) => if random {
                 ExtraTreeClassifier { options, criterion }.fit_with_sample_weight(x, &y, &w)
             } else {
                 DecisionTreeClassifier { options, criterion }.fit_with_sample_weight(x, &y, &w)
             }
+            .map(Model::Class),
+            Targets::Multiple(y) => if random {
+                ExtraTreeClassifier { options, criterion }.fit_multiple(x, &y, Some(&w))
+            } else {
+                DecisionTreeClassifier { options, criterion }.fit_multiple(x, &y, Some(&w))
+            }
+            .map(Model::MultiClass),
         })
-        .map(|model| Self(Model::Class(model)))
+        .map(Self)
         .map_err(invalid)
     }
 
@@ -95,23 +131,30 @@ impl Branches {
     fn regressor(
         py: Python<'_>,
         x: &Input,
-        y: Y<'_>,
+        y: PyReadonlyArrayDyn<'_, f64>,
         settings: Settings,
         random: bool,
         w: Option<Y<'_>>,
     ) -> PyResult<Self> {
         let options = options(settings);
         let x = x.view();
-        let y = y.as_array().to_owned();
-        let w = weights(w, y.len());
-        py.detach(|| {
-            if random {
+        let y = targets(y)?;
+        let w = weights(w, x.shape().0);
+        py.detach(|| match y {
+            Targets::Single(y) => if random {
                 ExtraTreeRegressor { options }.fit_with_sample_weight(x, &y, &w)
             } else {
                 DecisionTreeRegressor { options }.fit_with_sample_weight(x, &y, &w)
             }
+            .map(Model::Number),
+            Targets::Multiple(y) => if random {
+                ExtraTreeRegressor { options }.fit_multiple(x, &y, Some(&w))
+            } else {
+                DecisionTreeRegressor { options }.fit_multiple(x, &y, Some(&w))
+            }
+            .map(Model::MultiNumber),
         })
-        .map(|model| Self(Model::Number(model)))
+        .map(Self)
         .map_err(invalid)
     }
     fn stats(&self) -> (usize, usize, Vec<f64>) {
@@ -140,6 +183,16 @@ impl Branches {
                 .map_err(invalid)?
                 .into_pyarray(py)
                 .into_any(),
+            Model::MultiClass(m) => py
+                .detach(|| m.predict(x.view()))
+                .map_err(invalid)?
+                .into_pyarray(py)
+                .into_any(),
+            Model::MultiNumber(m) => py
+                .detach(|| m.predict(x.view()))
+                .map_err(invalid)?
+                .into_pyarray(py)
+                .into_any(),
         })
     }
     fn probabilities<'py>(
@@ -147,20 +200,32 @@ impl Branches {
         py: Python<'py>,
         x: &Input,
         log: bool,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let Model::Class(m) = &self.0 else {
-            return Err(invalid("expected a classification tree"));
-        };
+    ) -> PyResult<Bound<'py, PyAny>> {
         let x = x.view();
-        Ok(py
-            .detach(|| {
-                if log {
-                    m.predict_log_proba(x)
-                } else {
-                    m.predict_proba(x)
-                }
-            })
-            .map_err(invalid)?
-            .into_pyarray(py))
+        match &self.0 {
+            Model::Class(m) => Ok(py
+                .detach(|| {
+                    if log {
+                        m.predict_log_proba(x)
+                    } else {
+                        m.predict_proba(x)
+                    }
+                })
+                .map_err(invalid)?
+                .into_pyarray(py)
+                .into_any()),
+            Model::MultiClass(m) => probabilities(
+                py,
+                py.detach(|| {
+                    if log {
+                        m.predict_log_proba(x)
+                    } else {
+                        m.predict_proba(x)
+                    }
+                })
+                .map_err(invalid)?,
+            ),
+            _ => Err(invalid("expected a classification tree")),
+        }
     }
 }

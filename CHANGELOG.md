@@ -36,6 +36,11 @@ bindings. **Unreleased** collects changes on `main` since the last tag.
   ([#967](https://github.com/dmoliveira/scikit-learn-in-rust/issues/967)).
 - Rust crossed paired-regression plans can report the fixed-forecast change
   after leaving out each observed intersection or axis group (#824).
+- `DecisionTree`, `ExtraTree`, `RandomForest` and `ExtraTrees` classifiers
+  and regressors learn shared splits for matrix targets via Rust
+  `fit_multiple` and Python `fit`. Multi-output classifiers return one
+  probability matrix per output. See the [example](tests/multi_trees.rs)
+  (#162, #166).
 - Rust `LogisticRegression::fit_with_preconditioner` can center and scale
   search directions for binary CSR L2 fits. The experimental method reports
   the selected preconditioner and objective evaluation count

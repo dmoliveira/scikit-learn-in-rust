@@ -1,13 +1,14 @@
 """Weighted trees. Dense NaNs follow learned branches; absent sparse values are zero."""
 import math
+import warnings
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
-from ._base import (_array, _class_multipliers, _Classifier, _Estimator, _features, _integer, _Regressor,
-                    _seed, _weight_vector)
+from ._base import (_array, _class_multipliers, _Classifier, _Estimator, _features, _integer, _label_array,
+                    _real_array, _Regressor, _seed, _weight_vector)
 from ._row_types import _Rows
 
 _Count = int | np.integer[Any]
@@ -16,6 +17,7 @@ _Features = _CountOrFraction | str | None
 _Seed = _Count | np.random.RandomState | None
 _TreeClassT = TypeVar("_TreeClassT", bound="_TreeClassification")
 _TreeRegT = TypeVar("_TreeRegT", bound="_TreeRegression")
+_Probabilities = NDArray[np.float64] | list[NDArray[np.float64]]
 
 
 def _feature_count(value, p):
@@ -38,12 +40,39 @@ def _minimum(value, name, minimum, n):
 
 def _class_weights(classes, codes, class_weight, sample_weight):
     weights = _weight_vector(sample_weight, len(codes))
-    if weights is not None and weights.shape != codes.shape:
+    if weights is not None and weights.shape != (len(codes),):
         raise ValueError("Expected one weight per training row")
     if class_weight is None:
         return weights
+    if isinstance(classes, list):
+        if isinstance(class_weight, str) and class_weight == "balanced":
+            by_column = [class_weight] * len(classes)
+        elif (isinstance(class_weight, list) and len(class_weight) == len(classes)
+              and all(isinstance(c, dict) for c in class_weight)):
+            by_column = class_weight
+        else:
+            raise ValueError("Multi-output class_weight needs one dictionary per output or 'balanced'")
+        product = np.ones(len(codes))
+        for names, column, factor in zip(classes, codes.T, by_column):
+            product *= _class_multipliers(names, column, factor)[column]
+        return product if weights is None else weights * product
     factors = _class_multipliers(classes, codes, class_weight)
     return factors[codes] if weights is None else weights * factors[codes]
+
+
+def _targets(values: NDArray[Any], rows: int, warn_column: bool) -> NDArray[Any]:
+    if values.ndim not in (1, 2) or not values.size or len(values) != rows:
+        raise ValueError("Expected one nonempty target row per sample")
+    if values.ndim == 2 and values.shape[1] == 1:
+        if warn_column:
+            try:
+                from sklearn.exceptions import DataConversionWarning  # type: ignore[import-untyped]
+            except ImportError:
+                DataConversionWarning = UserWarning
+            warnings.warn("A column-vector y was passed when a 1d array was expected; "
+                          "use y.ravel() for a single target.", DataConversionWarning, stacklevel=3)
+        return values[:, 0]
+    return values
 
 
 class _TreeSettings(_Estimator):
@@ -97,10 +126,10 @@ class _Tree(_TreeSettings):
     max_features_: int
     n_outputs_: int
 
-    def _finish(self, model, x, settings):
+    def _finish(self, model, x, settings, outputs):
         self._depth, self._leaves, importance = model.stats()
         self.feature_importances_ = np.asarray(importance)
-        self.max_features_, self.n_outputs_ = settings[4], 1
+        self.max_features_, self.n_outputs_ = settings[4], outputs
         return self._store(model, x)
 
     def get_depth(self) -> int:
@@ -114,8 +143,9 @@ class _Tree(_TreeSettings):
 
 class _TreeClassification(_Classifier):
     _criterion = "gini"
-    classes_: NDArray[Any]
-    n_classes_: int
+    _target_multi_output = True
+    classes_: NDArray[Any] | list[NDArray[Any]]
+    n_classes_: int | NDArray[np.intp] | list[int]
 
     if TYPE_CHECKING:
         class_weight: Any
@@ -124,8 +154,12 @@ class _TreeClassification(_Classifier):
         _factory: Any
         def _training_matrix(self, X: _Rows) -> Any: ...
         def _settings(self, x: Any) -> Any: ...
-        def _finish(self, model: Any, x: Any, settings: Any) -> Any: ...
-        def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
+        def _finish(self, model: Any, x: Any, settings: Any, outputs: int) -> Any: ...
+
+    def __sklearn_tags__(self) -> Any:
+        tags = super().__sklearn_tags__()
+        tags.classifier_tags.multi_label = True
+        return tags
 
     def _training_settings(self, x, classes, codes, sample_weight):
         w = _class_weights(classes, codes, self.class_weight, sample_weight)
@@ -134,27 +168,46 @@ class _TreeClassification(_Classifier):
     def fit(self: _TreeClassT, X: _Rows, y: ArrayLike,
             sample_weight: ArrayLike | None = None) -> _TreeClassT:
         x = self._training_matrix(X)
-        classes, codes = self._labels(y)
+        target = _targets(_label_array(y), x.shape[0], getattr(self, "_warn_column", False))
+        classes: NDArray[Any] | list[NDArray[Any]]
+        if target.ndim == 1:
+            classes, codes = self._labels(target)
+        else:
+            columns = [self._labels(column) for column in target.T]
+            classes = [names for names, _ in columns]
+            codes = np.column_stack([column for _, column in columns])
         settings, w = self._training_settings(x, classes, codes, sample_weight)
         model = self._factory.classifier(x, codes, settings, self.splitter == "random",
                                          self.criterion, w)
-        self._finish(model, x, settings)
-        self.classes_, self.n_classes_ = classes, len(classes)
+        self._finish(model, x, settings, len(classes) if isinstance(classes, list) else 1)
+        self.classes_ = classes
+        if isinstance(classes, list):
+            counts = [len(c) for c in classes]
+            self.n_classes_ = np.asarray(counts, dtype=np.intp) if isinstance(self, _Tree) else counts
+        else:
+            self.n_classes_ = len(classes)
         return self
 
     def predict(self, X: _Rows) -> NDArray[Any]:
         codes = self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
+        if isinstance(self.classes_, list):
+            return np.column_stack([names[codes[:, j]] for j, names in enumerate(self.classes_)])
         return self.classes_[codes]
 
-    def predict_proba(self, X: _Rows) -> NDArray[np.float64]:
+    def predict_proba(self, X: _Rows) -> _Probabilities:
+        """One probability matrix per output, or a matrix for a single output."""
         return self._fitted().probabilities(_features(self._checked_matrix(X, self.n_features_in_)), False)
 
-    def predict_log_proba(self, X: _Rows) -> NDArray[np.float64]:
+    def predict_log_proba(self, X: _Rows) -> _Probabilities:
         return self._fitted().probabilities(_features(self._checked_matrix(X, self.n_features_in_)), True)
+
+    def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float:
+        return self._score_outputs(y, self.predict(X), sample_weight)
 
 
 class _TreeRegression(_Regressor):
     _criterion = "squared_error"
+    _target_multi_output = True
 
     if TYPE_CHECKING:
         criterion: str
@@ -162,7 +215,7 @@ class _TreeRegression(_Regressor):
         _factory: Any
         def _training_matrix(self, X: _Rows) -> Any: ...
         def _settings(self, x: Any) -> Any: ...
-        def _finish(self, model: Any, x: Any, settings: Any) -> Any: ...
+        def _finish(self, model: Any, x: Any, settings: Any, outputs: int) -> Any: ...
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
 
     def fit(self: _TreeRegT, X: _Rows, y: ArrayLike,
@@ -170,10 +223,12 @@ class _TreeRegression(_Regressor):
         if self.criterion != "squared_error":
             raise ValueError("Expected criterion='squared_error'")
         x = self._training_matrix(X)
+        target = _targets(_real_array(y), x.shape[0], getattr(self, "_warn_column", False))
         w = _weight_vector(sample_weight, x.shape[0])
         settings = self._settings(x)
-        model = self._factory.regressor(x, _array(y), settings, self.splitter == "random", w)
-        return cast(_TreeRegT, self._finish(model, x, settings))
+        model = self._factory.regressor(x, target, settings, self.splitter == "random", w)
+        outputs = 1 if target.ndim == 1 else target.shape[1]
+        return cast(_TreeRegT, self._finish(model, x, settings, outputs))
 
     def predict(self, X: _Rows) -> NDArray[np.float64]:
         return self._fitted().predict(_features(self._checked_matrix(X, self.n_features_in_)))
