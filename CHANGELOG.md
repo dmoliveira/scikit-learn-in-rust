@@ -300,6 +300,9 @@ Builders and `..Default::default()` keep the existing behavior.
   bound outstanding parallel search tasks (#167).
 - Python linear and quadratic discriminant analysis expose typed
   constructors, fitted state and responses; `fit` preserves subclasses (#166).
+- Python `SGDRegressor`, `SGDClassifier`, `SGDOneClassSVM` and `Perceptron`
+  expose typed constructors, fitted attributes and dense or sparse calls.
+  `fit` and `partial_fit` preserve subclass types (#166).
 - Python `GridSearchCV` and `RandomizedSearchCV` accept `verbose` for
   cross-validation progress, including fold scores when requested (#167).
 - Python `IsotonicRegression` exposes typed constructors, fitted thresholds,
