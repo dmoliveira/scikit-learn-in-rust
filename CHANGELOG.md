@@ -31,6 +31,10 @@ Builders and `..Default::default()` keep the existing behavior.
   kernels. Rust and Python support fixed, Scott and Silverman bandwidths
   and total log likelihood
   ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- Set the sparse PCA residual tolerance with `PCA::with_tolerance` in Rust
+  or `tol` in Python. Zero keeps the existing tolerance and dense fits
+  still use a full SVD
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Fit `NearestCentroid` with [Manhattan distance to class medians](docs/fitted-state.md#when-does-a-class-median-change-the-prediction)
   on dense or CSR rows. Use `fit_with_metric` in Rust or `metric="manhattan"`
   in Python. The default remains Euclidean distance to class means

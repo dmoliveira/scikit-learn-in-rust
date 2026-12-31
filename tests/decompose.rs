@@ -186,6 +186,42 @@ fn sparse_pca_checks_the_workspace_width_and_component_count() -> Result<()> {
 }
 
 #[test]
+fn sparse_pca_tolerance_controls_the_normalized_residual() -> Result<()> {
+    let eigenvalues = Vector::from_iter((1..=128).rev().map(f64::from));
+    let x = Matrix::from_shape_fn((256, 128), |(row, j)| {
+        if row / 2 == j {
+            let sign = if row % 2 == 0 { -1. } else { 1. };
+            sign * eigenvalues[j].sqrt()
+        } else {
+            0.
+        }
+    });
+    let sparse = csr::Features::from(&x).to_csr()?;
+    let pca = PCA::new(1).with_seed(11);
+    let default = pca.fit_matrix(&sparse)?;
+    let explicit_default = pca.with_tolerance(0.).fit_matrix(&sparse)?;
+    assert_eq!(default.components(), explicit_default.components());
+    assert_eq!(
+        default.singular_values(),
+        explicit_default.singular_values()
+    );
+    let tolerance = 1e-4;
+    let loose = pca.with_tolerance(tolerance).fit_matrix(&sparse)?;
+    let scaled = &eigenvalues / eigenvalues.sum();
+    let residual = |fit: &Projection| {
+        let v = fit.components().row(0);
+        let av = &v * &scaled;
+        let remainder = &av - &(&v * v.dot(&av));
+        remainder.dot(&remainder).sqrt()
+    };
+    let tight_residual = residual(&default);
+    let loose_residual = residual(&loose);
+    assert!(tight_residual < 1.1e-12, "{tight_residual}");
+    assert!(loose_residual < tolerance && loose_residual > 10. * tight_residual);
+    Ok(())
+}
+
+#[test]
 fn centered_csr_pca_keeps_small_variations_on_fully_stored_columns() -> Result<()> {
     let x = array![[1., 4., 0.], [2., -1., 0.], [-1., -1., 2.], [-2., -2., -2.]];
     let mut shifted = x.clone();
