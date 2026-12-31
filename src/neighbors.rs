@@ -9,11 +9,14 @@ use rayon::prelude::*;
 use std::collections::BTreeMap;
 
 mod centroid;
+mod centroid_options;
 mod density;
 mod exact;
 mod outlier;
 mod search;
 pub use crate::cluster::DistanceMetric;
+pub use centroid_options::CentroidPriors;
+use centroid_options::Discriminant;
 pub use density::{Bandwidth, DensityKernel, KernelDensity};
 pub(crate) use exact::neighbor_mean;
 pub use exact::{
@@ -33,7 +36,7 @@ pub(crate) use search::{finish_neighbors, push_neighbor};
 pub use ferrolearn_neighbors::{self as backend, balltree, kdtree};
 
 /// Classify by Euclidean distance to class means or Manhattan distance to
-/// coordinate-wise class medians, with uniform priors.
+/// coordinate-wise class medians. Priors are uniform by default.
 /// Dense and CSR fits keep the same dense class-by-feature table. Storage
 /// after fitting is independent of the number of training rows.
 #[derive(Clone)]
@@ -41,6 +44,8 @@ pub use ferrolearn_neighbors::{self as backend, balltree, kdtree};
 pub struct NearestCentroid {
     labels: Vec<usize>,
     index: Index,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    discriminant: Option<Discriminant>,
     #[cfg(feature = "serde")]
     #[serde(skip_serializing_if = "Metric::is_euclidean")]
     metric: Metric,
@@ -55,12 +60,15 @@ impl<'de> serde::Deserialize<'de> for NearestCentroid {
             labels: Vec<usize>,
             index: Index,
             #[serde(default)]
+            discriminant: Option<Discriminant>,
+            #[serde(default)]
             metric: Metric,
         }
         let State {
             labels,
             index,
             metric,
+            discriminant,
         } = State::deserialize(d)?;
         if labels.len() < 2
             || labels.len() != index.n_samples_fit()
@@ -68,6 +76,9 @@ impl<'de> serde::Deserialize<'de> for NearestCentroid {
             || index.limits() != (1, f64::INFINITY)
             || index.metric() != metric
             || metric == Metric::SquaredEuclidean
+            || discriminant
+                .as_ref()
+                .is_some_and(|d| !d.valid(index.train.dim()))
         {
             return Err(serde::de::Error::custom("invalid class centroid state"));
         }
@@ -75,6 +86,7 @@ impl<'de> serde::Deserialize<'de> for NearestCentroid {
             labels,
             index,
             metric,
+            discriminant,
         })
     }
 }
@@ -111,6 +123,34 @@ impl NearestCentroid {
         y: &Labels,
         metric: DistanceMetric,
     ) -> Result<Self> {
+        Self::fit_with_options(x, y, metric, None, CentroidPriors::Uniform)
+    }
+
+    /// Optionally shrink each coordinate toward the overall feature mean.
+    /// A positive threshold scales the shrinkage by the pooled within-class
+    /// spread and the class size. Nonuniform priors use standardized distances
+    /// and favor classes with more prior mass. Probabilities within
+    /// `1e-8 + 1e-5 / n_classes` of equal shares use the uniform distance
+    /// rule. Zero-prior classes cannot win.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, neighbors::{CentroidPriors, DistanceMetric, NearestCentroid}};
+    /// let x = array![[0.], [2.], [6.], [8.], [7.], [7.]];
+    /// let y = array![2, 2, 7, 7, 7, 7];
+    /// let fit = NearestCentroid::fit_with_options(
+    ///     &x, &y, DistanceMetric::Euclidean, None, CentroidPriors::Empirical,
+    /// )?;
+    /// assert_eq!(fit.class_prior(), [1. / 3., 2. / 3.]);
+    /// assert_eq!(fit.predict(&array![[4.]])?, array![7]);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_with_options<'a>(
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        metric: DistanceMetric,
+        shrink_threshold: Option<f64>,
+        priors: CentroidPriors<'_>,
+    ) -> Result<Self> {
         let medians = match metric {
             DistanceMetric::Euclidean | DistanceMetric::Minkowski(2.) => false,
             DistanceMetric::Manhattan | DistanceMetric::Minkowski(1.) => true,
@@ -129,6 +169,10 @@ impl NearestCentroid {
         if groups.len() < 2 {
             return Err("nearest centroid needs at least two classes; got one class");
         }
+        if shrink_threshold.is_some_and(|v| !v.is_finite() || v <= 0.) {
+            return Err("shrink_threshold must be finite and positive");
+        }
+        let prior = priors.resolve(&groups, n)?;
 
         // A CSR width need not fit even one dense row. Check the output
         // size before allocating workspace for the first class.
@@ -142,14 +186,14 @@ impl NearestCentroid {
             means.resize(width, Mean::EMPTY);
         }
         let mut labels = Vec::with_capacity(groups.len());
-        for (label, rows) in groups {
+        for (&label, rows) in &groups {
             labels.push(label);
             if medians {
-                centroid::medians(x, &rows, &mut values)?;
+                centroid::medians(x, rows, &mut values)?;
                 continue;
             }
             let count = rows.len();
-            for i in rows {
+            for &i in rows {
                 x.visit(i, |j, value| means[j].observe(value));
             }
             for mean in &mut means {
@@ -157,12 +201,17 @@ impl NearestCentroid {
                 *mean = Mean::EMPTY;
             }
         }
-        let centers = Matrix::from_shape_vec((labels.len(), width), values).unwrap();
+        let mut centers = Matrix::from_shape_vec((labels.len(), width), values).unwrap();
+        drop(means);
+        let discriminant =
+            centroid_options::adjust(x, &groups, &mut centers, shrink_threshold, prior)?;
+        drop(groups);
         let index = NearestNeighbors::new()
             .with_n_neighbors(1)
             .fit_owned_with_metric(centers, metric)?;
         Ok(Self {
             labels,
+            discriminant,
             #[cfg(feature = "serde")]
             metric: index.metric(),
             index,
@@ -175,6 +224,13 @@ impl NearestCentroid {
     pub fn centroids(&self) -> &Matrix {
         &self.index.train
     }
+    /// Normalized prior probabilities in [`Self::classes`] order.
+    pub fn class_prior(&self) -> Vec<f64> {
+        let k = self.labels.len();
+        self.discriminant
+            .as_ref()
+            .map_or_else(|| vec![1. / k as f64; k], |d| d.prior.clone())
+    }
     /// The fitted rule, canonicalized to Euclidean or Manhattan.
     pub fn effective_metric(&self) -> DistanceMetric {
         self.index.effective_metric()
@@ -182,6 +238,9 @@ impl NearestCentroid {
 
     /// A tie goes to the smallest class ID.
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
+        if let Some(d) = self.discriminant.as_ref().filter(|d| d.standardize()) {
+            return d.predict(self, x.into());
+        }
         self.index
             .map_neighbors(x, |edges| self.labels[edges[0].0])
             .map(Labels::from_vec)
@@ -189,6 +248,9 @@ impl NearestCentroid {
 
     /// Compare compressed queries directly with the fitted class centers.
     pub fn predict_sparse(&self, x: &CsrMatrix) -> Result<Labels> {
+        if let Some(d) = self.discriminant.as_ref().filter(|d| d.standardize()) {
+            return d.predict(self, x.into());
+        }
         if self.effective_metric() == DistanceMetric::Euclidean
             && let Some(labels) = centroid::predict(self.centroids(), &self.labels, x)
         {
