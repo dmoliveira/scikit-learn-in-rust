@@ -13,6 +13,10 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Apply [shrinkage and class priors](docs/fitted-state.md#how-do-priors-and-shrinkage-move-a-decision-boundary)
+  to dense or sparse `NearestCentroid` fits with `fit_with_options`
+  in Rust or `shrink_threshold` and `priors` in Python
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Reuse [previous slopes](docs/bounded-folds.md#what-does-a-warm-start-keep)
   in Lasso, ElasticNet and their multitask variants. Use `fit_from` or
   `fit_multiple_from` in Rust and `warm_start=True` in Python

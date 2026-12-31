@@ -98,7 +98,6 @@ neighbors.KNeighborsRegressor n_jobs
 neighbors.KNeighborsTransformer n_jobs
 neighbors.KernelDensity algorithm atol breadth_first leaf_size metric metric_params rtol
 neighbors.LocalOutlierFactor n_jobs
-neighbors.NearestCentroid priors shrink_threshold
 neighbors.NearestNeighbors n_jobs
 neighbors.NeighborhoodComponentsAnalysis callback verbose
 neighbors.RadiusNeighborsClassifier n_jobs

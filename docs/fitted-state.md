@@ -947,8 +947,8 @@ The unknown word is still `(0, 0)`. Its nearest center changed.
 The [restart checks](../tests/test_sparse_centroid.py) also cover a
 midpoint tie, repeated integer entries and a failed refit.
 
-`NearestCentroid` defaults to Euclidean distance. Both distance rules use
-uniform priors and no shrinkage. The lowest sorted class wins ties.
+`NearestCentroid` defaults to Euclidean distance, uniform priors and no
+shrinkage. The lowest sorted class wins ties.
 Two classes are required.
 For all-constant data Rust applies that tie rule; scikit-learn 1.10.0
 rejects the fit because every feature has zero variance. Neither storage
@@ -981,6 +981,42 @@ For an even number of samples in a class, Rust takes the midpoint of
 the two middle values. The [fitted model](../tests/centroid_metric.rs)
 keeps the distance rule with the centers. Older models without this
 setting still use Euclidean distance.
+
+### How do priors and shrinkage move a decision boundary?
+
+Train class 2 on `[0, 2]` and class 7 on `[6, 8, 7, 7]`. Their means
+are 1 and 7. At 4 the distances tie. With equal priors class 2 wins.
+Empirical priors give class 7 twice the probability of class 2, so it
+wins at 4. With shrinkage the smaller class moves farther toward the
+overall mean of 5:
+
+| Priors | Threshold | Class centers | Labels at 3.9, 4.0, 4.1 |
+|---|---:|---|---|
+| Uniform | None | 1, 7 | 2, 2, 7 |
+| Empirical | None | 1, 7 | 7, 7, 7 |
+| Empirical | 0.5 | 1.57735, 6.71132 | 2, 2, 7 |
+
+Use `NearestCentroid::fit_with_options` with `CentroidPriors::Empirical`
+or `CentroidPriors::Explicit(&[1., 2.])` in Rust. In Python use
+`NearestCentroid(priors="empirical", shrink_threshold=0.5)`. The fitted
+`class_prior()` or `class_prior_` gives normalized weights in sorted
+class order. A weight of zero rules out that class.
+
+For each feature, `s` is the square root of the sum of squared residuals
+around the original class centers divided by `n - classes`. In a class
+with `m` rows, move each center toward the overall feature mean by
+`threshold × sqrt(1/m - 1/n) × (s + median(s))`, stopping at the mean.
+The median uses all features, including those with zero spread. If all
+classes are singletons, Rust takes each spread as zero.
+
+For unequal priors, divide each feature difference by its positive `s`
+and leave zero-spread coordinates in their original units. Choose the
+smallest `distance² - 2 log(prior)`, using the fitted Euclidean or
+Manhattan distance. As in scikit-learn 1.10.0, positive probabilities
+within `1e-8 + 1e-5 / classes` of equal shares use ordinary distances.
+The [saved model](../tests/centroid_options.rs) keeps the adjusted
+centers and any unequal priors and spreads. Dense and CSR fits both
+count absent coordinates as zeros.
 
 ### Can shifting every point change a radius-zero graph?
 

@@ -21,17 +21,37 @@ impl ClassMeans {
     }
 
     #[new]
-    #[pyo3(signature = (x, y, metric="euclidean"))]
-    fn new(py: Python<'_>, x: &Input, y: Classes<'_>, metric: &str) -> PyResult<Self> {
+    #[pyo3(signature = (x, y, metric="euclidean", shrink_threshold=None, empirical=false, priors=None))]
+    fn new(
+        py: Python<'_>,
+        x: &Input,
+        y: Classes<'_>,
+        metric: &str,
+        shrink_threshold: Option<f64>,
+        empirical: bool,
+        priors: Option<Y<'_>>,
+    ) -> PyResult<Self> {
         let metric = match metric {
             "euclidean" => DistanceMetric::Euclidean,
             "manhattan" => DistanceMetric::Manhattan,
             _ => return Err(invalid("metric must be 'euclidean' or 'manhattan'")),
         };
         let y = y.as_array().to_owned();
-        py.detach(|| NearestCentroid::fit_with_metric(x.view(), &y, metric))
-            .map(Self)
-            .map_err(invalid)
+        let values = priors.map(|p| p.as_array().to_vec());
+        let priors = match (empirical, values.as_deref()) {
+            (false, None) => CentroidPriors::Uniform,
+            (true, None) => CentroidPriors::Empirical,
+            (false, Some(p)) => CentroidPriors::Explicit(p),
+            (true, Some(_)) => return Err(invalid("choose empirical or explicit priors")),
+        };
+        py.detach(|| {
+            NearestCentroid::fit_with_options(x.view(), &y, metric, shrink_threshold, priors)
+        })
+        .map(Self)
+        .map_err(invalid)
+    }
+    fn class_prior<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.0.class_prior().into_pyarray(py)
     }
     fn centroids<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray2<f64>> {
         self.0.centroids().clone().into_pyarray(py)

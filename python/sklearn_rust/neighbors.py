@@ -633,20 +633,27 @@ class NeighborhoodComponentsAnalysis(_Transformer):
 
 
 class NearestCentroid(_Classifier, _Estimator):
-    """Euclidean class means or Manhattan class medians, with uniform priors.
+    """Euclidean class means or Manhattan class medians.
 
     Dense and sparse inputs can be mixed. An absent coordinate counts as
-    zero in either statistic. Only the class-by-feature centers are dense.
-    Equal distances favor the first class in sorted order. No shrinkage.
+    zero in either statistic. A positive shrink_threshold moves each
+    centroid toward the global mean. Unequal priors use standardized
+    distances. Ties favor the first class in sorted order.
     """
-    _params = ("metric",)
+    _params = ("metric", "shrink_threshold", "priors")
     _sparse_input = True
     metric: str = "euclidean"  # Fitted copies predating this parameter.
+    shrink_threshold: float | None = None
+    priors: ArrayLike = "uniform"
     classes_: NDArray[Any]
     centroids_: NDArray[np.float64]
+    class_prior_: NDArray[np.float64]
 
-    def __init__(self, metric: str = "euclidean") -> None:
+    def __init__(self, metric: str = "euclidean", *, shrink_threshold: float | None = None,
+                 priors: ArrayLike = "uniform") -> None:
         self.metric = metric
+        self.shrink_threshold = shrink_threshold
+        self.priors = priors
 
     def fit(self: _Centroid, X: _Rows, y: ArrayLike) -> _Centroid:
         from .linear_model import _linear_labels
@@ -657,7 +664,24 @@ class NearestCentroid(_Classifier, _Estimator):
         classes, codes = _linear_labels(y)
         if not isinstance(self.metric, str):
             raise ValueError("metric must be 'euclidean' or 'manhattan'")
-        model = _native.ClassMeans(x, codes, self.metric)
+        threshold = self.shrink_threshold
+        if threshold is not None and (isinstance(threshold, (bool, np.bool_))
+                                      or not isinstance(threshold, Real)):
+            raise ValueError("shrink_threshold must be finite and positive")
+        values = None
+        empirical = False
+        if isinstance(self.priors, str):
+            if self.priors not in ("uniform", "empirical"):
+                raise ValueError("priors must be 'uniform', 'empirical' or a vector of class weights")
+            empirical = self.priors == "empirical"
+        else:
+            values = _real_array(self.priors)
+            if values.ndim != 1:
+                raise ValueError("expected one prior per class")
+        model = _native.ClassMeans(x, codes, self.metric, threshold, empirical, values)
+        if values is not None and (np.any(values > 1.) or not np.isclose(values.sum(), 1.)):
+            warnings.warn("The priors do not sum to 1. Normalizing to unit mass.", UserWarning, stacklevel=2)
+        self.class_prior_ = model.class_prior()
         self.classes_, self.centroids_ = classes, model.centroids()
         return self._store(model, x)
 
