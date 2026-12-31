@@ -468,6 +468,10 @@ Predictions can then differ if that feature changes at inference.
 `Ridge::new(alpha).solve` uses the same weighted design for one or many
 targets. A sparse fit applies the extra diagonal penalty rows implicitly.
 For streaming data, `RidgeStats` keeps just the centered cross-products.
+Use `solve_standardized` to penalize slopes in training-standardized units,
+with a returned predictor that still takes raw rows. The ordinary `solve`
+puts the penalty on slopes in the original units.
+[Compare both penalty definitions](tests/standardized_ridge_stats.rs).
 `RidgeClassifier` fits signed targets (−1 or +1), with one margin in
 binary problems and one per class otherwise. [Weighted examples →](tests/ridge.rs)
 

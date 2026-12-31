@@ -561,6 +561,9 @@ Builders and `..Default::default()` keep the existing behavior.
   centered features even if the penalty rounds away on the diagonal.
   `RidgeStats` reports an error for unresolved pivots in the reduced system
   ([#898](https://github.com/dmoliveira/scikit-learn-in-rust/issues/898)).
+- `RidgeStats::solve_standardized` fits with training-only scales from merged
+  statistics and returns a model in original units
+  ([#1013](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1013)).
 - `LinearRegression` and `Ridge` keep constant CSR columns centered,
   preserve fractional means after a large translation, and retain rows
   whose relative weight underflows before taking its square root
