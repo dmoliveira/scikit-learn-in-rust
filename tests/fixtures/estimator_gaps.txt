@@ -25,7 +25,7 @@ decomposition.NMF verbose
 decomposition.PCA copy iterated_power n_oversamples power_iteration_normalizer svd_solver tol
 decomposition.SparseCoder n_jobs
 decomposition.SparsePCA n_jobs verbose
-decomposition.TruncatedSVD algorithm n_oversamples power_iteration_normalizer tol
+decomposition.TruncatedSVD algorithm power_iteration_normalizer tol
 ensemble.AdaBoostClassifier estimator
 ensemble.AdaBoostRegressor estimator
 ensemble.BaggingClassifier estimator n_jobs verbose warm_start

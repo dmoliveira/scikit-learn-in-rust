@@ -259,6 +259,37 @@ def test_sparse_svd_rejects_unrepresentable_workspace_before_refit(rows):
         assert_array_equal(model.components_, components)
 
 
+def test_svd_oversampling_only_controls_the_sparse_fit_and_survives_reload(restore):
+    x = np.diag(np.arange(48., 0., -1.))
+    rows = sparse.csr_array(x)
+    config = rust.TruncatedSVD(3, n_iter=0, random_state=42)
+    small = clone(config).set_params(n_oversamples=1).fit(rows)
+    wide = clone(config).set_params(n_oversamples=10**100).fit(rows)
+    spectrum = np.linalg.svd(x, compute_uv=False)[:3]
+    assert_allclose(wide.singular_values_, spectrum, rtol=0., atol=1e-10)
+    assert wide.singular_values_[0] - small.singular_values_[0] > 1.
+    assert restore(wide).get_params()["n_oversamples"] == 10**100
+    assert_array_equal(restore(wide).transform(rows), wide.transform(rows))
+
+    ordinary = config.fit(rows)
+    explicit = clone(config).set_params(n_oversamples=np.int64(10)).fit(rows)
+    assert_array_equal(ordinary.singular_values_, explicit.singular_values_)
+    assert_array_equal(ordinary.components_, explicit.components_)
+    del ordinary.n_oversamples
+    legacy = restore(ordinary)
+    assert legacy.get_params()["n_oversamples"] == 10
+    assert_array_equal(legacy.transform(rows), explicit.transform(rows))
+    assert_array_equal(legacy.fit(rows).components_, explicit.components_)
+
+    before = explicit.transform(rows)
+    for value in (0, -1, True, 1.5):
+        with pytest.raises(ValueError, match="n_oversamples"):
+            explicit.set_params(n_oversamples=value).fit(rows)
+        assert_array_equal(explicit.transform(rows), before)
+    exact = clone(config).set_params(n_oversamples=1).fit(x)
+    assert_allclose(exact.singular_values_, spectrum, rtol=0., atol=1e-10)
+
+
 def test_incremental_noise_uses_the_stacked_axes_after_a_single_row_update(restore):
     model = restore(rust.IncrementalPCA(1).partial_fit([[-2., 0.], [2., 0.]]))
     model.partial_fit([[0., 3.]])

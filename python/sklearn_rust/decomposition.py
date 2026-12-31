@@ -742,18 +742,24 @@ class IncrementalPCA(_Projection):
 
 
 class TruncatedSVD(_Projection):
-    """Uncentered SVD. Dense fitting is exact; n_iter and random_state control CSR fitting."""
+    """Uncentered SVD. Dense fitting is exact; CSR fitting uses a randomized sketch."""
     _sparse_input = True
-    _params = ("n_components", "n_iter", "random_state")
+    _params = ("n_components", "n_iter", "n_oversamples", "random_state")
+    # Fitted wrappers saved before this option used ten extra sketch columns.
+    n_oversamples: int | np.integer[Any] = 10
 
-    def __init__(self, n_components=2, *, n_iter=5, random_state=None):
+    def __init__(self, n_components: int | np.integer[Any] = 2, *,
+                 n_iter: int | np.integer[Any] = 5, n_oversamples: int | np.integer[Any] = 10,
+                 random_state: _RandomState = None) -> None:
         self.n_components = n_components
         self.n_iter = n_iter
+        self.n_oversamples = n_oversamples
         self.random_state = random_state
 
     def fit(self: _SVD, X: _Rows, y: object = None) -> _SVD:
+        oversamples = _integer(self.n_oversamples, "n_oversamples", 1)
         x = _features(X)
         model = _native.Axes.svd(x, _integer(self.n_components, "n_components", 1),
                                  _integer(self.n_iter, "n_iter", 0),
-                                 _seed(self.random_state))
+                                 _seed(self.random_state), min(oversamples, *x.shape))
         return self._projection(model, x)

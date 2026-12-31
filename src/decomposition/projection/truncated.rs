@@ -6,8 +6,8 @@ use crate::{
 use rand::{Rng, SeedableRng, rngs::StdRng};
 
 /// Uncentered decomposition. Dense fitting uses a full SVD; CSR fitting uses
-/// seeded randomized range finding with ten oversamples and QR power iterations.
-/// The sparse path uses `O((rows + features) × (k + 10))` workspace.
+/// seeded randomized range finding with QR power iterations. The default
+/// sparse workspace is `O((rows + features) × (k + 10))`.
 #[derive(Clone, Copy, Debug)]
 pub struct TruncatedSVD {
     pub n_components: usize,
@@ -29,6 +29,26 @@ impl TruncatedSVD {
     }
 
     pub fn fit_matrix<'a>(&self, x: impl Into<Features<'a>>) -> Result<Projection> {
+        self.fit_matrix_with_oversamples(x, 10)
+    }
+
+    /// Choose how many columns to add to the sparse range sketch. The sketch
+    /// width is capped at the smaller matrix dimension, and zero requests
+    /// only the retained rank. Dense fits continue to use the full SVD.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, csr::Features, decomposition::TruncatedSVD};
+    /// let x = array![[1., 0., 0.], [0., 3., 0.], [0., 0., 2.]];
+    /// let rows = Features::from(&x).to_csr()?;
+    /// let fit = TruncatedSVD::new(1).fit_matrix_with_oversamples(&rows, 2)?;
+    /// assert!((fit.singular_values()[0] - 3.).abs() < 1e-12);
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_matrix_with_oversamples<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        n_oversamples: usize,
+    ) -> Result<Projection> {
         let x = x.into();
         let (n, p) = x.shape();
         let k = self.n_components;
@@ -43,7 +63,7 @@ impl TruncatedSVD {
                     data.var_axis(Axis(0), 0.).sum(),
                 )
             }
-            Features::Sparse(data) => (self.compress(data)?, sparse_variance(data)),
+            Features::Sparse(data) => (self.compress(data, n_oversamples)?, sparse_variance(data)),
         };
         if !total.is_finite() {
             return Err("variance overflow; rescale features");
@@ -66,9 +86,13 @@ impl TruncatedSVD {
     }
 
     // Approximate X by Q(QᵀX). Only the small QᵀX needs a full SVD.
-    fn compress(&self, x: &CsrMatrix) -> Result<DMatrix<f64>> {
+    fn compress(&self, x: &CsrMatrix, n_oversamples: usize) -> Result<DMatrix<f64>> {
         let (n, p) = x.shape();
-        let l = self.n_components.saturating_add(10).min(n).min(p);
+        let l = self
+            .n_components
+            .saturating_add(n_oversamples)
+            .min(n)
+            .min(p);
         // The sketch, thin Q factors, and projected matrix are each at
         // most max(rows, columns) by l, irrespective of the stored entries.
         if n.max(p) > isize::MAX as usize / size_of::<f64>() / l {
