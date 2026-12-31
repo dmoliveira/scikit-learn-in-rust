@@ -31,6 +31,27 @@ fn same_forecast_improvement_on_different_target_ranges() -> Result<()> {
 }
 
 #[test]
+fn the_timetable_median_counts_every_defined_ordered_draw() -> Result<()> {
+    let target = array![0., 10., 102., 2.];
+    let plan =
+        PairedRegressionBootstrap::new_with_r2(&target, &(&target + 1.), &target, &[3, 8, 11, 3])?;
+    let draws = (0..27).map(|draw| {
+        let mut counts = [0; 3];
+        for service in [draw / 9, draw / 3 % 3, draw % 3] {
+            counts[service] += 1;
+        }
+        counts
+    });
+    let report = plan.resample_r2(draws)?;
+    assert_eq!((report.attempted, report.defined), (27, 25));
+    assert_eq!(report.draws()[13], None);
+    assert_eq!(report.draws()[26], None);
+    // The unweighted median of the seven distinct values is 25/40824.
+    assert_eq!(report.quantile(0.5)?, Some(4. / 7259.));
+    Ok(())
+}
+
+#[test]
 fn shared_seed_and_sparse_interleaved_ids_match_explicit_expansion() -> Result<()> {
     let keys = [17, 99, 17, 704, 99, 18, 17, 99, 18];
     let y = [-11, 15, 2, 79, -6, 33, 5, 5, 33];
