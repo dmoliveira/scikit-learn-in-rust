@@ -1,5 +1,5 @@
-"""Downstream Python 3.12: mypy --follow-imports=silent benchmarks/linear_classifier_types.py"""
-from typing import Any, assert_type
+"""Strict downstream types for classification and one-class margin models."""
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -7,6 +7,7 @@ from scipy.sparse import csc_array, csr_matrix  # type: ignore[import-untyped]
 from sklearn.model_selection import GroupKFold  # type: ignore[import-untyped]
 from sklearn_rust import (LinearSVC, LogisticRegression, LogisticRegressionCV, OneClassSVM,
                           RidgeClassifier, RidgeClassifierCV)
+from typing_extensions import assert_type
 
 
 class Margins(RidgeClassifier):
@@ -81,7 +82,8 @@ def check_classifiers() -> None:
     assert_type(logit.predict_log_proba(rows), NDArray[np.float64])
     assert_type(logit.score(train, labels), float)
 
-    grid = Paths(alphas=[.25, 1.], cv=GroupKFold(2), scoring="neg_log_loss")
+    grid = Paths(alphas=[.25, 1.], cv=GroupKFold(2), scoring="neg_log_loss",
+                 n_jobs=np.int32(1), max_iter=np.int64(100))
     path = grid.fit(train, labels, sample_weight=weights, groups=groups)
     assert_type(path, Paths)
     assert_type(path.alphas_, NDArray[np.float64])
@@ -90,6 +92,7 @@ def check_classifiers() -> None:
     assert_type(path.l1_ratio_, float)
     assert_type(path.scores_, NDArray[np.float64])
     assert_type(path.n_iter_, NDArray[np.uintp])
+    assert path.n_iter_.dtype == np.uintp
     assert_type(path.coefs_paths_, NDArray[np.float64] | None)
     assert_type(path.predict(query), NDArray[Any])
     assert_type(path.predict_log_proba(query), NDArray[np.float64])
@@ -97,7 +100,8 @@ def check_classifiers() -> None:
     assert_type(grid.set_params(store_paths=False).fit(rows, labels, groups=groups).predict_proba(query),
                 NDArray[np.float64])
 
-    svm = Boundary().set_params(loss="hinge", fit_intercept=False).fit(train, labels, weights)
+    svm = Boundary("l2", "hinge", dual=np.bool_(True), tol=np.float32(1e-4),
+                   max_iter=np.int32(1000)).set_params(fit_intercept=False).fit(train, labels, weights)
     assert_type(svm, Boundary)
     assert_type(svm.classes_, NDArray[Any])
     assert_type(svm.coef_, NDArray[np.float64])
@@ -109,7 +113,8 @@ def check_classifiers() -> None:
     assert_type(svm.predict(query), NDArray[Any])
     assert_type(svm.score(rows, labels, sample_weight=weights), float)
 
-    novelty = Support().set_params(kernel="linear").fit(train, sample_weight=weights)
+    novelty = Support(degree=np.int64(3), shrinking=np.bool_(True), cache_size=np.float32(64.))
+    novelty = novelty.set_params(kernel="linear").fit(train, sample_weight=weights)
     assert_type(novelty, Support)
     assert_type(novelty.support_, NDArray[np.intp])
     assert_type(novelty.offset_, NDArray[np.float64])
@@ -119,6 +124,15 @@ def check_classifiers() -> None:
     assert_type(novelty.decision_function(rows), NDArray[np.float64])
     assert_type(novelty.score_samples(train), NDArray[np.float64])
     assert_type(novelty.fit_predict(rows, sample_weight=1.), NDArray[np.intp])
+    assert novelty.predict(query).dtype == np.intp
+
+    if TYPE_CHECKING:
+        Paths(n_jobs="two")  # type: ignore[arg-type]
+        Paths(store_paths=[])  # type: ignore[arg-type]
+        Boundary("elasticnet")  # type: ignore[arg-type]
+        Boundary(max_iter=10.)  # type: ignore[arg-type]
+        Support(kernel="cosine")  # type: ignore[arg-type]
+        Support(degree=2.5)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

@@ -149,6 +149,9 @@ Builders and `..Default::default()` keep the existing behavior.
   search directions for binary CSR L2 fits. The experimental method reports
   the selected preconditioner and objective evaluation count
   ([#835](https://github.com/dmoliveira/scikit-learn-in-rust/issues/835)).
+- Python `LogisticRegressionCV`, `LinearSVC` and `OneClassSVM` expose typed
+  constructors. The [downstream classifier example](benchmarks/linear_classifier_types.py)
+  passes strict checks for Python 3.10 and 3.12 (#166).
 - `RandomTreesEmbedding` accepts finite CSR inputs in Rust and SciPy sparse
   inputs in Python. Serde and pickle preserve the fitted partitions and
   indicator order. See the [example](examples/anomaly_forest.md#which-tree-owns-column-three)
