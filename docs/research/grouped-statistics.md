@@ -444,6 +444,27 @@ The changes from `resample_mse` line up with `resample` on the same
 explicit draws. `sample_mse` and `sample` use the same draws for a given
 seed. MSE methods round the exact difference after pooling and can fail
 if that difference is out of range even when MAE and RMSE are available.
+
+### What if a draw has a narrower target range?
+
+Use `PairedRegressionBootstrap::new_with_r2` to retain the target moments
+needed for the paired R² gain. Taking the incumbent's squared error minus
+the candidate's, divide by the centered target sum of squares **of the same
+draw**. Unlike MSE, the denominator can change when the sampled target
+range changes with no corresponding change in forecast errors.
+
+For targets `[0, 2, 10, 102]`, item keys `[9, 9, 11, 13]`, an incumbent
+always one unit high and a perfect candidate, every draw has MSE gain 1.
+The R² gain is `4/7259` on the original sample, `4/83` for multiplicities
+`[1, 2, 0]`, and `1` for `[3, 0, 0]`. With `[0, 3, 0]` the targets are
+constant and the R² gain is undefined. `sample_r2` and `resample_r2` keep
+that position as `None`. Quantiles use the same inverse empirical CDF
+as MAE/RMSE, with only defined draws in the denominator.
+
+The opt-in plan pools exact target moments and subtracts the squared mean
+before converting the ratio to `f64`. Thus a common offset cancels even
+when the uncentered sums of squares are large. The [native tests](../../tests/paired_r2.rs)
+compare aligned draws with explicit row expansion.
 All of these comparisons describe fixed forecasts and exclude variability
 from fitting or model selection.
 
