@@ -109,6 +109,36 @@ Cyclic selection consumes no draws. Rust samples from all columns, including
 zeros. Solvers that screen out features can take different steps and stop
 at different iterations, even with the same integer seed.
 
+## What does a warm start keep?
+
+Take two features with rows `[1, 1]`, `[1, 0]`, `[0, 1]`, `[0, 0]` and
+responses `4, 2, 1, 0`. Fit Lasso with `alpha=0.125` and no intercept.
+Each column has squared norm two. For the first slope, subtract `0.5`
+from the partial correlation and divide by two. Starting from zero
+gives `(6 − 0.5) / 2 = 2.75`. The second slope becomes `0.875`.
+Start another sweep from that pair and the first slope becomes
+`(6 − 0.875 − 0.5) / 2 = 2.3125`.
+
+In Rust, pass `Some(&first.coef)` as the last argument to `fit_from`,
+or to `fit_multiple_from` for independent responses. A matrix has one
+row per response. Python `warm_start=True` reads `coef_` on the next
+fit. Cloning the estimator keeps the setting and drops the fitted slopes.
+The [two-sweep tests](../tests/coordinate_warm.rs) also change the
+weights and the intercept setting between fits.
+
+Each fit prepares the new rows, recomputes the intercept and starts a
+fresh iteration budget. Feature and target counts must match. Slopes
+on zero-norm columns start at zero. With `positive=True`, negative
+initial values also start at zero, even if random selection skips the
+column. An integer seed repeats the draws, so two short random fits
+can visit different columns from a single longer fit.
+
+A nonzero start keeps a copy of the centered, scaled response until the
+first dual-gap check. This lets the solver recompute the residual if a
+large initial prediction obscured a small target. Independent fits keep
+one response at a time. Cross-validation still starts each fold from
+zero and reuses coefficients only along its own descending penalty path.
+
 ## How many copies does a fold need?
 
 Suppose the training rows are `[4, 0, 2]`. The solver wants a feature

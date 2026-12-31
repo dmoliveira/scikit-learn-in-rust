@@ -219,7 +219,7 @@ impl Validation<'_> {
             }
             let mut seeds = self.order.seeds();
             for &a in alphas {
-                solver.solve(self.config(a, *ratio), seeds.next())?;
+                solver.solve(self.config(a, *ratio), seeds.next(), None)?;
                 errors.push(self.loss(&solver, test.clone())?);
             }
         }
@@ -309,9 +309,9 @@ impl Validation<'_> {
             });
         }
         let (_, alpha, l1_ratio) = best;
-        let fit = full
-            .map_or_else(prepare, Ok)?
-            .fit(self.config(alpha, l1_ratio), self.order)?;
+        let fit =
+            full.map_or_else(prepare, Ok)?
+                .fit(self.config(alpha, l1_ratio), self.order, None)?;
         Ok(CoordinateSelection {
             fit,
             alpha,

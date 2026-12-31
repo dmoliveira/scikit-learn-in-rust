@@ -162,6 +162,7 @@ impl Linear {
         settings: (f64, f64, bool, usize, f64, bool),
         weights: Option<Y<'_>>,
         seed: Option<u32>,
+        start: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let (alpha, l1_ratio, fit_intercept, max_iter, tol, positive) = settings;
         let order = coordinate::order(seed);
@@ -176,8 +177,13 @@ impl Linear {
         let w = weights.map(|w| w.as_array().to_owned());
         if let Ok(targets) = y.extract::<X<'_>>() {
             let targets = targets.as_array().to_owned();
+            let start = start
+                .map(|b| b.extract::<X<'_>>().map(|a| a.as_array().to_owned()))
+                .transpose()?;
             let fit = py
-                .detach(|| cfg.fit_multiple_with_order(x.view(), &targets, w.as_ref(), order))
+                .detach(|| {
+                    cfg.fit_multiple_from(x.view(), &targets, w.as_ref(), order, start.as_ref())
+                })
                 .map_err(invalid)?;
             return Ok((
                 robust::Responses(fit.model),
@@ -189,8 +195,11 @@ impl Linear {
                 .into_any());
         }
         let y = y.extract::<Y<'_>>()?.as_array().to_owned();
+        let start = start
+            .map(|b| b.extract::<Y<'_>>().map(|a| a.as_array().to_owned()))
+            .transpose()?;
         let fit = py
-            .detach(|| cfg.fit_with_order(x.view(), &y, w.as_ref(), order))
+            .detach(|| cfg.fit_from(x.view(), &y, w.as_ref(), order, start.as_ref()))
             .map_err(invalid)?;
         Ok((Self(fit.model), fit.n_iter, fit.dual_gap, fit.converged)
             .into_pyobject(py)?

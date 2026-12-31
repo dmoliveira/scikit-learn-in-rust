@@ -51,12 +51,12 @@ kernel_approximation.Nystroem kernel_params n_jobs
 kernel_ridge.KernelRidge kernel_params
 linear_model.ARDRegression copy_X verbose
 linear_model.BayesianRidge copy_X verbose
-linear_model.ElasticNet copy_X precompute warm_start
+linear_model.ElasticNet copy_X precompute
 linear_model.ElasticNetCV copy_X precompute verbose
 linear_model.GammaRegressor verbose
 linear_model.Lars copy_X eps jitter precompute random_state verbose
 linear_model.LarsCV copy_X eps n_jobs precompute verbose
-linear_model.Lasso copy_X precompute warm_start
+linear_model.Lasso copy_X precompute
 linear_model.LassoCV copy_X precompute verbose
 linear_model.LassoLars copy_X eps jitter precompute random_state verbose
 linear_model.LassoLarsCV copy_X eps n_jobs precompute verbose
@@ -64,9 +64,9 @@ linear_model.LassoLarsIC copy_X eps precompute verbose
 linear_model.LinearRegression copy_X n_jobs
 linear_model.LogisticRegression dual intercept_scaling random_state verbose
 linear_model.LogisticRegressionCV Cs dual intercept_scaling random_state solver use_legacy_attributes verbose
-linear_model.MultiTaskElasticNet copy_X warm_start
+linear_model.MultiTaskElasticNet copy_X
 linear_model.MultiTaskElasticNetCV copy_X verbose
-linear_model.MultiTaskLasso copy_X warm_start
+linear_model.MultiTaskLasso copy_X
 linear_model.MultiTaskLassoCV copy_X verbose
 linear_model.OrthogonalMatchingPursuit precompute
 linear_model.OrthogonalMatchingPursuitCV copy n_jobs verbose

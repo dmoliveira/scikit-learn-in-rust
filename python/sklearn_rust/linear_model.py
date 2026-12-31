@@ -753,33 +753,46 @@ class ElasticNet(_Coordinate):
 
     With selection="random", each sweep draws one feature per column with
     replacement. An integer random_state repeats the order on every fit.
+    With warm_start=True, a refit uses coef_ as its initial slopes and
+    recomputes the intercept and diagnostics from the new data.
     """
     _sparse_input = True
     _independent = True
+    warm_start: bool = False  # Also applies to older saved estimators.
     _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol",
-                                "positive", "random_state", "selection")
+                                "warm_start", "positive", "random_state", "selection")
 
     def __init__(self, alpha: float = 1.0, *, l1_ratio: float = 0.5, fit_intercept: bool = True,
-                 max_iter: int = 1000, tol: float = 1e-4, positive: bool = False,
-                 random_state: _Seed = None, selection: _Selection = "cyclic") -> None:
+                 max_iter: int = 1000, tol: float = 1e-4, warm_start: bool = False,
+                 positive: bool = False, random_state: _Seed = None, selection: _Selection = "cyclic") -> None:
         self.alpha = alpha
         self.l1_ratio = l1_ratio
         self.fit_intercept = fit_intercept
         self.max_iter = max_iter
         self.tol = tol
+        self.warm_start = warm_start
         self.positive = positive
         self.random_state, self.selection = random_state, selection
 
     def fit(self: _Net, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _Net:
+        if not isinstance(self.warm_start, (bool, np.bool_)):
+            raise ValueError("warm_start must be a boolean")
         x, targets, w = self._inputs(X, y, sample_weight)
+        column = not self._joint and targets.ndim == 2 and targets.shape[1] == 1
+        if column:
+            targets = targets[:, 0]
+        start = None
+        if self.warm_start and getattr(self, "coef_", None) is not None:
+            start = _real_array(self.coef_)
+            if start.ndim != targets.ndim:
+                raise ValueError("warm start coefficient shape does not match targets")
         settings = (self.alpha, self.l1_ratio, self.fit_intercept,
                     _integer(self.max_iter, "max_iter", 1), self.tol)
         if self._joint:
-            fit = _native.Joint.coordinate(x, targets, settings, w, self._order_seed())
+            fit = _native.Joint.coordinate(x, targets, settings, w, self._order_seed(), start)
             return self._finish(x, fit)
-        column = targets.ndim == 2 and targets.shape[1] == 1
-        fit = _native.Linear.coordinate(x, targets[:, 0] if column else targets,
-                                        settings + (self.positive,), w, self._order_seed())
+        fit = _native.Linear.coordinate(x, targets, settings + (self.positive,),
+                                        w, self._order_seed(), start)
         self._finish(x, fit)
         # A single target column has scalar diagnostics and vector predictions.
         if column and self.fit_intercept:
@@ -792,13 +805,14 @@ class ElasticNet(_Coordinate):
 class Lasso(ElasticNet):
     """L1-penalized regression with cyclic or random feature updates."""
     _sparse_input = True
-    _params = ("alpha", "fit_intercept", "max_iter", "tol", "positive", "random_state", "selection")
+    _params = ("alpha", "fit_intercept", "max_iter", "tol", "warm_start", "positive",
+               "random_state", "selection")
 
     def __init__(self, alpha: float = 1.0, *, fit_intercept: bool = True, max_iter: int = 1000,
-                 tol: float = 1e-4, positive: bool = False, random_state: _Seed = None,
-                 selection: _Selection = "cyclic") -> None:
+                 tol: float = 1e-4, warm_start: bool = False, positive: bool = False,
+                 random_state: _Seed = None, selection: _Selection = "cyclic") -> None:
         super().__init__(alpha, l1_ratio=1.0, fit_intercept=fit_intercept,
-                         max_iter=max_iter, tol=tol, positive=positive,
+                         max_iter=max_iter, tol=tol, warm_start=warm_start, positive=positive,
                          random_state=random_state, selection=selection)
 
 
@@ -806,27 +820,29 @@ class MultiTaskElasticNet(ElasticNet):
     """Joint regression with a feature-wise Euclidean norm penalty."""
     _sparse_input = True
     _params: tuple[str, ...] = ("alpha", "l1_ratio", "fit_intercept", "max_iter", "tol",
-                                "random_state", "selection")
+                                "warm_start", "random_state", "selection")
     _joint = True
     n_iter_: int
     dual_gap_: float
 
     def __init__(self, alpha: float = 1., *, l1_ratio: float = .5, fit_intercept: bool = True,
-                 max_iter: int = 1000, tol: float = 1e-4, random_state: _Seed = None,
-                 selection: _Selection = "cyclic") -> None:
+                 max_iter: int = 1000, tol: float = 1e-4, warm_start: bool = False,
+                 random_state: _Seed = None, selection: _Selection = "cyclic") -> None:
         super().__init__(alpha, l1_ratio=l1_ratio, fit_intercept=fit_intercept,
-                         max_iter=max_iter, tol=tol, random_state=random_state, selection=selection)
+                         max_iter=max_iter, tol=tol, warm_start=warm_start,
+                         random_state=random_state, selection=selection)
 
 
 class MultiTaskLasso(MultiTaskElasticNet):
     """Select a shared set of features across related targets."""
     _sparse_input = True
-    _params = ("alpha", "fit_intercept", "max_iter", "tol", "random_state", "selection")
+    _params = ("alpha", "fit_intercept", "max_iter", "tol", "warm_start", "random_state", "selection")
 
     def __init__(self, alpha: float = 1., *, fit_intercept: bool = True, max_iter: int = 1000,
-                 tol: float = 1e-4, random_state: _Seed = None, selection: _Selection = "cyclic") -> None:
+                 tol: float = 1e-4, warm_start: bool = False, random_state: _Seed = None,
+                 selection: _Selection = "cyclic") -> None:
         super().__init__(alpha, l1_ratio=1., fit_intercept=fit_intercept, max_iter=max_iter, tol=tol,
-                         random_state=random_state, selection=selection)
+                         warm_start=warm_start, random_state=random_state, selection=selection)
 
 
 class ElasticNetCV(_Coordinate):

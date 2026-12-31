@@ -241,6 +241,18 @@ impl Lasso {
         self.0.fit_with_order(x, y, weights, order)
     }
 
+    /// Start from a previous coefficient vector. See [`ElasticNet::fit_from`].
+    pub fn fit_from<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        order: CoordinateOrder,
+        start: Option<&Vector>,
+    ) -> Result<CoordinateFit> {
+        self.0.fit_from(x, y, weights, order, start)
+    }
+
     /// Fit each target separately with the same L1 penalty and optional row weights.
     /// Use [`MultiTaskLasso`] for a penalty that couples the targets.
     pub fn fit_multiple<'a>(
@@ -261,6 +273,18 @@ impl Lasso {
         order: CoordinateOrder,
     ) -> Result<MultiCoordinateFit> {
         self.0.fit_multiple_with_order(x, y, weights, order)
+    }
+
+    /// Start each response from its own row of coefficients.
+    pub fn fit_multiple_from<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Matrix,
+        weights: Option<&Vector>,
+        order: CoordinateOrder,
+        start: Option<&Matrix>,
+    ) -> Result<MultiCoordinateFit> {
+        self.0.fit_multiple_from(x, y, weights, order, start)
     }
 }
 
@@ -308,7 +332,21 @@ impl ElasticNet {
         weights: Option<&Vector>,
         order: CoordinateOrder,
     ) -> Result<MultiCoordinateFit> {
-        Solver::independent(x.into(), y, weights, *self, order)
+        self.fit_multiple_from(x, y, weights, order, None)
+    }
+
+    /// Initialize independent fits with one coefficient row per target,
+    /// in the same order as [`MultiCoordinateFit::model`]. Each response
+    /// gets a fresh iteration budget and stopping test.
+    pub fn fit_multiple_from<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Matrix,
+        weights: Option<&Vector>,
+        order: CoordinateOrder,
+        start: Option<&Matrix>,
+    ) -> Result<MultiCoordinateFit> {
+        Solver::independent(x.into(), y, weights, *self, order, start)
     }
 
     /// Choose a feature order and optional sample weights.
@@ -319,13 +357,41 @@ impl ElasticNet {
         weights: Option<&Vector>,
         order: CoordinateOrder,
     ) -> Result<CoordinateFit> {
-        Ok(Solver::new(
+        self.fit_from(x, y, weights, order, None)
+    }
+
+    /// Start from one finite slope per feature, or from zero with `None`.
+    /// The current rows and weights determine the intercept, residual and
+    /// tolerance. A new fit restarts the feature order and iteration counter.
+    /// Zero-norm columns start at zero, as do negative slopes under positivity.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, linear_model::{CoordinateOrder, Lasso}};
+    /// let x = array![[1., 1.], [1., 0.], [0., 1.], [0., 0.]];
+    /// let y = array![4., 2., 1., 0.];
+    /// let cfg = Lasso::new().with_alpha(0.125).with_fit_intercept(false).with_max_iter(1);
+    /// let first = cfg.fit(&x, &y)?;
+    /// let second = cfg.fit_from(&x, &y, None, CoordinateOrder::Cyclic, Some(&first.coef))?;
+    /// assert_eq!(first.coef, array![2.75, 0.875]);
+    /// assert_eq!(second.coef, array![2.3125, 1.09375]);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_from<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        order: CoordinateOrder,
+        start: Option<&Vector>,
+    ) -> Result<CoordinateFit> {
+        Ok(Solver::train(
             x.into(),
             y.view().insert_axis(Axis(1)),
             weights,
-            self.fit_intercept,
+            *self,
+            order,
+            start.map(|v| v.view().insert_axis(Axis(0))),
         )?
-        .fit(*self, order)?
         .single())
     }
 }
@@ -359,7 +425,26 @@ macro_rules! joint {
                 weights: Option<&Vector>,
                 order: CoordinateOrder,
             ) -> Result<MultiTaskFit> {
-                Solver::new(x.into(), y.view(), weights, self.0.fit_intercept)?.fit(self.0, order)
+                self.fit_from(x, y, weights, order, None)
+            }
+            /// Start from a finite targets-by-features matrix, or zero with
+            /// `None`. Recompute the intercept and optimize all targets jointly.
+            pub fn fit_from<'a>(
+                &self,
+                x: impl Into<Features<'a>>,
+                y: &Matrix,
+                weights: Option<&Vector>,
+                order: CoordinateOrder,
+                start: Option<&Matrix>,
+            ) -> Result<MultiTaskFit> {
+                Solver::train(
+                    x.into(),
+                    y.view(),
+                    weights,
+                    self.0,
+                    order,
+                    start.map(|slopes| slopes.view()),
+                )
             }
         }
     };

@@ -40,14 +40,26 @@ fn norm(a: ArrayView1<'_, f64>) -> f64 {
 }
 
 impl Solver {
-    pub(super) fn new(
+    pub(super) fn train(
         x: Features<'_>,
         y: ArrayView2<'_, f64>,
         w: Option<&Vector>,
-        intercept: bool,
-    ) -> Result<Self> {
+        options: ElasticNet,
+        order: CoordinateOrder,
+        start: Option<ArrayView2<'_, f64>>,
+    ) -> Result<MultiTaskFit> {
         Self::check_data(x, y)?;
-        Self::pack(x, y, w, intercept, None)
+        Self::check_start(start, y.ncols(), x.shape().1)?;
+        Self::pack(x, y, w, options.fit_intercept, None)?.fit(options, order, start)
+    }
+
+    fn check_start(start: Option<ArrayView2<'_, f64>>, q: usize, p: usize) -> Result<()> {
+        if let Some(b) = start
+            && (b.dim() != (q, p) || !crate::finite_matrix(b))
+        {
+            return Err("warm start requires finite coefficients matching targets and features");
+        }
+        Ok(())
     }
 
     pub(super) fn check_data(x: Features<'_>, y: ArrayView2<'_, f64>) -> Result<()> {
@@ -137,12 +149,11 @@ impl Solver {
         weights: Option<&Vector>,
         options: ElasticNet,
         order: CoordinateOrder,
+        start: Option<&Matrix>,
     ) -> Result<MultiCoordinateFit> {
         Self::check_data(x, y.view())?;
         let (p, q) = (x.shape().1, y.ncols());
-        if p > (isize::MAX as usize / size_of::<f64>()) / q {
-            return Err("coefficient matrix is too large");
-        }
+        Self::check_start(start.map(|slopes| slopes.view()), q, p)?;
         let w = design::weights(weights, y.nrows())?;
         let anchor = options.fit_intercept.then(|| design::anchor(w.as_ref()));
         let first = y.column(0).insert_axis(Axis(1));
@@ -168,7 +179,8 @@ impl Solver {
                     return Err("coordinate descent overflow; rescale training data");
                 }
             }
-            let (steps, gap, ok) = solver.solve(options, seed)?;
+            let row = start.map(|b| b.row(t).insert_axis(Axis(0)));
+            let (steps, gap, ok) = solver.solve(options, seed, row)?;
             result.model.intercept[t] = solver.intercept()?[0];
             result.model.coef.row_mut(t).assign(&solver.coef.column(0));
             result.n_iter.push(steps);
@@ -232,6 +244,38 @@ impl Solver {
         }
     }
 
+    // Start from the centered, weighted response. Sparse columns with
+    // implicit zeros share a single mean correction per response.
+    fn subtract_prediction(&mut self) -> Result<()> {
+        for t in 0..self.coef.ncols() {
+            let mut shift = 0.;
+            for j in 0..self.coef.nrows() {
+                let b = self.coef[[j, t]];
+                if b != 0. {
+                    self.update(j, t, -b);
+                    if self.implicit(j) {
+                        shift += b * self.mean[j];
+                    }
+                }
+            }
+            if let Some(c) = &self.center {
+                self.residual.row_mut(t).scaled_add(shift, &c.root);
+            }
+        }
+        if !squared(&self.residual).is_finite() {
+            return Err("non-finite warm start residual; rescale coefficients or data");
+        }
+        Ok(())
+    }
+
+    fn residual_sums(&self, sums: &mut Vector) {
+        if let Some(c) = &self.center {
+            for (sum, r) in sums.iter_mut().zip(self.residual.rows()) {
+                *sum = r.dot(&c.root);
+            }
+        }
+    }
+
     pub(super) fn intercept(&self) -> Result<Vector> {
         let b = &self.target_mean - &self.mean.dot(&self.coef);
         if b.iter().any(|v| !v.is_finite()) {
@@ -244,8 +288,9 @@ impl Solver {
         mut self,
         options: ElasticNet,
         order: CoordinateOrder,
+        start: Option<ArrayView2<'_, f64>>,
     ) -> Result<MultiTaskFit> {
-        let (n_iter, dual_gap, converged) = self.solve(options, order.seeds().next())?;
+        let (n_iter, dual_gap, converged) = self.solve(options, order.seeds().next(), start)?;
         let intercept = self.intercept()?;
         Ok(MultiTaskFit {
             coef: self.coef.reversed_axes(),
@@ -260,6 +305,7 @@ impl Solver {
         &mut self,
         options: ElasticNet,
         mut seed: Option<u32>,
+        start: Option<ArrayView2<'_, f64>>,
     ) -> Result<(usize, f64, bool)> {
         let n = self.residual.ncols() as f64;
         let (p, q) = self.coef.dim();
@@ -292,13 +338,23 @@ impl Solver {
         if !threshold.is_finite() || self.norms.iter().any(|s| !(s + l2).is_finite()) {
             return Err("penalty or tolerance overflow");
         }
-        let mut sums = Vector::zeros(q);
-        let mut rho = Vector::zeros(q);
-        if let Some(c) = &self.center {
-            for (sum, r) in sums.iter_mut().zip(self.residual.rows()) {
-                *sum = r.dot(&c.root);
+        let mut target = None;
+        if let Some(start) = start {
+            // A random sweep can skip a block, so make the initial point
+            // feasible even on columns the solver never visits.
+            for ((t, j), &b) in start.indexed_iter() {
+                if self.norms[j] > 0. && (!positive || b > 0.) {
+                    self.coef[[j, t]] = b;
+                }
+            }
+            if self.coef.iter().any(|&b| b != 0.) {
+                target = Some(self.residual.clone());
+                self.subtract_prediction()?;
             }
         }
+        let mut sums = Vector::zeros(q);
+        let mut rho = Vector::zeros(q);
+        self.residual_sums(&mut sums);
         for it in 1..=max_iter {
             let (mut change, mut largest) = (0_f64, 0_f64);
             for step in 0..p {
@@ -347,6 +403,13 @@ impl Solver {
             // In a random sweep even zero change may mean we missed a
             // useful feature. The dual gap checks every column.
             if change <= tol * largest || it == max_iter {
+                // A large starting prediction can round away a small new
+                // target. Rebuild once before trusting the first certificate.
+                if let Some(y) = target.take() {
+                    self.residual = y;
+                    self.subtract_prediction()?;
+                    self.residual_sums(&mut sums);
+                }
                 let gap = self.gap(&sums, l1, l2, positive)?;
                 if gap <= threshold || it == max_iter {
                     return Ok((it, gap / n, gap <= threshold));
