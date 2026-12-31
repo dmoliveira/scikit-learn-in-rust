@@ -78,6 +78,28 @@ fn uncentered_svd_follows_offset_not_centered_variation() -> Result<()> {
 }
 
 #[test]
+fn truncated_svd_checks_the_csr_range_workspace_before_allocating() -> Result<()> {
+    let svd = TruncatedSVD::new(1);
+    let rows = |width| csr::CsrMatrix::new((2, width), vec![0, 1, 2], vec![0, 1], vec![1., 2.]);
+    let limit = isize::MAX as usize / size_of::<f64>();
+    for width in [limit / 2 + 1, limit + 1, usize::MAX] {
+        assert!(matches!(
+            svd.fit_matrix(&rows(width)?),
+            Err("truncated SVD workspace is too large")
+        ));
+    }
+    let fit = svd.fit_matrix(&rows(3)?)?;
+    assert!((fit.singular_values()[0] - 2.).abs() < 1e-12);
+    assert!(
+        (fit.transform(&rows(3)?)? - array![[0.], [2.]])
+            .mapv(f64::abs)
+            .sum()
+            < 1e-12
+    );
+    Ok(())
+}
+
+#[test]
 fn centered_csr_pca_distinguishes_constants_zeros_and_unobserved_axes() -> Result<()> {
     let x = array![[9., 2., 0.], [9., 0., 5.], [9., -2., 0.], [9., 0., -5.]];
     let csr = csr::Features::from(&x).to_csr()?;

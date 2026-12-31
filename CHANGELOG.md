@@ -387,6 +387,9 @@ Builders and `..Default::default()` keep the existing behavior.
 - Logistic, generalized linear, Huber, quantile, SGD, Perceptron, least-angle
   and matching pursuit fits reject CSR widths that overflow their work arrays.
   Rust `LogisticRegressionCV::try_grid` reports oversized penalty grids.
+- Rust and Python `TruncatedSVD` reject unrepresentable sparse workspaces
+  before allocating the randomized sketch
+  ([#1024](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1024)).
   Python raises `ValueError` for these sizes
   ([#986](https://github.com/dmoliveira/scikit-learn-in-rust/issues/986)).
 - `RandomTreesEmbedding` and `IsolationForest` keep valid splits when
