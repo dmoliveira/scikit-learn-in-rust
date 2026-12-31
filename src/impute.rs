@@ -11,6 +11,8 @@ mod checkpoint;
 mod iterative;
 pub use iterative::{ChainedImputation, ImputationOrder, ImputationStep, IterativeImputer};
 mod knn;
+mod source_priority;
+pub use source_priority::{SelectedReadings, select_backup_columns};
 mod sparse;
 #[cfg(feature = "full")]
 pub use ferrolearn_preprocess::{ImputeStrategy, imputer as backend};
