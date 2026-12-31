@@ -380,6 +380,10 @@ Builders and `..Default::default()` keep the existing behavior.
   `RANSACRegressor` return a fit error when a CSR width would overflow
   least-squares storage. Python raises `ValueError` and keeps the previous fit
   ([#985](https://github.com/dmoliveira/scikit-learn-in-rust/issues/985)).
+- Sparse PCA returns a fit error when the input width and retained rank
+  require an unrepresentable dense workspace. Python raises `ValueError`
+  and preserves the previous model
+  ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
 - Lasso, ElasticNet and their multitask variants reject CSR widths and
   validation paths that overflow the solver's array sizes. In Python,
   `alphas=sys.maxsize` now raises `ValueError`

@@ -128,6 +128,35 @@ fn centered_csr_pca_distinguishes_constants_zeros_and_unobserved_axes() -> Resul
 }
 
 #[test]
+fn sparse_pca_checks_the_workspace_width_and_component_count() -> Result<()> {
+    let max_elements = isize::MAX as usize / size_of::<f64>();
+    let rows = |width| {
+        csr::CsrMatrix::new(
+            (3, width),
+            vec![0, 1, 2, 3],
+            vec![0, 0, 0],
+            vec![-1., 0., 1.],
+        )
+    };
+    let pca = PCA::new(1);
+    let control = rows(3)?;
+    let fit = pca.fit_matrix(&control)?;
+    assert!((fit.singular_values()[0] - 2_f64.sqrt()).abs() < 1e-15);
+    assert_eq!(fit.transform(&control)?, array![[-1.], [0.], [1.]]);
+    for (model, width) in [
+        (pca, max_elements + 1),
+        (pca, usize::MAX),
+        (PCA::auto(), max_elements / 2 + 1),
+    ] {
+        assert_eq!(
+            model.fit_matrix(&rows(width)?).err(),
+            Some("CSR PCA workspace is too large")
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn centered_csr_pca_keeps_small_variations_on_fully_stored_columns() -> Result<()> {
     let x = array![[1., 4., 0.], [2., -1., 0.], [-1., -1., 2.], [-2., -2., -2.]];
     let mut shifted = x.clone();

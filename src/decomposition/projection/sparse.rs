@@ -235,6 +235,12 @@ impl PCA {
             Rank::Count(k) if (1..limit).contains(&k) => k,
             _ => return Err("CSR PCA requires 1 <= n_components < min(n_samples, n_features)"),
         };
+        // Fitting uses a dense scratch vector and a k-by-p component table,
+        // even when the input stores only a handful of entries.
+        let max_elements = isize::MAX as usize / size_of::<f64>();
+        if n > max_elements || p > max_elements / k {
+            return Err("CSR PCA workspace is too large");
+        }
         let centered = Centered::new(x)?;
         let (singular_values, components) = centered.leading(k, self.seed)?;
         let total = centered.scatter / (n - 1) as f64;
