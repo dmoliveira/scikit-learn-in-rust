@@ -165,7 +165,7 @@ impl HashingVectorizer {
         stream.finish()
     }
 
-    /// Use a borrowed input buffer again as soon as `push` returns.
+    /// Reuse a borrowed input buffer as soon as `push` or `push_tokens` returns.
     pub fn stream(&self, options: HashingOptions) -> Result<DocumentHasher> {
         options.validate()?;
         let buckets = Buckets::new(self.0, options.alternate_sign)?;
@@ -183,6 +183,34 @@ impl DocumentHasher {
     pub fn push(&mut self, doc: &str) {
         self.options
             .visit(doc, |word| self.buckets.add(word.as_bytes(), 1.));
+        self.end_row();
+    }
+
+    /// Hash one document's final tokens exactly as supplied. No case
+    /// conversion, tokenization, stop-word removal, or window generation
+    /// is performed. Each token occurrence contributes once, and the
+    /// stream's sign, binary and normalization settings still apply.
+    ///
+    /// An empty iterator adds an empty row. The input can be reused as soon
+    /// as this method returns.
+    ///
+    /// ```
+    /// use sklearn_rust::feature_extraction::{HashingOptions, HashingVectorizer};
+    /// let options = HashingOptions { binary: true, norm: None, ..Default::default() };
+    /// let mut stream = HashingVectorizer(1).stream(options)?;
+    /// stream.push_tokens(["dog", "cat"]);
+    /// stream.push_tokens([] as [&str; 0]);
+    /// assert_eq!(stream.finish()?.into_parts(), (vec![0, 1, 1], vec![0], vec![1.]));
+    /// # Ok::<(), sklearn_rust::Error>(())
+    /// ```
+    pub fn push_tokens(&mut self, tokens: impl IntoIterator<Item = impl AsRef<str>>) {
+        for token in tokens {
+            self.buckets.add(token.as_ref().as_bytes(), 1.);
+        }
+        self.end_row();
+    }
+
+    fn end_row(&mut self) {
         let row = self.buckets.end_row();
         if self.options.binary {
             row.fill(1.);

@@ -228,6 +228,9 @@ Builders and `..Default::default()` keep the existing behavior.
 - Rust survival concordance reports comparable, concordant, discordant and
   tied pairs within strata, including supported-only and complete-coverage
   summaries. See the [worked example](docs/research/grouped-statistics.md#do-risks-rank-events-within-each-fleet) (#803).
+- Rust `DocumentHasher::push_tokens` streams [literal text tokens](docs/hashing.md)
+  with the same signing, binary occupancy and normalization as documents
+  ([#1011](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1011)).
 - Rust `PairedBalancedAccuracyBootstrap` compares fixed predictions while
   resampling whole groups, retaining the original class set and reporting
   undefined draws. See the [worked example](docs/research/balanced-bootstrap.md) (#797).
