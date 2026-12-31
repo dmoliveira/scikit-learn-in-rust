@@ -35,8 +35,8 @@ mod least_squares;
 pub use least_squares::{LinearRegression, LsqrDiagnostics, MultiLinearModel};
 mod ridge;
 pub use ridge::{
-    MultilabelRidgeDecision, RidgeCV, RidgeClassifier, RidgeClassifierCV, RidgeDecision,
-    RidgeSelection,
+    IndicatorCodes, MultilabelRidgeDecision, RidgeCV, RidgeClassifier, RidgeClassifierCV,
+    RidgeDecision, RidgeSelection,
 };
 mod robust;
 pub use robust::{

@@ -248,6 +248,9 @@ Builders and `..Default::default()` keep the existing behavior.
 - Rust `GroupedRidge` fits a trend with a shared error per bench. The
   `survival` module builds discrete risk sets and converts hazards to
   survival curves (#766, #767).
+- Rust `Ridge` fits and predicts directly from [borrowed indicator codes](tests/indicator_codes.rs)
+  without building a unit-valued CSR design
+  ([#1001](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1001)).
 - `GroupedRidge::fit_conditional` estimates training-only offsets for
   [future device readings](https://github.com/dmoliveira/scikit-learn-in-rust/blob/main/docs/research/grouped-statistics.md#future-readings-from-known-devices).
   New devices use the population trend. A mask identifies each fallback (#784).

@@ -378,7 +378,7 @@ fn normalize(v: &mut Vector) -> Result<f64> {
 
 // Golub-Kahan bidiagonalization followed by a rotation that eliminates
 // the new subdiagonal. Work vectors have lengths n or p, never n*p.
-fn lsqr(
+pub(super) fn lsqr(
     p: usize,
     mut u: Vector,
     tol: f64,
