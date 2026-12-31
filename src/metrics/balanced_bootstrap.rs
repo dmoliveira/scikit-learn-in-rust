@@ -6,6 +6,9 @@ use libm::scalbn;
 use num_bigint::{BigInt, Sign};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod macro_f1;
+pub use macro_f1::{MacroF1BootstrapReport, PairedMacroF1Bootstrap};
+
 /// Descriptive sensitivity of first minus second balanced accuracy to sampling
 /// whole groups. This conditions on fixed predictions; it is not a significance
 /// test and does not measure training, tuning, or group-selection uncertainty.
@@ -26,17 +29,7 @@ impl BalancedAccuracyBootstrapReport {
     /// Interpolate at `(valid - 1) * probability` in sorted order. Returns
     /// `None` when no draw contains every original class.
     pub fn quantile(&self, probability: f64) -> Result<Option<f64>> {
-        if !(0.0..=1.0).contains(&probability) {
-            return Err("expected a quantile probability in [0, 1]");
-        }
-        let d = &self.differences;
-        if d.is_empty() {
-            return Ok(None);
-        }
-        let index = probability * (d.len() - 1) as f64;
-        let left = d[index.floor() as usize];
-        let right = d[index.ceil() as usize];
-        Ok(Some(left + index.fract() * (right - left)))
+        quantile(&self.differences, probability)
     }
 
     /// Whether the reported valid differences are all equal, or `None` when
@@ -185,17 +178,7 @@ impl PairedBalancedAccuracyBootstrap {
         }
         let (mut numerator, mut denominator) = (BigInt::from(0), BigInt::from(1));
         for (support, gap) in totals {
-            if gap == 0 {
-                continue;
-            }
-            // Grow by the least common denominator, not the product. Every
-            // operation is exact even when the denominator exceeds u128.
-            let (_, digits) = (&denominator % BigInt::from(support)).to_u64_digits();
-            let remainder = digits.first().copied().unwrap_or(0) as usize;
-            let common = gcd(support, remainder);
-            let multiplier = support / common;
-            numerator = numerator * multiplier + (&denominator / common) * gap;
-            denominator *= multiplier;
+            add_fraction(&mut numerator, &mut denominator, gap, support as u128);
         }
         let sign = numerator.sign();
         let value = ratio(&numerator, &denominator, self.classes.len())?;
@@ -227,48 +210,88 @@ impl PairedBalancedAccuracyBootstrap {
         &self,
         draws: impl Iterator<Item = Result<Option<(f64, Sign)>>>,
     ) -> Result<BalancedAccuracyBootstrapReport> {
-        let (mut wins, mut ties, mut losses, mut undefined) = (0usize, 0usize, 0usize, 0usize);
-        let mut differences = Vec::new();
-        for draw in draws {
-            match draw? {
-                Some((value, sign)) => {
-                    match sign {
-                        Sign::Plus => wins += 1,
-                        Sign::NoSign => ties += 1,
-                        Sign::Minus => losses += 1,
-                    }
-                    differences.push(value);
-                }
-                None => undefined += 1,
-            }
-        }
-        let valid = differences.len();
-        let attempted = valid
-            .checked_add(undefined)
-            .ok_or("too many bootstrap draws")?;
-        if attempted == 0 {
-            return Err("expected at least one bootstrap draw");
-        }
-        differences.sort_unstable_by(f64::total_cmp);
+        let summary = summarize(draws)?;
         let observed = self.evaluate(&vec![1; self.keys.len()])?.unwrap().0;
         Ok(BalancedAccuracyBootstrapReport {
             observed,
-            attempted,
-            valid,
-            undefined,
-            wins,
-            ties,
-            losses,
-            differences,
+            attempted: summary.attempted,
+            valid: summary.differences.len(),
+            undefined: summary.undefined,
+            wins: summary.wins,
+            ties: summary.ties,
+            losses: summary.losses,
+            differences: summary.differences,
         })
     }
 }
 
-fn gcd(mut a: usize, mut b: usize) -> usize {
+fn quantile(d: &[f64], probability: f64) -> Result<Option<f64>> {
+    if !(0.0..=1.0).contains(&probability) {
+        return Err("expected a quantile probability in [0, 1]");
+    }
+    if d.is_empty() {
+        return Ok(None);
+    }
+    let index = probability * (d.len() - 1) as f64;
+    let left = d[index.floor() as usize];
+    let right = d[index.ceil() as usize];
+    Ok(Some(left + index.fract() * (right - left)))
+}
+
+#[derive(Default)]
+struct DrawSummary {
+    attempted: usize,
+    undefined: usize,
+    wins: usize,
+    ties: usize,
+    losses: usize,
+    differences: Vec<f64>,
+}
+
+fn summarize(draws: impl Iterator<Item = Result<Option<(f64, Sign)>>>) -> Result<DrawSummary> {
+    let mut summary = DrawSummary::default();
+    for draw in draws {
+        summary.attempted = summary
+            .attempted
+            .checked_add(1)
+            .ok_or("too many bootstrap draws")?;
+        match draw? {
+            Some((value, sign)) => {
+                match sign {
+                    Sign::Plus => summary.wins += 1,
+                    Sign::NoSign => summary.ties += 1,
+                    Sign::Minus => summary.losses += 1,
+                }
+                summary.differences.push(value);
+            }
+            None => summary.undefined += 1,
+        }
+    }
+    if summary.attempted == 0 {
+        return Err("expected at least one bootstrap draw");
+    }
+    summary.differences.sort_unstable_by(f64::total_cmp);
+    Ok(summary)
+}
+
+fn gcd(mut a: u128, mut b: u128) -> u128 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
     a
+}
+
+fn add_fraction(numerator: &mut BigInt, denominator: &mut BigInt, term: i128, divisor: u128) {
+    if term == 0 {
+        return;
+    }
+    // Grow by the least common denominator, not the product. This
+    // remains exact even when the denominator exceeds u128.
+    let remainder = u128::try_from(&*denominator % BigInt::from(divisor)).unwrap();
+    let common = gcd(divisor, remainder);
+    let multiplier = divisor / common;
+    *numerator = &*numerator * multiplier + (&*denominator / common) * term;
+    *denominator *= multiplier;
 }
 
 fn ratio(numerator: &BigInt, denominator: &BigInt, classes: usize) -> Result<f64> {
@@ -278,7 +301,7 @@ fn ratio(numerator: &BigInt, denominator: &BigInt, classes: usize) -> Result<f64
     let n = i32::try_from(numerator.bits()).map_err(|_| "balanced accuracy ratio is too large")?;
     let d =
         i32::try_from(denominator.bits()).map_err(|_| "balanced accuracy ratio is too large")?;
-    // An average of recall differences lies in [-1, 1]. Independent
+    // An average of class score differences lies in [-1, 1]. Independent
     // high-bit conversions can overshoot either boundary by one ulp.
     Ok(scalbn(
         scaled(numerator, -n) / scaled(denominator, -d) / classes as f64,

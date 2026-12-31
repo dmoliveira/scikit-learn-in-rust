@@ -41,7 +41,8 @@ pub mod native {
         AveragePrecisionBootstrapReport, PairedAveragePrecisionBootstrap,
     };
     pub use super::balanced_bootstrap::{
-        BalancedAccuracyBootstrapReport, PairedBalancedAccuracyBootstrap,
+        BalancedAccuracyBootstrapReport, MacroF1BootstrapReport, PairedBalancedAccuracyBootstrap,
+        PairedMacroF1Bootstrap,
     };
     use super::batch_errors::Loss;
     pub use super::binary_calibration::{
