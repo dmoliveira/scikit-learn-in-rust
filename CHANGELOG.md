@@ -13,6 +13,10 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Reuse [previous slopes](docs/bounded-folds.md#what-does-a-warm-start-keep)
+  in Lasso, ElasticNet and their multitask variants. Use `fit_from` or
+  `fit_multiple_from` in Rust and `warm_start=True` in Python
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Choose [random coordinate updates](docs/bounded-folds.md#which-features-does-a-random-sweep-visit)
   in Lasso, ElasticNet and their multitask and cross-validation variants.
   Use `CoordinateOrder::Random(seed)` in Rust or `selection="random"`

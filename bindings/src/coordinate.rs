@@ -31,6 +31,7 @@ impl Joint {
         settings: (f64, f64, bool, usize, f64),
         weights: Option<Y<'_>>,
         seed: Option<u32>,
+        start: Option<X<'_>>,
     ) -> PyResult<Diagnostics<Self>> {
         let (alpha, ratio, intercept, steps, tol) = settings;
         let cfg = MultiTaskElasticNet::new()
@@ -41,7 +42,8 @@ impl Joint {
             .with_tol(tol);
         let y = y.as_array().to_owned();
         let w = weights.map(|w| w.as_array().to_owned());
-        py.detach(|| cfg.fit_with_order(x.view(), &y, w.as_ref(), order(seed)))
+        let start = start.map(|b| b.as_array().to_owned());
+        py.detach(|| cfg.fit_from(x.view(), &y, w.as_ref(), order(seed), start.as_ref()))
             .map(joint)
             .map_err(invalid)
     }
