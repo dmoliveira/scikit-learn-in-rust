@@ -28,7 +28,8 @@ pub use stratified_groups::{
 };
 pub use thresholds::{
     FittedThresholdClassifier, FixedThresholdClassifier, ThresholdAveraging,
-    TunedThresholdClassifierCV, TunedThresholdResult,
+    ThresholdIntervalError, ThresholdIntervalReport, TunedThresholdClassifierCV,
+    TunedThresholdResult,
 };
 
 // Keep the optional splitters available without importing other estimator

@@ -1157,6 +1157,22 @@ with `cv="prefit", refit=False` and call `fit` on a separate validation
 set. All those rows score the cutoffs. The tuner uses the fitted model
 directly, including when only one of its two labels appears in the holdout.
 
+### Is a decision stable within the supplied score bounds?
+
+Rust's fitted fixed and tuned threshold classifiers can apply
+`assess_intervals` to nominal scores and their caller-supplied closed
+intervals. The ordinary prediction is positive at `score >= cutoff`.
+The report includes that label and whether the interval has any score
+below the cutoff and any score at or above it. At cutoff 0.5,
+`[0.499, 0.5]` permits both decisions, while `[0.5, 0.501]` and `[0.5, 0.5]`
+are stable positives. The scores and bounds must use the fitted response
+scale and positive label, including for signed margins at cutoff zero.
+
+In the [soft-vote example](../tests/threshold_intervals.rs), the exact
+blend lies at 0.5. The last bit of the computed score determines the
+ordinary prediction. A caller-supplied interval containing values on
+both sides flags this sensitivity without changing the prediction.
+
 ## Which rows teach the probability curve?
 
 Train a classifier on one part of the data and ask it for probabilities

@@ -1,5 +1,6 @@
 use super::{CandidateResult, Direction, Split, best_candidate, cross_fit, weighted_fold_mean};
 use crate::{Labels, Matrix, Result, Vector, check, classes};
+use std::fmt;
 
 /// Binary classification with an inclusive cutoff. Defaults to 0.5 and the
 /// larger label as positive. Set `threshold` to zero for a signed margin.
@@ -25,6 +26,42 @@ pub struct FittedThresholdClassifier<F, R> {
     threshold: f64,
     width: usize,
 }
+
+/// Nominal classifications and whether each score interval allows both labels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThresholdIntervalReport {
+    /// The ordinary fitted decision at each nominal score.
+    pub labels: Labels,
+    /// True where the same interval contains a negative and a positive score.
+    pub can_flip: Vec<bool>,
+}
+
+/// Invalid caller-supplied score intervals. Row indices are zero-based.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThresholdIntervalError {
+    LengthMismatch { scores: usize, intervals: usize },
+    InvalidBounds { row: usize },
+    ScoreOutsideBounds { row: usize },
+}
+
+impl fmt::Display for ThresholdIntervalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LengthMismatch { scores, intervals } => {
+                write!(f, "expected {scores} score intervals, got {intervals}")
+            }
+            Self::InvalidBounds { row } => write!(f, "expected finite ordered bounds at row {row}"),
+            Self::ScoreOutsideBounds { row } => {
+                write!(
+                    f,
+                    "expected a finite nominal score inside the bounds at row {row}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for ThresholdIntervalError {}
 
 fn binary_labels(x: &Matrix, y: &Labels, positive: Option<usize>) -> Result<[usize; 2]> {
     let labels = classes(x, y)?;
@@ -94,6 +131,52 @@ impl<F, R: Fn(&F, &Matrix) -> Result<Vector>> FittedThresholdClassifier<F, R> {
         validate_scores(&scores, x.nrows())?;
         Ok(classify(&scores, self.threshold, self.labels))
     }
+
+    /// Apply the ordinary fitted decision to caller-supplied scores and
+    /// flag intervals that span both labels. The bounds must contain the
+    /// finite nominal score. For the inclusive threshold `t`, both labels
+    /// are possible exactly when `lo < t && hi >= t`.
+    ///
+    /// This uses the fitted label order and does not call the estimator or
+    /// adjust its threshold. The caller supplies the uncertainty bounds.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, model_selection::FixedThresholdClassifier};
+    /// let x = array![[0.25], [0.75]];
+    /// let fit = FixedThresholdClassifier::new(0.5).fit(
+    ///     &x, &array![4, 9], |_, _| Ok(()), |_, x| Ok(x.column(0).to_owned()),
+    /// )?;
+    /// let report = fit.assess_intervals(&array![0.499, 0.5], &[(0.499, 0.5), (0.5, 0.501)])?;
+    /// assert_eq!(report.labels, array![4, 9]);
+    /// assert_eq!(report.can_flip, [true, false]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn assess_intervals(
+        &self,
+        scores: &Vector,
+        intervals: &[(f64, f64)],
+    ) -> std::result::Result<ThresholdIntervalReport, ThresholdIntervalError> {
+        if scores.len() != intervals.len() {
+            return Err(ThresholdIntervalError::LengthMismatch {
+                scores: scores.len(),
+                intervals: intervals.len(),
+            });
+        }
+        let mut can_flip = Vec::with_capacity(scores.len());
+        for (row, (&score, &(lo, hi))) in scores.iter().zip(intervals).enumerate() {
+            if !lo.is_finite() || !hi.is_finite() || lo > hi {
+                return Err(ThresholdIntervalError::InvalidBounds { row });
+            }
+            if !(lo..=hi).contains(&score) {
+                return Err(ThresholdIntervalError::ScoreOutsideBounds { row });
+            }
+            can_flip.push(lo < self.threshold && hi >= self.threshold);
+        }
+        Ok(ThresholdIntervalReport {
+            labels: classify(scores, self.threshold, self.labels),
+            can_flip,
+        })
+    }
 }
 
 /// Tune a binary cutoff over an explicit grid and at least two supplied splits.
@@ -138,6 +221,15 @@ impl<F, R: Fn(&F, &Matrix) -> Result<Vector>> TunedThresholdResult<F, R> {
 
     pub fn predict(&self, x: &Matrix) -> Result<Labels> {
         self.best_estimator.predict(x)
+    }
+
+    /// Assess score intervals with the selected cutoff and the fitted label order.
+    pub fn assess_intervals(
+        &self,
+        scores: &Vector,
+        intervals: &[(f64, f64)],
+    ) -> std::result::Result<ThresholdIntervalReport, ThresholdIntervalError> {
+        self.best_estimator.assess_intervals(scores, intervals)
     }
 }
 
