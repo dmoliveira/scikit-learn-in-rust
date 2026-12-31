@@ -31,7 +31,10 @@ pub(crate) fn leading(
     mut apply: impl FnMut(ArrayView1<'_, f64>, ArrayViewMut1<'_, f64>),
 ) -> Result<(Vector, Matrix)> {
     debug_assert!((1..=n).contains(&k));
-    let width = (4 * k + 20).max(48).min(n);
+    let width = k.saturating_mul(4).saturating_add(20).max(48).min(n);
+    if n.saturating_mul(width) > isize::MAX as usize / size_of::<f64>() {
+        return Err("spectral Krylov workspace is too large");
+    }
     if width == n {
         // The entire space fits in one block. Use the coordinate basis
         // directly, including when the requested rank exceeds n / 2.
@@ -93,4 +96,19 @@ pub(crate) fn leading(
         retained = keep;
     }
     Err("sparse spectral eigensolver did not converge")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unrepresentable_basis_is_rejected_before_applying_the_operator() {
+        let max_elements = isize::MAX as usize / size_of::<f64>();
+        let full_width = max_elements.isqrt() + 1;
+        for (n, k) in [(full_width, full_width), (max_elements / 48 + 1, 1)] {
+            let result = leading(n, k, 0, 1e-12, |_, _| unreachable!());
+            assert_eq!(result.err(), Some("spectral Krylov workspace is too large"));
+        }
+    }
 }

@@ -171,6 +171,22 @@ def test_sparse_pca_requires_truncation_and_keeps_previous_fit_on_failure():
         assert_array_equal(model.transform(x), before)
 
 
+@pytest.mark.parametrize("rows", [sparse.csr_matrix, sparse.csr_array])
+@pytest.mark.parametrize("rank", [1, 2])
+def test_sparse_pca_rejects_unrepresentable_workspace_before_refit(rows, rank):
+    control = rows([[-1., 0., 0.], [0., 0., 0.], [1., 0., 0.]])
+    model = rust.PCA(rank).fit(control)
+    components = model.components_.copy()
+    scores = model.transform(control)
+    max_elements = np.iinfo(np.intp).max // np.dtype(np.float64).itemsize
+    too_wide = rows(([-1., 0., 1.], [0, 0, 0], [0, 1, 2, 3]),
+                    shape=(3, max_elements // rank + 1))
+    with pytest.raises(ValueError, match="CSR PCA workspace is too large"):
+        model.fit(too_wide)
+    assert_array_equal(model.components_, components)
+    assert_array_equal(model.transform(control), scores)
+
+
 @pytest.mark.parametrize("compressed", [False, True])
 def test_project_sparse_queries_with_large_shared_means(compressed):
     # Fit the reference in ordinary coordinates to isolate cancellation.
