@@ -160,6 +160,15 @@ def test_sparse_pca_component_boundary(shape):
                 cls(k).fit(x)
 
 
+def test_small_sparse_pca_rejects_unattained_tolerance_and_preserves_fit():
+    rows = sparse.csr_array([[1., 2.], [2., -1.], [3., 1.], [0., 4.]])
+    model = rust.PCA(1, random_state=11).fit(rows)
+    before = model.transform(rows)
+    with pytest.raises(ValueError, match="did not converge"):
+        model.set_params(tol=1e-20).fit(rows)
+    assert_array_equal(model.transform(rows), before)
+
+
 def test_sparse_pca_passes_tolerance_to_rust_and_keeps_earlier_fit():
     axes = np.diag(np.sqrt(np.arange(128, 0, -1, dtype=float)))
     rows = sparse.csr_array(np.stack((-axes, axes), axis=1).reshape(256, 128))

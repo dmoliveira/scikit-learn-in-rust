@@ -186,6 +186,21 @@ fn sparse_pca_checks_the_workspace_width_and_component_count() -> Result<()> {
 }
 
 #[test]
+fn sparse_pca_checks_tolerance_when_the_whole_basis_fits() -> Result<()> {
+    let x = array![[1., 2.], [2., -1.], [3., 1.], [0., 4.]];
+    let sparse = csr::Features::from(&x).to_csr()?;
+    let pca = PCA::new(1);
+    pca.fit_matrix(&sparse)?;
+    let strict = pca.with_tolerance(1e-20);
+    strict.fit_matrix(&x)?;
+    assert_eq!(
+        strict.fit_matrix(&sparse).err(),
+        Some("sparse spectral eigensolver did not converge")
+    );
+    Ok(())
+}
+
+#[test]
 fn sparse_pca_tolerance_controls_the_normalized_residual() -> Result<()> {
     let eigenvalues = Vector::from_iter((1..=128).rev().map(f64::from));
     let x = Matrix::from_shape_fn((256, 128), |(row, j)| {
