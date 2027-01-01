@@ -77,7 +77,7 @@ type RobustResult<'py> = (
 );
 
 type GraphResult = (Covariance, Vec<(f64, f64)>, usize, bool);
-type GraphOptions = (f64, f64, usize, bool);
+type GraphOptions = (f64, f64, usize, bool, f64);
 type Selection<'py> = (
     GraphResult,
     f64,
@@ -85,7 +85,10 @@ type Selection<'py> = (
     Bound<'py, PyArray2<f64>>,
 );
 
-fn solver(alpha: f64, (tol, enet_tol, max_iter, assume_centered): GraphOptions) -> GraphicalLasso {
+fn solver(
+    alpha: f64,
+    (tol, enet_tol, max_iter, assume_centered, _): GraphOptions,
+) -> GraphicalLasso {
     GraphicalLasso {
         alpha,
         tol,
@@ -158,9 +161,9 @@ impl Covariance {
         let cfg = solver(alpha, options);
         py.detach(|| {
             if precomputed {
-                cfg.fit_covariance(&x)
+                cfg.fit_covariance_with_eps(&x, options.4)
             } else {
-                cfg.fit(&x)
+                cfg.fit_with_eps(&x, options.4)
             }
         })
         .map(diagnostics)
@@ -186,8 +189,8 @@ impl Covariance {
         };
         let fit = py
             .detach(|| match splits {
-                Some(rows) => cfg.fit_with_splits(&x, rows),
-                None => cfg.fit(&x),
+                Some(rows) => cfg.fit_with_splits_and_eps(&x, rows, options.4),
+                None => cfg.fit_with_eps(&x, options.4),
             })
             .map_err(invalid)?;
         Ok((

@@ -11,8 +11,8 @@ cluster.OPTICS algorithm leaf_size memory metric_params n_jobs
 cluster.SpectralBiclustering n_svd_vecs svd_method
 cluster.SpectralClustering eigen_solver eigen_tol kernel_params n_jobs verbose
 cluster.SpectralCoclustering n_svd_vecs svd_method
-covariance.GraphicalLasso eps verbose
-covariance.GraphicalLassoCV eps n_jobs verbose
+covariance.GraphicalLasso verbose
+covariance.GraphicalLassoCV n_jobs verbose
 decomposition.DictionaryLearning callback n_jobs verbose
 decomposition.FactorAnalysis copy
 decomposition.IncrementalPCA copy

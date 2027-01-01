@@ -147,9 +147,11 @@ class EllipticEnvelope(MinCovDet):
 
 
 class _Graphical(_Covariance):
-    _params: tuple[str, ...] = ("mode", "tol", "enet_tol", "max_iter", "assume_centered")
+    _params: tuple[str, ...] = ("mode", "tol", "enet_tol", "max_iter", "assume_centered", "eps")
+    eps = np.finfo(np.float64).eps
 
-    def __init__(self, mode, tol, enet_tol, max_iter, assume_centered):
+    def __init__(self, mode, tol, enet_tol, max_iter, assume_centered, eps):
+        self.eps = eps
         self.mode = mode
         self.tol = tol
         self.enet_tol = enet_tol
@@ -159,7 +161,7 @@ class _Graphical(_Covariance):
     def _options(self):
         if self.mode != "cd":
             raise ValueError("Expected mode='cd' for coordinate descent")
-        return self.tol, self.enet_tol, _integer(self.max_iter, "max_iter", 1), self.assume_centered
+        return self.tol, self.enet_tol, _integer(self.max_iter, "max_iter", 1), self.assume_centered, self.eps
 
     def _finish(self, result, x):
         model, self.costs_, self.n_iter_, self.converged_ = result
@@ -170,12 +172,16 @@ class _Graphical(_Covariance):
 
 
 class GraphicalLasso(_Graphical):
-    """Sparse inverse covariance by block coordinate descent."""
+    """Sparse inverse covariance by block coordinate descent.
+
+    ``eps`` adds ``1000 * eps`` to the precision diagonal only when
+    initializing each column solve. Set it to zero for the unadjusted start.
+    """
     _params = _Graphical._params + ("alpha", "covariance")
 
     def __init__(self, alpha=.01, *, mode="cd", covariance=None, tol=1e-4, enet_tol=1e-4,
-                 max_iter=100, assume_centered=False):
-        super().__init__(mode, tol, enet_tol, max_iter, assume_centered)
+                 max_iter=100, assume_centered=False, eps=np.finfo(np.float64).eps):
+        super().__init__(mode, tol, enet_tol, max_iter, assume_centered, eps)
         self.alpha = alpha
         self.covariance = covariance
 
@@ -189,12 +195,15 @@ class GraphicalLasso(_Graphical):
 
 
 class GraphicalLassoCV(_Graphical):
-    """Select a penalty by K-fold likelihood on a fixed or refined grid."""
+    """Select a penalty by K-fold likelihood on a fixed or refined grid.
+
+    ``eps`` controls GraphicalLasso initialization in each fold and the refit.
+    """
     _params = _Graphical._params + ("alphas", "n_refinements", "cv")
 
     def __init__(self, *, alphas=4, n_refinements=4, cv=None, tol=1e-4, enet_tol=1e-4,
-                 max_iter=100, mode="cd", assume_centered=False):
-        super().__init__(mode, tol, enet_tol, max_iter, assume_centered)
+                 max_iter=100, mode="cd", assume_centered=False, eps=np.finfo(np.float64).eps):
+        super().__init__(mode, tol, enet_tol, max_iter, assume_centered, eps)
         self.alphas = alphas
         self.n_refinements = n_refinements
         self.cv = cv

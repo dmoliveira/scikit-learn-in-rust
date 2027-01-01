@@ -25,6 +25,11 @@ Builders and `..Default::default()` keep the existing behavior.
   to dense or sparse `NearestCentroid` fits with `fit_with_options`
   in Rust or `shrink_threshold` and `priors` in Python
   ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- Control coordinate descent initialization in `GraphicalLasso` and
+  `GraphicalLassoCV` with `fit_with_eps` in Rust or `eps` in Python.
+  Python defaults to float64 machine epsilon; set `eps=0` to reproduce
+  the previous initialization
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Reuse [previous slopes](docs/bounded-folds.md#what-does-a-warm-start-keep)
   in Lasso, ElasticNet and their multitask variants. Use `fit_from` or
   `fit_multiple_from` in Rust and `warm_start=True` in Python

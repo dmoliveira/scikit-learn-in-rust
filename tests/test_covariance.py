@@ -103,6 +103,40 @@ def test_sparse_precision_and_precomputed_input(graph_rows, alpha):
     assert_allclose(pre.precision_, model.precision_, atol=1e-8)
 
 
+@pytest.mark.parametrize("explicit", [False, True])
+def test_graphical_eps_reaches_folds_and_refit(graph_rows, explicit):
+    from sklearn.model_selection import KFold
+    x = graph_rows
+    splits = list(KFold(3).split(x))
+    opts = dict(alpha=.08, max_iter=1, enet_tol=2., tol=0.)
+    results = []
+    for eps in (0., .001):
+        with pytest.warns(UserWarning, match="did not converge"):
+            cv = rust.GraphicalLassoCV(alphas=[.08], cv=splits if explicit else 3, eps=eps,
+                                       max_iter=1, enet_tol=2., tol=0.).fit(x)
+        with pytest.warns(UserWarning, match="did not converge"):
+            direct = rust.GraphicalLasso(eps=eps, **opts).fit(x)
+            pre = clone(direct).set_params(covariance="precomputed").fit(np.cov(x.T, bias=True))
+        assert_allclose(cv.precision_, direct.precision_, atol=1e-12)
+        assert_allclose(pre.precision_, direct.precision_, atol=1e-12)
+        for i, (train, test) in enumerate(splits):
+            with pytest.warns(UserWarning, match="did not converge"):
+                fold = clone(direct).fit(x[train])
+            expected = covariance.log_likelihood(np.cov(x[test].T, bias=True), fold.precision_)
+            assert_allclose(cv.cv_results_[f"split{i}_test_score"][0], expected, atol=1e-12)
+        results.append(cv)
+        for model in (direct, cv):
+            assert clone(model).eps == eps
+            before = model.precision_.copy()
+            for bad in (-1., np.nan, np.inf):
+                with pytest.raises(ValueError, match="eps"):
+                    model.set_params(eps=bad).fit(x)
+                np.testing.assert_array_equal(model.precision_, before)
+    assert not np.allclose(results[0].precision_, results[1].precision_)
+    assert not np.isclose(results[0].cv_results_["mean_test_score"][0],
+                          results[1].cv_results_["mean_test_score"][0])
+
+
 @pytest.mark.parametrize("grid", [[.03, .12, .2, .6], 4])
 def test_cross_validation_likelihood_path(graph_rows, grid):
     params = dict(alphas=grid, n_refinements=2, cv=4, tol=1e-9, enet_tol=1e-10, max_iter=300)
