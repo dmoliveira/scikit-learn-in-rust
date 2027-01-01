@@ -504,6 +504,10 @@ Builders and `..Default::default()` keep the existing behavior.
   require an unrepresentable dense workspace. Python raises `ValueError`
   and preserves the previous model
   ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
+- Preserve float32 atoms in dictionary learning and select sparse code
+  precision by algorithm. Rust callers can round fitted atoms with
+  `LearnedDictionary::into_f32_atoms` or `SparseCoder::into_f32_atoms`
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Preserve float32 centers, loadings and scores for `SparsePCA` and
   `MiniBatchSparsePCA` fitted on float32 rows. Rust callers can round a
   fitted basis and rebuild its encoder with `SparseProjection::into_f32_basis`

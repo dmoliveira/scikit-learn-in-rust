@@ -66,7 +66,19 @@ pub struct LearnedDictionary {
     pub errors: Vec<f64>,
 }
 
+pub(super) fn round_atoms(atoms: &mut Matrix) -> Result<()> {
+    atoms.mapv_inplace(|v| f64::from(v as f32));
+    check(atoms, atoms.ncols())
+}
+
 impl LearnedDictionary {
+    /// Round the learned atoms to float32. Coding and reconstruction still
+    /// accumulate in float64. Training errors describe the original fit.
+    pub fn into_f32_atoms(mut self) -> Result<Self> {
+        round_atoms(&mut self.components)?;
+        Ok(self)
+    }
+
     pub fn components(&self) -> &Matrix {
         &self.components
     }

@@ -37,6 +37,12 @@ pub struct SparseCoder {
 }
 
 impl SparseCoder {
+    /// Round each atom to float32 while keeping float64 coding arithmetic.
+    pub fn into_f32_atoms(mut self) -> Result<Self> {
+        dictionary::round_atoms(&mut self.dictionary)?;
+        Ok(self)
+    }
+
     /// Encode new rows with independent coding settings, using the training
     /// penalty when no transform penalty is supplied. To decode split signs,
     /// use [`SparseCoding::inverse_transform`] with the same settings.
