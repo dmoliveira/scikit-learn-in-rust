@@ -193,6 +193,9 @@ Builders and `..Default::default()` keep the existing behavior.
 - Rust `endpoint_groups` builds stable connected-component IDs for rows
   whose entities can appear in either endpoint column, for use with grouped
   cross-validation (#818).
+- Keep validation rows fixed and [exclude nearby training locations](docs/model_selection.md#how-far-is-the-nearest-validation-location)
+  with `model_selection::SpatialBuffer`. Reuse the index across radii
+  ([#1061](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1061)).
 - Rust `StratifiedCircularBlocks` converts supplied starts into
   [group counts within time windows](docs/research/grouped-statistics.md#how-can-six-minutes-give-eight-readings)
   for paired bootstrap draws
