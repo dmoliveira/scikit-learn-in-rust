@@ -97,6 +97,8 @@ impl Centroids {
     }
 
     #[new]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (x, settings, initial, weights, mini, bisect, single=false))]
     fn new(
         py: Python<'_>,
         x: CentroidRows<'_>,
@@ -105,6 +107,7 @@ impl Centroids {
         weights: Option<Y<'_>>,
         mini: Option<MiniOptions>,
         bisect: Option<&str>,
+        single: bool,
     ) -> PyResult<Self> {
         let (n_clusters, max_iter, seed, n_init, tol) = settings;
         let init = match initial {
@@ -151,9 +154,10 @@ impl Centroids {
                         _ => return Err("expected 'biggest_inertia' or 'largest_cluster'"),
                     },
                 };
-                let fit = match weights.as_ref() {
-                    Some(w) => cfg.fit_with_sample_weight(x.view(), w),
-                    None => cfg.fit(x.view()),
+                let fit = match (single, weights.as_ref()) {
+                    (true, w) => cfg.fit_f32_centers(x.view(), w),
+                    (false, Some(w)) => cfg.fit_with_sample_weight(x.view(), w),
+                    (false, None) => cfg.fit(x.view()),
                 }?;
                 return Ok(Fit::Bisect(Box::new(fit)));
             }

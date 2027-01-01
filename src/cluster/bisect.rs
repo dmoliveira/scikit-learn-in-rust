@@ -90,16 +90,25 @@ impl BisectingKMeans {
         }
     }
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<BisectingClusters> {
-        self.train(Batch::new(x.into(), None)?)
+        self.train(Batch::new(x.into(), None)?, false)
     }
     pub fn fit_with_sample_weight<'a>(
         &self,
         x: impl Into<Features<'a>>,
         w: &Vector,
     ) -> Result<BisectingClusters> {
-        self.train(Batch::new(x.into(), Some(w))?)
+        self.train(Batch::new(x.into(), Some(w))?, false)
     }
-    fn train(&self, data: Batch<'_>) -> Result<BisectingClusters> {
+    /// Round each candidate split to float32 before assigning rows, choosing
+    /// a restart and computing inertia. Lloyd iterations still use float64.
+    pub fn fit_f32_centers<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        weights: Option<&Vector>,
+    ) -> Result<BisectingClusters> {
+        self.train(Batch::new(x.into(), weights)?, true)
+    }
+    fn train(&self, data: Batch<'_>, single: bool) -> Result<BisectingClusters> {
         let (n, p) = data.x.shape();
         let k = self.n_clusters;
         if k == 0
@@ -147,7 +156,12 @@ impl BisectingKMeans {
             let mut loss = f64::INFINITY;
             for _ in 0..self.n_init {
                 let initial = batch.initialize(&self.init, 2, &mut rng)?;
-                let (centers, assigned, steps) = batch.lloyd(initial, self.max_iter, self.tol)?;
+                let (mut centers, mut assigned, steps) =
+                    batch.lloyd(initial, self.max_iter, self.tol)?;
+                if single {
+                    round_centers(&mut centers)?;
+                    assigned = batch.assign(&centers)?;
+                }
                 if assigned.inertia < loss * (1. - 1e-6) {
                     loss = assigned.inertia;
                     best = Some((centers, assigned, steps));
@@ -180,6 +194,9 @@ impl BisectingKMeans {
             for i in 0..n {
                 data.x.visit(i, |j, v| centers[[0, j]] += v / n as f64);
             }
+            if single {
+                round_centers(&mut centers)?;
+            }
             inertia = data.assign(&centers)?.inertia;
         } else {
             for (label, leaf) in active.into_iter().enumerate() {
@@ -205,6 +222,14 @@ impl BisectingKMeans {
             nodes,
         })
     }
+}
+
+fn round_centers(centers: &mut Matrix) -> Result<()> {
+    centers.mapv_inplace(|v| f64::from(v as f32));
+    if centers.iter().any(|v| !v.is_finite()) {
+        return Err("bisecting centers exceed float32 range");
+    }
+    Ok(())
 }
 
 impl BisectingClusters {

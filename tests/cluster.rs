@@ -528,6 +528,30 @@ fn sparse_center_distance_keeps_small_unshared_coordinates() -> Result<()> {
 }
 
 #[test]
+fn bisecting_rounds_every_split_before_routing_and_scoring() -> Result<()> {
+    use sklearn_rust::cluster::BisectingNode;
+    let x = array![[0.1], [0.2], [0.3], [2.1], [2.4], [4.5], [4.7]];
+    let w = array![1., 2., 3., 2., 1., 2., 1.];
+    for k in [1, 2, 3] {
+        let fit = BisectingKMeans::new(k).fit_f32_centers(&x, Some(&w))?;
+        assert_eq!(fit.labels, fit.predict(&x)?);
+        for node in fit.hierarchy() {
+            if let BisectingNode::Split { centers, .. } = node {
+                assert!(centers.iter().all(|&v| v == f64::from(v as f32)));
+            }
+        }
+        let loss: f64 = fit
+            .labels
+            .iter()
+            .enumerate()
+            .map(|(i, &j)| w[i] * (x[[i, 0]] - fit.centers[[j, 0]]).powi(2))
+            .sum();
+        assert!((loss - fit.inertia).abs() < 1e-12);
+    }
+    Ok(())
+}
+
+#[test]
 fn bisecting_prediction_preserves_the_parent_decision() -> Result<()> {
     // Root centers 2 and 20 split at 11. After splitting the left child,
     // the flat nearest-center boundary between 4 and 20 would be at 12.
