@@ -424,6 +424,10 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Fixed
 
+- `TfidfTransformer` keeps float32 weights for float32 training counts
+  and returns float32 for float32 queries. Rust callers can inspect
+  per-term document counts with `TfidfTransformer::document_frequencies`
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - `LinearRegression`, Ridge regressors and classifiers (including CV), and
   `RANSACRegressor` return a fit error when a CSR width would overflow
   least-squares storage. Python raises `ValueError` and keeps the previous fit

@@ -14,6 +14,42 @@ from sklearn.feature_extraction import DictVectorizer, text
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("rows", [np.asarray, sparse.csr_matrix, sparse.csc_array])
+@pytest.mark.parametrize("compressed", [False, True])
+@pytest.mark.parametrize("norm", [None, "l1", "l2"])
+@pytest.mark.parametrize("use_idf", [True, False])
+def test_tfidf_precision_follows_training_weights_and_query_counts(rows, compressed, norm, use_idf):
+    data = np.array([[0, 0, 2], [0, 1, 1], [3, 2, 1], [1, 1, 1], [0, 0, 0]])
+    opts = dict(norm=norm, use_idf=use_idf, sublinear_tf=True)
+    model = rust.TfidfTransformer(sparse_output=compressed, **opts)
+    for training in (np.float32, np.float64):
+        train = rows(data.astype(training))
+        reference = text.TfidfTransformer(**opts).fit(train)
+        index = model.fit_index(train)
+        if use_idf:
+            assert_array_equal(model.idf_, reference.idf_, strict=True)
+        else:
+            assert not hasattr(model, "idf_")
+        saved = pickle.loads(pickle.dumps(model))
+        for dtype in (np.float32, np.float64, np.int32):
+            query = rows(data[::-1].astype(dtype))
+            target = reference.transform(query)
+            actual = saved.transform(query)
+            assert sparse.issparse(actual) == compressed
+            assert actual.dtype == target.dtype
+            assert_allclose(actual.toarray() if compressed else actual, target.toarray(),
+                            rtol=2e-6, atol=1e-7)
+        scores, ids = index.top_k(train, 2)
+        expected = reference.transform(train).toarray().astype(np.float64)
+        assert_allclose(scores, np.take_along_axis(expected @ expected.T, ids, axis=1),
+                        rtol=2e-6, atol=1e-7)
+        assert model.fit_transform(train).dtype == training
+        with pytest.raises(ValueError):
+            model.fit(np.array([[-1., 0., 0.]], dtype=np.float32))
+        assert_array_equal(model.transform(train).toarray() if compressed else model.transform(train),
+                           saved.transform(train).toarray() if compressed else saved.transform(train))
+
+
 def test_dictionary_preserves_stored_zeros_and_unseen_rows():
     train = [{"right": 1.}, {"left": 2.}]
     rows = [{"right": -0., "left": 3.}, {"typo": 100.}, {}, {"left": 0.}]

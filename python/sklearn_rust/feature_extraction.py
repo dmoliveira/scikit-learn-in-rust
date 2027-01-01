@@ -10,7 +10,7 @@ from . import _native
 from ._base import _check_real, _Estimator, _features, _integer, _not_fitted, _seed, _Transformer, _unpack
 from ._row_types import _DenseOrCSR, _Rows
 from ._text_analysis import WORD_PATTERN, _DocumentAnalysis
-from ._vocabulary import _declared_terms, _Text
+from ._vocabulary import _declared_terms, _single_idf, _Text
 from .preprocessing import Normalizer, _OneToOne
 
 
@@ -39,9 +39,9 @@ class _Tfidf:
             raise ValueError("Expected norm='l1', 'l2' or None")
         return (self.norm, *map(bool, flags))
 
-    def _store_idf(self, model):
+    def _store_idf(self, model, dtype=np.float64):
         if self.use_idf:
-            self.idf_ = np.asarray(model.idf())
+            self.idf_ = np.asarray(model.idf(), dtype=dtype)
         else:
             self.__dict__.pop("idf_", None)
 
@@ -146,27 +146,44 @@ class BM25Index(_SearchIndex):
         super().__init__(_native.TfidfPostings.bm25(_counts(X)))
 
 
+def _count_dtype(X):
+    dtype = getattr(X, "dtype", None)
+    if dtype is None:
+        dtype = np.asarray(X).dtype
+    return np.float32 if dtype == np.float32 else np.float64
+
+
 class TfidfTransformer(_Tfidf, _OneToOne):
     """Weight nonnegative counts with optional log TF, IDF and L1 or L2 normalization."""
     _sparse_input = True
 
-    def _publish(self, model, x):
-        self._store_idf(model)
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
+    def _train_counts(self, X):
+        x = _counts(X)
+        dtype = _count_dtype(X)
+        model = _native.Tfidf(x, self._weighting(), _single_idf if dtype == np.float32 else None)
+        return model, x, dtype
+
+    def _publish(self, model, x, dtype):
+        self._store_idf(model, dtype)
         return self._store(model, x)
 
     def fit(self, X, y=None):
-        x = _counts(X)
-        return self._publish(_native.Tfidf(x, self._weighting()), x)
+        return self._publish(*self._train_counts(X))
 
     def transform(self, X):
-        return _output(self._fitted(), _counts(X), self.sparse_output)
+        result = _output(self._fitted(), _counts(X), self.sparse_output)
+        return result.astype(_count_dtype(X), copy=False)
 
     def fit_index(self, X: _Rows) -> TfidfIndex:
         """Fit on document counts and return an independent search index."""
-        x = _counts(X)
-        model = _native.Tfidf(x, self._weighting())
+        model, x, dtype = self._train_counts(X)
         index = TfidfIndex(model.index(x))
-        self._publish(model, x)
+        self._publish(model, x, dtype)
         return index
 
     def index(self, X: _Rows) -> TfidfIndex:

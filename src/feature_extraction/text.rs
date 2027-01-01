@@ -179,9 +179,27 @@ impl TfidfTransformer {
     pub fn fit_with_options<'a>(x: impl Into<Features<'a>>, options: TfidfOptions) -> Result<Self> {
         let x = x.into();
         let (n, p) = x.shape();
-        let mut df = Vector::zeros(if options.use_idf { p } else { 0 });
+        let df = if options.use_idf {
+            Self::document_frequencies(x)?
+        } else {
+            x.validate(|v| *v >= 0.)?;
+            Vector::zeros(0)
+        };
+        Ok(Self::from_df(n, p, df, options))
+    }
+
+    /// Count documents with a positive count for each term. Explicit CSR
+    /// zeros and absent entries both contribute zero. Use these counts to
+    /// compute custom weights for [`Self::from_idf`].
+    pub fn document_frequencies<'a>(x: impl Into<Features<'a>>) -> Result<Vector> {
+        let x = x.into();
+        let (n, p) = x.shape();
+        if p > isize::MAX as usize / size_of::<f64>() {
+            return Err("document frequency vector is too large");
+        }
+        let mut df = Vector::zeros(p);
         match x {
-            Features::Sparse(counts) if options.use_idf => {
+            Features::Sparse(counts) => {
                 // CSR already guarantees finite values and unique columns per
                 // row. Walk stored entries once, including the sign check.
                 for (j, v) in counts.entries() {
@@ -193,14 +211,12 @@ impl TfidfTransformer {
             }
             _ => {
                 x.validate(|v| *v >= 0.)?;
-                if options.use_idf {
-                    for i in 0..n {
-                        x.visit(i, |j, v| df[j] += f64::from(v != 0.));
-                    }
+                for i in 0..n {
+                    x.visit(i, |j, v| df[j] += f64::from(v != 0.));
                 }
             }
         }
-        Ok(Self::from_df(n, p, df, options))
+        Ok(df)
     }
 
     /// Empty when IDF weighting is disabled. Unsmoothed unseen columns have
