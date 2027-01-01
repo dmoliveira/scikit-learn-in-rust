@@ -419,6 +419,10 @@ Builders and `..Default::default()` keep the existing behavior.
   exposes `fit_algorithm`, `positive_dict` and `positive_code`. New Python
   estimators default to LARS; set `fit_algorithm="cd"` for prior training behavior
   ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- Select the loading solver with `MiniBatchSparsePCA::fit_with_method`.
+  New Python estimators default to `method="lars"`; use `method="cd"` for
+  the previous coordinate descent behavior
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Python `SparsePCA` and `MiniBatchSparsePCA` expose typed constructors,
   fitted arrays and transforms; `fit` preserves subclasses (#166).
 - Python `FastICA` and `FactorAnalysis` expose typed constructors, fitted

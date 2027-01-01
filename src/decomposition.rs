@@ -155,10 +155,7 @@ impl MiniBatchDictionaryLearning {
             return Err("positive training codes require coordinate descent");
         }
         let coding = SparseCoding {
-            algorithm: match method {
-                DictionaryMethod::CoordinateDescent => CodingAlgorithm::LassoCd,
-                DictionaryMethod::Lars => CodingAlgorithm::LassoLars,
-            },
+            algorithm: method.lasso(),
             positive: positive_code,
             ..Default::default()
         };

@@ -10,6 +10,15 @@ pub enum DictionaryMethod {
     CoordinateDescent,
 }
 
+impl DictionaryMethod {
+    pub(super) fn lasso(self) -> CodingAlgorithm {
+        match self {
+            Self::Lars => CodingAlgorithm::LassoLars,
+            Self::CoordinateDescent => CodingAlgorithm::LassoCd,
+        }
+    }
+}
+
 /// Learn atoms D and training coefficients Z by minimizing
 /// `0.5 ||X − ZD||² + alpha ||Z||₁` with each atom's norm at most one.
 /// The transform settings can use a different algorithm for new rows.
@@ -228,10 +237,7 @@ impl DictionaryLearning {
             initialize(x, k)?
         };
         let training = SparseCoding {
-            algorithm: match self.method {
-                DictionaryMethod::Lars => CodingAlgorithm::LassoLars,
-                DictionaryMethod::CoordinateDescent => CodingAlgorithm::LassoCd,
-            },
+            algorithm: self.method.lasso(),
             alpha: Some(self.alpha),
             split_sign: false,
             ..self.coding

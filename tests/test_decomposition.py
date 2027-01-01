@@ -103,7 +103,8 @@ def test_minibatch_order_and_failed_refit(cls):
     if cls is rust.MiniBatchSparsePCA:
         data = (x - ordered.mean_).T
         dictionary = rust.MiniBatchDictionaryLearning(
-            shuffle=False, fit_algorithm="cd", transform_algorithm="lasso_cd", **opts).fit(data)
+            shuffle=False, fit_algorithm=ordered.method,
+            transform_algorithm="lasso_" + ordered.method, **opts).fit(data)
         components = dictionary.transform(data).T
         peaks = components[np.arange(3), np.argmax(abs(components), axis=1)]
         scale = np.copysign(np.linalg.norm(components, axis=1), peaks)

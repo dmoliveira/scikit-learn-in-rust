@@ -12,14 +12,15 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("method", ["cd", "lars"])
 @pytest.mark.parametrize("ridge", [0., .01, .7])
 @pytest.mark.parametrize("alpha", [.01, 1e6])
-def test_minibatch_ridge_uses_fitted_encoder_after_restore(restore, ridge, alpha):
+def test_minibatch_ridge_uses_fitted_encoder_after_restore(restore, ridge, alpha, method):
     rng = np.random.default_rng(23)
     x = rng.normal(size=(44, 8)) + np.arange(8)
     q = rng.normal(size=(7, 8))
     q[::2] = 0.
-    opts = dict(n_components=3, alpha=alpha, random_state=4, max_iter=3)
+    opts = dict(n_components=3, alpha=alpha, random_state=4, max_iter=3, method=method)
     model = rust.MiniBatchSparsePCA(ridge_alpha=ridge, **opts).fit(x)
     assert clone(model).ridge_alpha == ridge
     basis = model.components_
@@ -33,6 +34,10 @@ def test_minibatch_ridge_uses_fitted_encoder_after_restore(restore, ridge, alpha
     assert_allclose(saved.transform(q), expected, atol=1e-10)
     assert_allclose(saved.transform(csr_matrix(q)), expected, atol=1e-10)
     assert_allclose(saved.inverse_transform(expected), expected @ basis + x.mean(axis=0), atol=1e-10)
+    with pytest.raises(ValueError, match="cd or lars"):
+        saved.set_params(method="invalid").fit(x)
+    assert_array_equal(saved.transform(q), model.transform(q))
+    saved.set_params(method=method)
     for bad in (-1., np.nan, np.inf):
         with pytest.raises(ValueError, match="ridge"):
             saved.set_params(ridge_alpha=bad).fit(x)
