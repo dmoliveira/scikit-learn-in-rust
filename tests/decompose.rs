@@ -1,6 +1,46 @@
 use sklearn_rust::{cluster::*, decomposition::*, manifold::ClassicalMDS, *};
 
 #[test]
+fn dictionary_stopping_counts_updates_and_resets_patience() -> Result<()> {
+    let x = array![[3.], [1.], [2.], [3.]];
+    let initial = array![[1.]];
+    let cfg = MiniBatchDictionaryLearning {
+        n_components: 1,
+        alpha: 0.5,
+        batch_size: 1,
+        epochs: 5,
+        seed: 2,
+    };
+    let options = MiniBatchTraining {
+        shuffle: false,
+        ..Default::default()
+    };
+    let train = |tol, max_no_improvement| {
+        cfg.fit_with_stopping(
+            &x,
+            Some(&initial),
+            options,
+            DictionaryStopping {
+                tol,
+                max_no_improvement,
+            },
+        )
+    };
+    let full = train(0., None)?;
+    assert_eq!((full.steps, full.epochs), (20, 5));
+    assert_eq!(
+        full.coder.dictionary,
+        cfg.fit_with_init(&x, &initial, false)?.dictionary
+    );
+    assert_eq!(train(1e-8, None)?.steps, 5);
+    // Step six improves on step five; the next two costs exceed that minimum.
+    let fit = train(0., Some(2))?;
+    assert_eq!((fit.steps, fit.epochs), (8, 2));
+    assert!(train(f64::NAN, None).is_err());
+    Ok(())
+}
+
+#[test]
 fn rounded_projection_rebuilds_sparse_centering() -> Result<()> {
     let x = array![[1., 2., 0.], [0., 1., 0.], [3., 4., 1.]];
     let q = array![[0., 0., 0.], [1., 0., -3.]];
