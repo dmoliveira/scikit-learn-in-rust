@@ -17,6 +17,45 @@ def dense(x):
     ("GaussianRandomProjection", {}),
     ("SparseRandomProjection", {}),
     ("SparseRandomProjection", {"density": 1.}),
+    ("SparseRandomProjection", {"dense_output": True}),
+])
+@pytest.mark.parametrize("compressed", [False, True])
+@pytest.mark.parametrize("cache", [False, True])
+def test_float32_projection_uses_the_fitted_coefficients(name, params, compressed, cache):
+    x = np.random.default_rng(12).normal(size=(21, 19)).astype(np.float32)
+    if compressed:
+        x = sparse.csr_array(x)
+    opts = dict(n_components=5, random_state=42, compute_inverse_components=cache, **params)
+    model = getattr(rust, name)(**opts)
+    ref_model = getattr(ref, name)(**opts)
+    z, target = model.fit_transform(x), ref_model.fit_transform(x)
+    assert model.__sklearn_tags__().transformer_tags.preserves_dtype == ["float64", "float32"]
+    assert z.dtype == target.dtype == model.components_.dtype == np.float32
+    assert sparse.issparse(z) == sparse.issparse(target)
+    assert_array_equal(dense(model.components_), dense(ref_model.components_))
+    assert_allclose(dense(z), dense(target), atol=2e-6, rtol=2e-6)
+    assert_array_equal(dense(model.transform(x)), dense(z))
+    assert model.inverse_transform(z).dtype == np.float32
+    assert_allclose(model.inverse_transform(z), ref_model.inverse_transform(target),
+                    atol=5e-6, rtol=5e-6)
+    if cache:
+        assert model.inverse_components_.dtype == np.float32
+        assert_allclose(model.inverse_components_, ref_model.inverse_components_, atol=2e-6)
+    wide = x.astype(np.float64)
+    mixed = model.transform(wide)
+    assert mixed.dtype == model.inverse_transform(mixed).dtype == np.float64
+    assert_allclose(dense(mixed), dense(wide) @ dense(model.components_).T, atol=1e-13, rtol=1e-13)
+    with pytest.raises(ValueError):
+        model.set_params(n_components=0).fit(wide)
+    assert_array_equal(dense(model.transform(x)), dense(z))
+    model.set_params(n_components=5).fit(wide)
+    assert model.components_.dtype == model.transform(x).dtype == np.float64
+
+
+@pytest.mark.parametrize("name,params", [
+    ("GaussianRandomProjection", {}),
+    ("SparseRandomProjection", {}),
+    ("SparseRandomProjection", {"density": 1.}),
     ("SparseRandomProjection", {"density": .35, "dense_output": True}),
     ("SparseRandomProjection", {"density": .007}),
 ])

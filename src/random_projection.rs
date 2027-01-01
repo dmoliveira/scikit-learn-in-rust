@@ -178,6 +178,7 @@ enum Axes {
 pub struct RandomProjection {
     axes: Axes,
     density: Option<f64>,
+    single_precision: bool,
     columns: OnceLock<Vec<(usize, usize, f64)>>,
     inverse: OnceLock<Result<Matrix>>,
 }
@@ -197,9 +198,37 @@ impl RandomProjection {
         Self {
             axes,
             density,
+            single_precision: false,
             columns: OnceLock::new(),
             inverse: OnceLock::new(),
         }
+    }
+
+    /// Round the fitted coefficients to `f32` precision, preserving sparse
+    /// storage. Subsequent products accumulate in `f64` using those rounded
+    /// coefficients. Rebuild the column index and pseudoinverse on demand,
+    /// using the `f32` rank cutoff and coefficient precision for the inverse.
+    pub fn into_f32_components(self) -> Result<Self> {
+        let round = |x: f64| f64::from(x as f32);
+        let axes = match self.axes {
+            Axes::Dense(mut a) => {
+                a.mapv_inplace(round);
+                check(&a, a.ncols())?;
+                Axes::Dense(a)
+            }
+            Axes::Sparse(a) => {
+                let shape = a.shape();
+                let (offsets, indices, mut data) = a.into_parts();
+                for x in &mut data {
+                    *x = round(*x);
+                }
+                Axes::Sparse(CsrMatrix::new(shape, offsets, indices, data)?)
+            }
+        };
+        Ok(Self {
+            single_precision: true,
+            ..Self::new(axes, self.density)
+        })
     }
 
     pub fn components(&self) -> Features<'_> {
@@ -322,9 +351,17 @@ impl RandomProjection {
                 let svd = a
                     .try_svd(true, true, 5. * f64::EPSILON, 10_000)
                     .ok_or("projection SVD failed")?;
-                let cutoff = svd.singular_values.max() * k.max(p) as f64 * f64::EPSILON;
+                let epsilon = if self.single_precision {
+                    f64::from(f32::EPSILON)
+                } else {
+                    f64::EPSILON
+                };
+                let cutoff = svd.singular_values.max() * k.max(p) as f64 * epsilon;
                 let inv = svd.pseudo_inverse(cutoff)?;
-                let inverse = Matrix::from_shape_fn((p, k), |(i, j)| inv[(i, j)]);
+                let mut inverse = Matrix::from_shape_fn((p, k), |(i, j)| inv[(i, j)]);
+                if self.single_precision {
+                    inverse.mapv_inplace(|x| f64::from(x as f32));
+                }
                 check(&inverse, k)?;
                 Ok(inverse)
             })

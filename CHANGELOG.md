@@ -48,6 +48,10 @@ Builders and `..Default::default()` keep the existing behavior.
   sparse features support Manhattan, Minkowski, squared Euclidean and cosine
   alongside Euclidean. Precomputed distances require a dense matrix
   ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- Preserve float32 components and outputs for Gaussian and sparse random
+  projections fitted and queried with float32 data. Rust callers can
+  round a fitted map with `RandomProjection::into_f32_components`
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Limit the leaves in a decision tree, extra tree, forest or gradient
   boosting stage with `with_max_leaf_nodes` in Rust or `max_leaf_nodes`
   in Python. [See which branch gets the last split](docs/sample-weights.md#which-branch-gets-the-last-split)

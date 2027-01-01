@@ -11,10 +11,23 @@ def johnson_lindenstrauss_min_dim(n_samples, *, eps=0.1):
     return _native.jl_dimension(_integer(n_samples, "n_samples", 1), eps)
 
 
+def _single_precision(X):
+    dtype = getattr(X, "dtype", None)
+    if dtype is None:
+        dtype = np.asarray(X).dtype
+    return dtype == np.float32
+
+
 class _Projection(_Transformer):
     _params: tuple[str, ...] = ("n_components", "eps", "compute_inverse_components", "random_state")
     _sparse = False
     dense_output = True
+    _single = False
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
 
     def __init__(self, n_components="auto", *, eps=.1, compute_inverse_components=False,
                  random_state=None):
@@ -23,7 +36,7 @@ class _Projection(_Transformer):
         self.compute_inverse_components = compute_inverse_components
         self.random_state = random_state
 
-    def _fit(self, x):
+    def _fit(self, x, single):
         k = None if self.n_components == "auto" else _integer(self.n_components, "n_components", 1)
         density = None
         if self._sparse and self.density != "auto":
@@ -32,11 +45,14 @@ class _Projection(_Transformer):
             density = self.density
         if k is not None and k > x.shape[1]:
             warnings.warn("The projection increases the feature count", UserWarning, stacklevel=3)
-        model = _native.RandomAxes(x, k, self.eps, _seed(self.random_state), self._sparse, density)
+        model = _native.RandomAxes(x, k, self.eps, _seed(self.random_state), self._sparse, density,
+                                   single_precision=single)
         if self.compute_inverse_components:
-            self.inverse_components_ = model.inverse_components()
+            inverse = model.inverse_components()
+            self.inverse_components_ = inverse.astype(np.float32) if single else inverse
         else:
             self.__dict__.pop("inverse_components_", None)
+        self._single = single
         self.n_components_, density = model.dimensions()
         if self._sparse:
             self.density_ = density
@@ -46,21 +62,28 @@ class _Projection(_Transformer):
     def components_(self):
         if not hasattr(self, "_model"):
             raise AttributeError("Call fit before reading components_")
-        return _unpack(self._model.components())
+        result = _unpack(self._model.components())
+        return result.astype(np.float32) if self._single else result
 
     def fit(self, X, y=None):
-        return self._fit(_features(X))
+        return self._fit(_features(X), _single_precision(X))
 
     def fit_transform(self, X, y=None):
         x = _features(X)
-        self._fit(x)
-        return _unpack(self._model.transform(x, self.dense_output))
+        self._fit(x, _single_precision(X))
+        return self._output(self._model.transform(x, self.dense_output), X)
+
+    def _output(self, result, X):
+        values = _unpack(result)
+        if self._single and _single_precision(X):
+            return values.astype(np.float32)
+        return values
 
     def transform(self, X):
-        return _unpack(self._fitted().transform(_features(X), self.dense_output))
+        return self._output(self._fitted().transform(_features(X), self.dense_output), X)
 
     def inverse_transform(self, X):
-        return self._fitted().inverse_transform(_features(X))
+        return self._output(self._fitted().inverse_transform(_features(X)), X)
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
