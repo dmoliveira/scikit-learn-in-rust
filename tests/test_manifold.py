@@ -15,6 +15,34 @@ def gram(x):
     return x @ x.T
 
 
+@pytest.mark.parametrize("storage", ["dense", "sparse", "precomputed"])
+def test_isomap_rounded_paths_and_mixed_queries(storage):
+    rng = np.random.default_rng(162)
+    x = rng.normal(size=(37, 5)).astype(np.float32)
+    q = rng.normal(size=(6, 5)).astype(np.float32)
+    d = pairwise_distances(q.astype(float), x.astype(float))
+    metric = "euclidean"
+    if storage == "precomputed":
+        metric = storage
+        x, q = pairwise_distances(x), d.astype(np.float32)
+        d = q.astype(float)
+    elif storage == "sparse":
+        x, q = csr_matrix(x), csr_matrix(q)
+    model = rust.Isomap(n_neighbors=5, metric=metric)
+    z = model.fit_transform(x)
+    assert z.dtype == model.dist_matrix_.dtype == model.eigenvalues_.dtype == np.float32
+    near = np.argsort(d, axis=1)[:, :5]
+    paths = (np.take_along_axis(d, near, axis=1)[:, :, None] + model.dist_matrix_[near]).min(axis=1)
+    block = -.5 * (paths**2 - (model.dist_matrix_.astype(float)**2).mean(axis=0))
+    expected = (block - block.mean(axis=1, keepdims=True)) @ z.astype(float) / model.eigenvalues_
+    for dtype in (np.float32, np.float64):
+        actual = model.transform(q.astype(dtype))
+        assert actual.dtype == dtype
+        assert_allclose(actual, expected, atol=1e-12)
+    model.fit(x.astype(float))
+    assert model.transform(q).dtype == np.float64
+
+
 @pytest.mark.parametrize("metric", ["euclidean", "cosine", "manhattan", "precomputed"])
 def test_principal_coordinates(metric):
     x = np.random.default_rng(617).normal(size=(31, 5))

@@ -81,19 +81,31 @@ def smacof(dissimilarities, *, metric=True, n_components=2, init=None, n_init=1,
 
 
 class _NeighborhoodMap(_Estimator):
-    embedding_: NDArray[np.float64]
+    embedding_: NDArray[np.float64] | NDArray[np.float32]
+    _supports_single = False
+    _single = False
 
     def fit(self, X, y=None):
-        x = _features(X)
-        model = self._train(x, _integer(self.n_components, "n_components", 1))
-        self.__dict__.update(model.attributes())
+        rows = X if hasattr(X, "dtype") else np.asarray(X)
+        single = self._supports_single and rows.dtype == np.float32
+        x = _features(rows)
+        model = self._train(x, _integer(self.n_components, "n_components", 1), single)
+        attrs = model.attributes()
+        if single:
+            for key in ("embedding_", "dist_matrix_", "eigenvalues_"):
+                attrs[key] = attrs[key].astype(np.float32)
+        self.__dict__.update(attrs)
+        self._single = single
         return self._store(model, x)
 
     def fit_transform(self, X, y=None):
         return self.fit(X).embedding_
 
     def transform(self, X):
-        return self._fitted().transform(_features(X))
+        model = self._fitted()
+        rows = X if hasattr(X, "dtype") else np.asarray(X)
+        z = model.transform(_features(rows))
+        return z.astype(np.float32) if self._single and rows.dtype == np.float32 else z
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         """Label the coordinates learned from the training neighborhood graph."""
@@ -103,6 +115,13 @@ class _NeighborhoodMap(_Estimator):
 
 class Isomap(_NeighborhoodMap):
     """Principal coordinates of shortest paths on a neighbor graph."""
+    _supports_single = True
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
     _sparse_input = True
     _params = ("n_neighbors", "radius", "n_components", "metric", "p", "metric_params")
 
@@ -111,10 +130,10 @@ class Isomap(_NeighborhoodMap):
         self.n_neighbors, self.radius, self.n_components = n_neighbors, radius, n_components
         self.metric, self.p, self.metric_params = metric, p, metric_params
 
-    def _train(self, x, k):
+    def _train(self, x, k, single):
         neighbors = None if self.n_neighbors is None else _integer(self.n_neighbors, "n_neighbors", 1)
         return _native.NeighborhoodMap.isomap(x, k, _metric(self.metric, self.metric_params, self.p),
-                                               (neighbors, self.radius))
+                                               (neighbors, self.radius), single)
 
     def reconstruction_error(self):
         self._fitted()
@@ -123,6 +142,7 @@ class Isomap(_NeighborhoodMap):
 
 class LocallyLinearEmbedding(_NeighborhoodMap):
     """Local affine reconstructions with a dense alignment eigensolver."""
+    embedding_: NDArray[np.float64]
     _params = ("n_neighbors", "n_components", "reg", "method", "hessian_tol", "modified_tol")
 
     def __init__(self, *, n_neighbors=5, n_components=2, reg=1e-3, method="standard",
@@ -130,7 +150,7 @@ class LocallyLinearEmbedding(_NeighborhoodMap):
         self.n_neighbors, self.n_components, self.reg = n_neighbors, n_components, reg
         self.method, self.hessian_tol, self.modified_tol = method, hessian_tol, modified_tol
 
-    def _train(self, x, k):
+    def _train(self, x, k, single):
         return _native.NeighborhoodMap.lle(x, k, _integer(self.n_neighbors, "n_neighbors", 1),
                                             self.method, (self.reg, self.hessian_tol, self.modified_tol))
 

@@ -504,6 +504,8 @@ Builders and `..Default::default()` keep the existing behavior.
   require an unrepresentable dense workspace. Python raises `ValueError`
   and preserves the previous model
   ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
+- Preserve float32 `Isomap` paths and coordinates across dense, sparse and
+  precomputed inputs ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Fit `KernelPCA` projections and optional inverse maps from float32 axes
   on float32 input ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Preserve float32 `FastICA` maps and source estimates for float32 fits and

@@ -162,12 +162,14 @@ fn dense(x: &Input) -> PyResult<&Matrix> {
 #[pymethods]
 impl NeighborhoodMap {
     #[staticmethod]
+    #[pyo3(signature = (x, n_components, metric, limits, single=false))]
     fn isomap(
         py: Python<'_>,
         x: &Input,
         n_components: usize,
         metric: (&str, f64),
         limits: (Option<usize>, Option<f64>),
+        single: bool,
     ) -> PyResult<Self> {
         let neighbors = match limits {
             (Some(k), None) => IsomapNeighbors::Count(k),
@@ -179,7 +181,15 @@ impl NeighborhoodMap {
             neighbors,
             metric: distance(metric.0, metric.1)?,
         };
-        let fit = py.detach(|| cfg.fit(x.view())).map_err(invalid)?;
+        let fit = py
+            .detach(|| {
+                if single {
+                    cfg.fit_f32_graph(x.view())
+                } else {
+                    cfg.fit(x.view())
+                }
+            })
+            .map_err(invalid)?;
         Ok(Self(Fit::Geodesic(Box::new(fit))))
     }
     #[staticmethod]

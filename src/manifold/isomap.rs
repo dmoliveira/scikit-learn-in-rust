@@ -153,7 +153,17 @@ impl Isomap {
         Ok(self.fit(x)?.embedding)
     }
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<IsomapProjection> {
-        let x = x.into();
+        self.fit_graph(x.into(), false)
+    }
+
+    /// Round shortest paths to float32 before centering, then round the
+    /// retained coordinates and eigenvalues before building the query map.
+    /// Graph searches, eigensolving and query products use float64.
+    pub fn fit_f32_graph<'a>(&self, x: impl Into<Features<'a>>) -> Result<IsomapProjection> {
+        self.fit_graph(x.into(), true)
+    }
+
+    fn fit_graph(&self, x: Features<'_>, single: bool) -> Result<IsomapProjection> {
         let n = x.shape().0;
         let (k, r) = self.neighbors.limits(n)?;
         if !(1..=n).contains(&self.n_components) {
@@ -162,12 +172,29 @@ impl Isomap {
         let d = Distances::new(x, self.metric)?;
         let mut graph = d.graph(k, r)?;
         let n_connected_components = connect(&d, &mut graph)?;
-        let dist_matrix = shortest_paths(&graph)?;
+        let mut dist_matrix = shortest_paths(&graph)?;
         drop(graph);
-        let map = principal(&dist_matrix, self.n_components)?;
+        if single {
+            dist_matrix.mapv_inplace(|v| f64::from(v as f32));
+            check(&dist_matrix, n)?;
+        }
+        let mut map = principal(&dist_matrix, self.n_components)?;
         let largest = map.values[0];
         if largest < 0. || map.values[self.n_components - 1] < -1e-10_f64.max(largest * 1e-5) {
             return Err("negative eigenvalue in selected Isomap modes; reduce n_components");
+        }
+        if single {
+            for (mut col, value) in map.z.columns_mut().into_iter().zip(&mut map.values) {
+                *value = f64::from(*value as f32);
+                if !value.is_finite() {
+                    return Err("Isomap eigenvalue exceeds float32 range");
+                }
+                if *value == 0. {
+                    col.fill(0.);
+                } else {
+                    col.mapv_inplace(|v| f64::from(v as f32));
+                }
+            }
         }
         // The cross-kernel projection is K_new H V Λ^(-1/2) minus a fixed
         // training offset. Absorb H into the coefficients once, at fit time.
