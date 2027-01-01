@@ -1065,6 +1065,8 @@ class _Angle(_Independent):
     positive = False
     fit_path = True
     fit_intercept: bool
+    jitter: float | np.floating[Any] | None = None
+    random_state: _Seed = None
 
     def _knots(self, x, models):
         alphas, active = zip(*(m.knots() for m in models))
@@ -1092,30 +1094,51 @@ class _Angle(_Independent):
             budget = cast("Lars", self).n_nonzero_coefs
             steps, alpha = _integer(budget, "n_nonzero_coefs", 1), 0.
         settings = (self.fit_intercept, steps, self.positive)
-        models = [_native.Angle(x, col, settings, self._lasso, alpha) for col in _targets(y)]
+        targets = _targets(y)
+        state = self.random_state
+        seed = None if state is None or isinstance(state, np.random.RandomState) else _seed(state)
+        jitter = None
+        if self.jitter is not None:
+            scale = self.jitter
+            if not isinstance(scale, Real) or not 0. <= scale <= float(np.finfo(float).max):
+                raise ValueError("jitter must be finite and nonnegative")
+            if len(targets[0]) != x.shape[0] or not all(np.isfinite(col).all() for col in targets):
+                raise ValueError("expected a finite target per row")
+            if seed is None:
+                # Consume the caller's actual stream once, even for multiple targets.
+                rng = state if isinstance(state, np.random.RandomState) else np.random
+                noise = rng.uniform(high=float(scale), size=x.shape[0])
+                targets = [col + noise for col in targets]
+            else:
+                jitter = (float(scale), seed)
+        models = [_native.Angle(x, col, settings, self._lasso, alpha, jitter) for col in targets]
         return self._knots(x, models)
 
 
 class Lars(_Angle):
-    """Least-angle regression, with one path per target."""
-    _params = ("fit_intercept", "n_nonzero_coefs", "fit_path")
+    """Least-angle regression. Optional uniform jitter is shared across targets per row."""
+    _params = ("fit_intercept", "n_nonzero_coefs", "fit_path", "jitter", "random_state")
     _target_multi_output = True
 
     def __init__(self, *, fit_intercept: bool = True, n_nonzero_coefs: int = 500,
-                 fit_path: bool = True) -> None:
+                 fit_path: bool = True, jitter: float | np.floating[Any] | None = None,
+                 random_state: _Seed = None) -> None:
         self.fit_intercept, self.n_nonzero_coefs, self.fit_path = fit_intercept, n_nonzero_coefs, fit_path
+        self.jitter, self.random_state = jitter, random_state
 
 
 class LassoLars(_Angle):
-    """Trace the least-angle Lasso path to the requested penalty."""
-    _params = ("alpha", "fit_intercept", "max_iter", "fit_path", "positive")
+    """Trace a Lasso path with optional uniform jitter shared across targets per row."""
+    _params = ("alpha", "fit_intercept", "max_iter", "fit_path", "positive", "jitter", "random_state")
     _lasso = True
     _target_multi_output = True
 
     def __init__(self, alpha: float = 1., *, fit_intercept: bool = True, max_iter: int = 500,
-                 fit_path: bool = True, positive: bool = False) -> None:
+                 fit_path: bool = True, positive: bool = False,
+                 jitter: float | np.floating[Any] | None = None, random_state: _Seed = None) -> None:
         self.alpha, self.fit_intercept, self.max_iter = alpha, fit_intercept, max_iter
         self.fit_path, self.positive = fit_path, positive
+        self.jitter, self.random_state = jitter, random_state
 
 
 class LarsCV(_Angle):

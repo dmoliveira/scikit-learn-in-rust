@@ -52,6 +52,45 @@ def test_independent_targets_and_support(data, name, options, multi):
 
 
 @pytest.mark.parametrize("name,options", [
+    ("Lars", dict(n_nonzero_coefs=6)),
+    ("LassoLars", dict(alpha=.045)),
+    ("LassoLars", dict(alpha=.08, positive=True)),
+])
+@pytest.mark.parametrize("intercept", [False, True])
+def test_seeded_lars_jitter_and_advanced_stream(data, name, options, intercept):
+    x, y = data
+    y_before = y.copy()
+    cls = getattr(rust, name)
+    opts = dict(options, fit_intercept=intercept)
+    fit = cls(jitter=.125, random_state=11, **opts)
+    expected = getattr(ref, name)(jitter=.125, random_state=11, **opts).fit(x, y[:, 0])
+    for rows in (x, sparse.csr_array(x)):
+        fit.fit(rows, y[:, 0])
+        assert clone(fit).get_params() == fit.get_params()
+        assert fit.active_ == expected.active_
+        assert_allclose(fit.coef_path_, expected.coef_path_, atol=2e-11)
+        assert_allclose(fit.alphas_, expected.alphas_, atol=2e-11)
+        assert_allclose(fit.predict(rows), expected.predict(x), atol=2e-11)
+    stream = np.random.RandomState(29)
+    oracle = np.random.RandomState(29)
+    fit.set_params(random_state=stream, fit_path=False)
+    for scale in (.125, 0., .25):
+        noise = oracle.uniform(high=scale, size=len(y))
+        direct = cls(**opts).fit(x, y + noise[:, None])
+        fit.set_params(jitter=scale).fit(x, y)
+        np.testing.assert_array_equal(fit.coef_, direct.coef_)
+        assert stream.uniform() == oracle.uniform()
+    np.testing.assert_array_equal(y, y_before)
+    before = fit.predict(x)
+    for bad in (-1., np.nan, np.inf, "zero", np.bool_(True)):
+        with pytest.raises(ValueError, match="jitter"):
+            fit.set_params(jitter=bad).fit(x, y)
+        np.testing.assert_array_equal(fit.predict(x), before)
+    del fit.jitter, fit.random_state
+    assert clone(fit).jitter is None and clone(fit).random_state is None
+
+
+@pytest.mark.parametrize("name,options", [
     ("OrthogonalMatchingPursuitCV", dict(max_iter=8)),
     ("LarsCV", dict(max_n_alphas=17)),
     ("LassoLarsCV", {}),
