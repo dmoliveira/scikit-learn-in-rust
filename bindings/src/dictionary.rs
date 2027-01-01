@@ -3,7 +3,7 @@ use numpy::{IntoPyArray, PyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::decomposition::{
     CodingAlgorithm, DictionaryLearning, DictionaryMethod, MiniBatchDictionaryLearning,
-    MiniBatchSparsePCA, SparseCoder, SparseCoding, SparsePCA, SparseProjection,
+    MiniBatchSparsePCA, MiniBatchTraining, SparseCoder, SparseCoding, SparsePCA, SparseProjection,
 };
 
 type Settings<'a> = (Option<usize>, f64, usize, f64, &'a str, u32);
@@ -163,7 +163,7 @@ pub struct MiniBatchDict(SparseCoder);
 impl MiniBatchDict {
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, shuffle=true, initial=None))]
+    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, shuffle=true, initial=None, training=None))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -174,6 +174,7 @@ impl MiniBatchDict {
         seed: u64,
         shuffle: bool,
         initial: Option<X<'_>>,
+        training: Option<(&str, bool, bool)>,
     ) -> PyResult<Self> {
         let cfg = MiniBatchDictionaryLearning {
             n_components,
@@ -184,12 +185,16 @@ impl MiniBatchDict {
         };
         let x = x.as_array().to_owned();
         let initial = initial.map(|d| d.as_array().to_owned());
-        py.detach(|| match initial {
-            Some(d) => cfg.fit_with_init(&x, &d, shuffle),
-            None => cfg.fit_with_shuffle(&x, shuffle),
-        })
-        .map(Self)
-        .map_err(invalid)
+        let (solver, positive_code, positive_dict) = training.unwrap_or(("cd", false, false));
+        let options = MiniBatchTraining {
+            method: method(solver)?,
+            positive_code,
+            positive_dict,
+            shuffle,
+        };
+        py.detach(|| cfg.fit_with_options(&x, initial.as_ref(), options))
+            .map(Self)
+            .map_err(invalid)
     }
 
     fn components<'py>(&self, py: Python<'py>) -> Array<'py> {

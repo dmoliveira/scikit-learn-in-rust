@@ -69,6 +69,29 @@ pub struct MiniBatchDictionaryLearning {
     pub seed: u64,
 }
 
+/// Options for the sparse coding and atom updates during mini-batch training.
+/// New rows are encoded separately with [`SparseCoder::transform_with`].
+#[derive(Clone, Copy, Debug)]
+pub struct MiniBatchTraining {
+    pub method: DictionaryMethod,
+    /// Restrict training coefficients to nonnegative values (coordinate descent only).
+    pub positive_code: bool,
+    /// Project every updated or resampled atom onto the nonnegative unit ball.
+    pub positive_dict: bool,
+    pub shuffle: bool,
+}
+
+impl Default for MiniBatchTraining {
+    fn default() -> Self {
+        Self {
+            method: DictionaryMethod::CoordinateDescent,
+            positive_code: false,
+            positive_dict: false,
+            shuffle: true,
+        }
+    }
+}
+
 impl MiniBatchDictionaryLearning {
     pub fn fit(&self, x: &Matrix) -> Result<SparseCoder> {
         self.fit_with_shuffle(x, true)
@@ -77,7 +100,14 @@ impl MiniBatchDictionaryLearning {
     /// Choose whether to shuffle training rows before each epoch. When
     /// disabled, batches follow input order. Initialization still uses `seed`.
     pub fn fit_with_shuffle(&self, x: &Matrix, shuffle: bool) -> Result<SparseCoder> {
-        self.train(x, shuffle, None)
+        self.fit_with_options(
+            x,
+            None,
+            MiniBatchTraining {
+                shuffle,
+                ..Default::default()
+            },
+        )
     }
 
     /// Start from a borrowed dictionary with one column per input feature.
@@ -91,12 +121,47 @@ impl MiniBatchDictionaryLearning {
         initial: &Matrix,
         shuffle: bool,
     ) -> Result<SparseCoder> {
-        check(initial, x.ncols())?;
-        self.train(x, shuffle, Some(initial))
+        self.fit_with_options(
+            x,
+            Some(initial),
+            MiniBatchTraining {
+                shuffle,
+                ..Default::default()
+            },
+        )
     }
 
-    fn train(&self, x: &Matrix, shuffle: bool, initial: Option<&Matrix>) -> Result<SparseCoder> {
+    /// Fit with a choice of Lasso solver and independent positivity constraints.
+    /// An optional starting dictionary follows [`Self::fit_with_init`].
+    /// To constrain new codes too, set [`SparseCoding::positive`] when calling
+    /// [`SparseCoder::transform_with`].
+    pub fn fit_with_options(
+        &self,
+        x: &Matrix,
+        initial: Option<&Matrix>,
+        options: MiniBatchTraining,
+    ) -> Result<SparseCoder> {
         check(x, x.ncols())?;
+        if let Some(d) = initial {
+            check(d, x.ncols())?;
+        }
+        let MiniBatchTraining {
+            method,
+            positive_code,
+            positive_dict,
+            shuffle,
+        } = options;
+        if positive_code && method == DictionaryMethod::Lars {
+            return Err("positive training codes require coordinate descent");
+        }
+        let coding = SparseCoding {
+            algorithm: match method {
+                DictionaryMethod::CoordinateDescent => CodingAlgorithm::LassoCd,
+                DictionaryMethod::Lars => CodingAlgorithm::LassoLars,
+            },
+            positive: positive_code,
+            ..Default::default()
+        };
         let k = self.n_components;
         if k == 0
             || (initial.is_none() && k > x.nrows())
@@ -149,23 +214,32 @@ impl MiniBatchDictionaryLearning {
             }
             for indices in order.chunks(self.batch_size) {
                 let batch = x.select(Axis(0), indices);
-                let codes = coder.transform(&batch)?;
+                let codes = coder.transform_with(&batch, coding)?;
                 gram += &codes.t().dot(&codes);
                 rhs += &codes.t().dot(&batch);
                 for j in 0..k {
                     let den = gram[[j, j]];
+                    if !den.is_finite() {
+                        return Err("nonfinite training code energy");
+                    }
                     if den <= 1e-6
                         && let Some(random) = &mut restart
                     {
                         dictionary::resample_atom(&batch, &mut coder.dictionary, j, random);
-                    } else if den < 1e-12 {
-                        continue;
-                    } else {
+                    } else if den >= 1e-12 {
                         let update = (&rhs.row(j) - &gram.row(j).dot(&coder.dictionary)) / den;
                         let mut atom = coder.dictionary.row_mut(j);
                         atom += &update;
+                    } else if !positive_dict {
+                        continue;
                     }
                     let mut atom = coder.dictionary.row_mut(j);
+                    if positive_dict {
+                        if atom.iter().any(|v| !v.is_finite()) {
+                            return Err("nonfinite dictionary update");
+                        }
+                        atom.mapv_inplace(|v| v.max(0.));
+                    }
                     let norm = atom.dot(&atom).sqrt();
                     if !norm.is_finite() {
                         return Err("nonfinite dictionary update");

@@ -10,6 +10,29 @@ from sklearn.datasets import load_digits
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("method,positive", [("cd", False), ("cd", True), ("lars", False)])
+@pytest.mark.parametrize("atoms", [False, True])
+def test_minibatch_training_options(method, positive, atoms):
+    x = np.random.default_rng(167).normal(size=(24, 6))
+    opts = dict(n_components=3, alpha=.2, batch_size=24, max_iter=1, shuffle=False,
+                random_state=17, fit_algorithm=method, positive_dict=atoms,
+                positive_code=positive, transform_algorithm="lasso_cd")
+    initial = np.eye(3, 6)
+    ref = decomposition.MiniBatchDictionaryLearning(dict_init=initial.copy(), **opts).fit(x)
+    model = rust.MiniBatchDictionaryLearning(dict_init=initial, **opts).fit(x)
+    assert_allclose(model.components_, ref.components_, atol=1e-12)
+    if atoms:
+        assert np.all(model.components_ >= 0.)
+    before = model.transform(x)
+    if positive:
+        assert np.all(before >= 0.)
+    assert_array_equal(clone(model).fit(x).transform(x), before)
+    with pytest.raises(ValueError):
+        model.set_params(fit_algorithm="lars", positive_code=True).fit(x)
+    model.set_params(**opts)
+    assert_array_equal(model.transform(x), before)
+
+
 @pytest.mark.parametrize("algorithm", ["omp", "lars", "lasso_lars", "lasso_cd", "threshold"])
 def test_minibatch_coding_after_fit(algorithm):
     rng = np.random.default_rng(167)
@@ -51,7 +74,7 @@ def test_minibatch_initial_atoms(k):
     opts = dict(n_components=k, alpha=.1, batch_size=4, max_iter=1, shuffle=False, random_state=42)
     expected = decomposition.MiniBatchDictionaryLearning(
         dict_init=initial.copy(), fit_algorithm="cd", **opts).fit(x)
-    model = rust.MiniBatchDictionaryLearning(dict_init=initial, **opts).fit(x)
+    model = rust.MiniBatchDictionaryLearning(dict_init=initial, fit_algorithm="cd", **opts).fit(x)
     assert_allclose(model.components_, expected.components_, atol=1e-12)
     assert_array_equal(initial, original)
     assert_array_equal(clone(model).fit(x).components_, model.components_)
@@ -80,7 +103,7 @@ def test_minibatch_order_and_failed_refit(cls):
     if cls is rust.MiniBatchSparsePCA:
         data = (x - ordered.mean_).T
         dictionary = rust.MiniBatchDictionaryLearning(
-            shuffle=False, transform_algorithm="lasso_cd", **opts).fit(data)
+            shuffle=False, fit_algorithm="cd", transform_algorithm="lasso_cd", **opts).fit(data)
         components = dictionary.transform(data).T
         peaks = components[np.arange(3), np.argmax(abs(components), axis=1)]
         scale = np.copysign(np.linalg.norm(components, axis=1), peaks)

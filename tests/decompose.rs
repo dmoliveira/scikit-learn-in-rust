@@ -389,6 +389,62 @@ fn recover_blocks_and_pairwise_distances() -> Result<()> {
 }
 
 #[test]
+fn constrained_mini_batch_updates_match_one_atom_solution() -> Result<()> {
+    let cfg = MiniBatchDictionaryLearning {
+        n_components: 1,
+        alpha: 0.5,
+        epochs: 1,
+        seed: 12,
+        batch_size: 4,
+    };
+    let x = array![[2., -3.], [-2., -1.], [1., -1.]];
+    let d = array![[1., 0.]];
+    for method in [DictionaryMethod::CoordinateDescent, DictionaryMethod::Lars] {
+        for positive_code in [false, true] {
+            for positive_dict in [false, true] {
+                let opts = MiniBatchTraining {
+                    method,
+                    positive_code,
+                    positive_dict,
+                    shuffle: false,
+                };
+                let result = cfg.fit_with_options(&x, Some(&d), opts);
+                if positive_code && method == DictionaryMethod::Lars {
+                    assert!(result.is_err());
+                    continue;
+                }
+                let z = array![1.5, if positive_code { 0. } else { -1.5 }, 0.5];
+                let mut expected = z.dot(&x) / z.dot(&z);
+                if positive_dict {
+                    expected.mapv_inplace(|v| v.max(0.));
+                }
+                expected /= expected.dot(&expected).sqrt().max(1.);
+                assert!(
+                    (&result?.dictionary.row(0) - &expected)
+                        .iter()
+                        .all(|v| v.abs() < 1e-12)
+                );
+            }
+        }
+    }
+    let unused = MiniBatchDictionaryLearning { alpha: 100., ..cfg };
+    let opts = MiniBatchTraining {
+        positive_dict: true,
+        ..Default::default()
+    };
+    for initial in [None, Some(&d)] {
+        assert!(
+            unused
+                .fit_with_options(&x, initial, opts)?
+                .dictionary
+                .iter()
+                .all(|&v| v >= 0.)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn coding_settings_reuse_the_trained_penalty_and_atoms() -> Result<()> {
     let coder = SparseCoder {
         dictionary: Matrix::eye(2),
