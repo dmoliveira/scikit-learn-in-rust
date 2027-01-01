@@ -23,6 +23,26 @@ pub struct RegressionChange {
     pub rmse: f64,
 }
 
+/// Row-pooled incumbent minus candidate losses on one side of a partition.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartitionLosses {
+    pub groups: usize,
+    pub rows: usize,
+    pub mae: f64,
+    pub mse: f64,
+    pub rmse: f64,
+    /// Exact comparison of squared-error totals, even when the floating
+    /// changes underflow. `Greater` means the candidate has lower MSE and RMSE.
+    pub squared_order: Ordering,
+}
+
+/// Two disjoint, nonempty collections of whole groups covering the sample.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RegressionPartition {
+    pub selected: PartitionLosses,
+    pub complement: PartitionLosses,
+}
+
 /// Sensitivity of two fixed prediction vectors to sampling whole items.
 /// This excludes training and model selection variability.
 #[derive(Debug, PartialEq)]
@@ -71,6 +91,26 @@ struct Totals {
 }
 
 impl Totals {
+    fn without(&self, omitted: &Self) -> Self {
+        Self {
+            rows: self.rows - omitted.rows,
+            absolute_gap: &self.absolute_gap - &omitted.absolute_gap,
+            squared: std::array::from_fn(|i| &self.squared[i] - &omitted.squared[i]),
+        }
+    }
+
+    fn losses(&self, groups: usize, unit: i32) -> Result<PartitionLosses> {
+        let RegressionChange { mae, rmse } = self.change(unit)?;
+        Ok(PartitionLosses {
+            groups,
+            rows: self.rows,
+            mae,
+            rmse,
+            mse: self.mse_change(unit)?,
+            squared_order: self.squared[0].cmp(&self.squared[1]),
+        })
+    }
+
     fn add(&mut self, item: &Self, count: usize) {
         self.rows += item.rows * count;
         let add = |total: &mut BigInt, value: &BigInt| {
@@ -178,13 +218,14 @@ pub struct PairedRegressionBootstrap {
     items: Vec<Totals>,
     unit: i32,
     observed: RegressionChange,
+    total: Totals,
     target_moments: Option<Vec<r2::TargetMoments>>,
 }
 
 impl PairedRegressionBootstrap {
     /// Supply one item key per row. Keys may be nonconsecutive. Finite inputs
     /// are accumulated in exact binary units before converting the reductions
-    /// to `f64`. A nonfinite change is an error. Only per-item totals are kept.
+    /// to `f64`. A nonfinite change is an error. Only aggregate totals are kept.
     pub fn new(y: &Vector, incumbent: &Vector, candidate: &Vector, keys: &[usize]) -> Result<Self> {
         Self::from_rows(y, incumbent, candidate, keys, |_, _| {})
     }
@@ -226,6 +267,7 @@ impl PairedRegressionBootstrap {
             items,
             unit,
             observed: all.change(unit)?,
+            total: all,
             target_moments: None,
         })
     }
@@ -244,11 +286,59 @@ impl PairedRegressionBootstrap {
     /// candidate. An out-of-range change returns an error. The other metrics
     /// can still be used when the MSE change overflows.
     pub fn observed_mse(&self) -> Result<f64> {
-        let mut total = Totals::default();
-        for item in &self.items {
-            total.add(item, 1);
+        self.total.mse_change(self.unit)
+    }
+
+    /// Compare fixed forecasts on distinct group keys and all remaining keys.
+    /// Supply a nonempty proper subset in any order. Each row contributes
+    /// once. The complement is computed by exact subtraction before taking
+    /// means and roots. Returns an error for unknown or repeated keys or if
+    /// a change exceeds the finite range. Scratch space is O(selected groups);
+    /// the plan retains no previous partitions.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, metrics::PairedRegressionBootstrap};
+    /// use std::cmp::Ordering::Equal;
+    /// let plan = PairedRegressionBootstrap::new(
+    ///     &array![0.,0.,0.,0.,0.,0.], &array![3.,4.,0.,1.,2.,0.],
+    ///     &array![0.,0.,4.,1.,0.,2.], &[11,11,17,29,58,79])?;
+    /// let (mut reversals, mut ties) = (0, 0);
+    /// for (i, &left) in plan.groups().iter().enumerate() {
+    ///     for &right in &plan.groups()[i+1..] {
+    ///         let p = plan.paired_partition(&[left, right])?;
+    ///         let (a, b) = (p.selected.squared_order, p.complement.squared_order);
+    ///         if a == Equal || b == Equal { ties += 1; }
+    ///         else if a != b { reversals += 1; }
+    ///     }
+    /// }
+    /// assert_eq!((reversals, ties), (7, 2));
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn paired_partition(&self, selected_keys: &[usize]) -> Result<RegressionPartition> {
+        let n = selected_keys.len();
+        if n == 0 || n >= self.keys.len() {
+            return Err("expected a nonempty proper subset of groups");
         }
-        total.mse_change(self.unit)
+        let mut keys = selected_keys.to_vec();
+        keys.sort_unstable();
+        if keys.windows(2).any(|w| w[0] == w[1]) {
+            return Err("duplicate group key");
+        }
+        let mut selected = Totals::default();
+        for key in keys {
+            let i = self
+                .keys
+                .binary_search(&key)
+                .map_err(|_| "unknown group key")?;
+            selected.add(&self.items[i], 1);
+        }
+        Ok(RegressionPartition {
+            selected: selected.losses(n, self.unit)?,
+            complement: self
+                .total
+                .without(&selected)
+                .losses(self.keys.len() - n, self.unit)?,
+        })
     }
 
     /// Remove all readings of one known item. Requires at least two items.
@@ -274,13 +364,7 @@ impl PairedRegressionBootstrap {
 
     fn omit_item(&self, key: usize) -> Result<Totals> {
         let omit = self.omit_index(key)?;
-        let mut total = Totals::default();
-        for (i, item) in self.items.iter().enumerate() {
-            if i != omit {
-                total.add(item, 1);
-            }
-        }
-        Ok(total)
+        Ok(self.total.without(&self.items[omit]))
     }
 
     /// One shared vector of G multiplicities summing to G, the number of items.
