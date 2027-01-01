@@ -178,6 +178,7 @@ def _capabilities(estimator):
         "single_output": tags.target_tags.single_output,
         "multi_output": tags.target_tags.multi_output,
         "transformer": tags.transformer_tags is not None,
+        "preserves_dtype": tags.transformer_tags.preserves_dtype if tags.transformer_tags else None,
         "classifier": tags.classifier_tags is not None,
         "multi_label": tags.classifier_tags.multi_label if tags.classifier_tags else None,
         "multi_class": tags.classifier_tags.multi_class if tags.classifier_tags else None,
