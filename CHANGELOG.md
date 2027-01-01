@@ -504,6 +504,9 @@ Builders and `..Default::default()` keep the existing behavior.
   require an unrepresentable dense workspace. Python raises `ValueError`
   and preserves the previous model
   ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
+- Monitor `MiniBatchSparsePCA` convergence over feature batches and expose
+  `n_iter_`. New Python fits use `tol=0.001` and `max_no_improvement=10`;
+  set these to `0` and `None` for fixed epochs ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Add `MiniBatchDictionaryLearning::fit_with_stopping` and report actual batch
   and epoch counts. New Python fits use `tol=0.001` and `max_no_improvement=10`;
   set these to `0` and `None` to run all epochs ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).

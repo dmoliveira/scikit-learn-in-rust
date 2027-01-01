@@ -1,7 +1,7 @@
 //! Sparse loadings from dictionary learning on transposed centered observations.
 use super::{
-    DictionaryLearning, DictionaryMethod, MiniBatchDictionaryLearning, MiniBatchTraining,
-    SparseCoding, latent,
+    DictionaryLearning, DictionaryMethod, DictionaryStopping, MiniBatchDictionaryLearning,
+    MiniBatchTraining, SparseCoding, latent,
 };
 use crate::{Matrix, Result, Vector, check, csr::Features};
 use nalgebra::DMatrix;
@@ -289,23 +289,61 @@ impl MiniBatchSparsePCA {
         shuffle: bool,
         method: DictionaryMethod,
     ) -> Result<SparseProjection> {
+        Ok(self
+            .fit_with_stopping(
+                x,
+                ridge_alpha,
+                shuffle,
+                method,
+                DictionaryStopping::default(),
+            )?
+            .0)
+    }
+
+    /// Monitor dictionary convergence on centered, transposed data. Returns
+    /// the fitted projection and number of feature passes, including a
+    /// partial final pass. The encoder uses the final normalized loadings.
+    pub fn fit_with_stopping(
+        &self,
+        x: &Matrix,
+        ridge_alpha: f64,
+        shuffle: bool,
+        method: DictionaryMethod,
+        stopping: DictionaryStopping,
+    ) -> Result<(SparseProjection, usize)> {
         if !ridge_alpha.is_finite() || ridge_alpha < 0. {
             return Err("expected a finite nonnegative ridge penalty");
         }
-        let axes = self.fit_axes(x, shuffle, method)?;
+        let (axes, epochs) = self.fit_axes(x, shuffle, method, stopping)?;
         let encoder = axes.encoder(ridge_alpha)?;
-        Ok(SparseProjection {
-            axes,
-            encoder,
-            errors: Vec::new(),
-        })
+        Ok((
+            SparseProjection {
+                axes,
+                encoder,
+                errors: Vec::new(),
+            },
+            epochs,
+        ))
     }
 
     pub fn fit(&self, x: &Matrix) -> Result<SparseAxes> {
-        self.fit_axes(x, true, DictionaryMethod::CoordinateDescent)
+        Ok(self
+            .fit_axes(
+                x,
+                true,
+                DictionaryMethod::CoordinateDescent,
+                DictionaryStopping::default(),
+            )?
+            .0)
     }
 
-    fn fit_axes(&self, x: &Matrix, shuffle: bool, method: DictionaryMethod) -> Result<SparseAxes> {
+    fn fit_axes(
+        &self,
+        x: &Matrix,
+        shuffle: bool,
+        method: DictionaryMethod,
+        stopping: DictionaryStopping,
+    ) -> Result<(SparseAxes, usize)> {
         let mean = latent::mean(x)?;
         let data = (x - &mean).reversed_axes();
         let options = MiniBatchTraining {
@@ -317,8 +355,8 @@ impl MiniBatchSparsePCA {
             algorithm: method.lasso(),
             ..Default::default()
         };
-        let dictionary = self.0.fit_with_options(&data, None, options)?;
-        let components = dictionary.transform_with(&data, coding)?.reversed_axes();
-        SparseAxes::new(components, mean)
+        let fit = self.0.fit_with_stopping(&data, None, options, stopping)?;
+        let components = fit.coder.transform_with(&data, coding)?.reversed_axes();
+        Ok((SparseAxes::new(components, mean)?, fit.epochs))
     }
 }

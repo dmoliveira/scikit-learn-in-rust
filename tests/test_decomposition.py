@@ -89,6 +89,25 @@ def test_minibatch_initial_atoms(k):
     assert clone(model).dict_init is None
 
 
+@pytest.mark.parametrize("method", ["cd", "lars"])
+@pytest.mark.parametrize("tol,patience", [(0., None), (0., 0), (10., None)])
+def test_sparse_pca_stopping_and_saved_scores(method, tol, patience, restore):
+    x = np.random.default_rng(167).normal(size=(21, 7)).astype(np.float32)
+    opts = dict(n_components=3, alpha=.2, batch_size=3, max_iter=5, random_state=8,
+                method=method, shuffle=False, tol=tol, max_no_improvement=patience)
+    fit = clone(rust.MiniBatchSparsePCA(**opts)).fit(x)
+    ref = decomposition.MiniBatchSparsePCA(**opts).fit(x.astype(float))
+    assert fit.n_iter_ == ref.n_iter_ == (5 if not tol and patience is None else 2)
+    scores = fit.transform(x[:4])
+    assert scores.dtype == np.float32
+    saved = restore(fit)
+    assert saved.n_iter_ == fit.n_iter_
+    assert_array_equal(saved.transform(x[:4]), scores)
+    with pytest.raises(ValueError, match="tol"):
+        saved.set_params(tol=-1.).fit(x)
+    assert_array_equal(saved.transform(x[:4]), scores)
+
+
 @pytest.mark.parametrize("cls", [rust.MiniBatchDictionaryLearning, rust.MiniBatchSparsePCA])
 def test_minibatch_order_and_failed_refit(cls):
     x = np.random.default_rng(72).normal(size=(19, 11))

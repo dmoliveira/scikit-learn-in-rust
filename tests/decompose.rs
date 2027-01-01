@@ -619,6 +619,41 @@ fn ordered_batches_repeat_input_order_after_seeded_initialization() -> Result<()
 }
 
 #[test]
+fn sparse_pca_stops_on_feature_batches_and_encodes_the_final_axes() -> Result<()> {
+    let x = array![[1., 2., 3.], [3., -1., 1.], [0., 1., -3.], [2., 3., 4.]];
+    let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
+        n_components: 2,
+        alpha: 0.1,
+        epochs: 7,
+        seed: 7,
+        batch_size: 3,
+    });
+    let method = DictionaryMethod::CoordinateDescent;
+    let (early, epochs) = cfg.fit_with_stopping(
+        &x,
+        0.25,
+        false,
+        method,
+        DictionaryStopping {
+            tol: 0.,
+            max_no_improvement: Some(0),
+        },
+    )?;
+    assert_eq!(epochs, 2);
+    let fixed = MiniBatchSparsePCA(MiniBatchDictionaryLearning { epochs: 2, ..cfg.0 })
+        .fit_with_method(&x, 0.25, false, method)?;
+    assert_eq!(early.components(), fixed.components());
+    let query = array![[2., 1., -1.], [0., 0., 3.]];
+    assert_eq!(early.transform(&query)?, fixed.transform(&query)?);
+    assert_eq!(
+        cfg.fit_with_stopping(&x, 0.25, false, method, Default::default())?
+            .1,
+        7
+    );
+    Ok(())
+}
+
+#[test]
 fn rounded_sparse_basis_rebuilds_the_ridge_encoder() -> Result<()> {
     let x = array![[1., 2., 3.], [3., -1., 1.], [0., 1., -3.]];
     let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
