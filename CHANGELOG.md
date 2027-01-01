@@ -504,6 +504,9 @@ Builders and `..Default::default()` keep the existing behavior.
   require an unrepresentable dense workspace. Python raises `ValueError`
   and preserves the previous model
   ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
+- Keep dense query dtypes during univariate column selection and restoration.
+  Rust `Selected` supports float32 queries with `transform_f32` and
+  `inverse_transform_f32` ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Preserve float32 atoms in dictionary learning and select sparse code
   precision by algorithm. Rust callers can round fitted atoms with
   `LearnedDictionary::into_f32_atoms` or `SparseCoder::into_f32_atoms`

@@ -1,6 +1,6 @@
 //! Univariate and model-based feature selection.
 use crate::{
-    Matrix, Result, Vector,
+    Array2, Axis, Matrix, Result, Vector,
     csr::{CsrMatrix, Features},
 };
 mod projection;
@@ -75,6 +75,24 @@ pub struct Selected {
     pub pvalues: Vector,
 }
 impl Selected {
+    /// Gather finite float32 columns without converting the query to float64.
+    /// Scoring and threshold selection still use the fitted float64 statistics.
+    pub fn transform_f32(&self, x: &Array2<f32>) -> Result<Array2<f32>> {
+        if x.is_empty() || x.ncols() != self.scores.len() || x.iter().any(|v| !v.is_finite()) {
+            return Err("expected finite nonempty X with matching feature count");
+        }
+        projection::check_indices(self.scores.len(), &self.indices)?;
+        Ok(x.select(Axis(1), &self.indices))
+    }
+
+    /// Restore float32 rows, filling unselected columns with zero.
+    pub fn inverse_transform_f32(&self, z: &Array2<f32>) -> Result<Array2<f32>> {
+        if z.nrows() == 0 || z.ncols() != self.indices.len() || z.iter().any(|v| !v.is_finite()) {
+            return Err("expected a finite matrix with one column per selected feature");
+        }
+        projection::restore_values(z, self.scores.len(), &self.indices)
+    }
+
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
         projection::project(x, self.scores.len(), &self.indices)
     }

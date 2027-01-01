@@ -11,6 +11,25 @@ from sklearn_rust import LogisticRegression as RustLogisticRegression, Ridge as 
 from sklearn_rust import feature_selection as rust
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.int64, np.uint64, np.bool_])
+@pytest.mark.parametrize("make", [np.asarray, csr_matrix])
+def test_selected_columns_keep_query_dtype(dtype, make):
+    def score(x, y):
+        return np.array([3., 0., 2.])
+
+    model = rust.GenericUnivariateSelect(score, mode="k_best", param=2).fit(np.eye(3))
+    x = np.array([[2**53+1, 2, 3], [1, 0, 5]], dtype=dtype)[::-1]
+    z = model.transform(make(x))
+    restored = model.inverse_transform(z)
+    assert z.dtype == restored.dtype == x.dtype
+    assert_array_equal(z.toarray() if issparse(z) else z, x[:, [0, 2]])
+    expected = x.copy()
+    expected[:, 1] = 0
+    assert_array_equal(restored.toarray() if issparse(restored) else restored, expected)
+    empty = rust.SelectKBest(score, k=0).fit(x)
+    assert empty.inverse_transform(empty.transform(make(x))).dtype == dtype
+
+
 @pytest.fixture
 def data():
     rng = np.random.default_rng(81)
