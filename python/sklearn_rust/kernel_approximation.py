@@ -13,16 +13,27 @@ def _map_input(X, width=None):
 
 
 class _Map(_Transformer):
+    _single = False
+
     def fit(self, X, y=None):
         if not hasattr(X, "shape"):
             X = np.asarray(X)
-        model = self._fit_map(_features(X))
-        self.__dict__.update(model.attributes())
+        model, attrs, single = self._fit_attributes(X)
+        self.__dict__.update(attrs)
+        self._single = single
         self._n_features_out = getattr(self, "n_components", X.shape[1])
         return self._store(model, X)
 
+    def _fit_attributes(self, X):
+        model = self._fit_map(_features(X))
+        return model, model.attributes(), False
+
     def transform(self, X):
-        return self._fitted().transform(_map_input(X, self.n_features_in_))
+        model = self._fitted()
+        if self._single and not hasattr(X, "dtype"):
+            X = np.asarray(X)
+        result = model.transform(_map_input(X, self.n_features_in_))
+        return result.astype(np.float32) if self._single and X.dtype == np.float32 else result
 
     def get_feature_names_out(self, input_features=None):
         self._fitted()
@@ -60,7 +71,23 @@ class Nystroem(_Map):
         return _native.Landmarks(x, m, _seed(self.random_state), opts)
 
 
-class RBFSampler(_Map):
+class _Fourier(_Map):
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
+    def _fit_attributes(self, X):
+        single = getattr(X, "dtype", None) == np.float32
+        model = self._fit_map(_features(X), single)
+        attrs = model.attributes()
+        if single:
+            for key in ("random_weights_", "random_offset_"):
+                attrs[key] = attrs[key].astype(np.float32)
+        return model, attrs, single
+
+
+class RBFSampler(_Fourier):
     """Random Fourier features for exp(-gamma * squared_distance)."""
     _sparse_input = True
     _params = ("gamma", "n_components", "random_state")
@@ -70,15 +97,15 @@ class RBFSampler(_Map):
         self.n_components = n_components
         self.random_state = random_state
 
-    def _fit_map(self, x):
+    def _fit_map(self, x, single):
         m = _integer(self.n_components, "n_components", 1)
         if self.gamma is None or (isinstance(self.gamma, str) and self.gamma != "scale"):
             raise ValueError("Expected gamma='scale' or nonnegative gamma")
         gamma = None if self.gamma == "scale" else self.gamma
-        return _native.FeatureMap.sample(x, m, _seed(self.random_state), gamma, None)
+        return _native.FeatureMap.sample(x, m, _seed(self.random_state), gamma, None, single)
 
 
-class SkewedChi2Sampler(_Map):
+class SkewedChi2Sampler(_Fourier):
     """Random Fourier features in log(X + skewedness) coordinates."""
     _params = ("skewedness", "n_components", "random_state")
 
@@ -87,11 +114,11 @@ class SkewedChi2Sampler(_Map):
         self.n_components = n_components
         self.random_state = random_state
 
-    def _fit_map(self, x):
+    def _fit_map(self, x, single):
         m = _integer(self.n_components, "n_components", 1)
         if self.skewedness is None:
             raise ValueError("Expected a numeric skewedness")
-        return _native.FeatureMap.sample(x, m, _seed(self.random_state), None, self.skewedness)
+        return _native.FeatureMap.sample(x, m, _seed(self.random_state), None, self.skewedness, single)
 
 
 class PolynomialCountSketch(_Map):

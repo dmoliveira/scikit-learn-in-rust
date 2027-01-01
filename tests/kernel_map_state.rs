@@ -13,6 +13,24 @@ use sklearn_rust::{
 };
 
 #[test]
+fn rounded_fourier_basis_preserves_the_checkpoint_domain() -> Test {
+    let x = array![[1., 2.], [3., 0.]];
+    let mut map = RBFSampler::default().fit(&x)?;
+    map.offsets[0] = std::f64::consts::TAU.next_down();
+    let rounded = map.clone().into_f32_basis()?;
+    assert_eq!(
+        rounded.offsets[0],
+        f64::from(std::f32::consts::TAU.next_down())
+    );
+    assert_eq!(rounded.weights, map.weights.mapv(|x| f64::from(x as f32)));
+    let restored: RandomFeatures = from_slice(&to_vec(&rounded)?)?;
+    assert_eq!(rounded.transform(&x)?, restored.transform(&x)?);
+    map.weights[[0, 0]] = f64::MAX;
+    assert!(map.into_f32_basis().is_err());
+    Ok(())
+}
+
+#[test]
 fn fourier_records_distinguish_zero_gamma_from_log_coordinates() -> Test {
     let x = array![[1., 2.], [2., 1.], [3., 4.]];
     let q = array![[3., 5.], [8., 1.]];

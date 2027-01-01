@@ -1,4 +1,6 @@
 """Check seeded maps, explicit kernels and held-out transforms against sklearn."""
+import pickle
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -61,6 +63,42 @@ def test_seeded_random_maps_and_sparse_inputs(rows, name, params):
         assert_allclose(model.transform(make(q)), expected, atol=1e-11)
         with pytest.raises(ValueError):
             model.transform(q[:, 1:])
+
+
+@pytest.mark.parametrize("name,params", [
+    ("RBFSampler", {"gamma": "scale"}),
+    ("RBFSampler", {"gamma": .7}),
+    ("SkewedChi2Sampler", {"skewedness": .35}),
+])
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_array])
+def test_float32_fourier_basis_survives_serialization_and_mixed_queries(rows, name, params, make):
+    x, q = (np.abs(a).astype(np.float32) for a in rows)
+    opts = dict(random_state=73, n_components=31, **params)
+    ref = getattr(maps, name)(**opts).fit(x)
+    model = getattr(rust, name)(**opts)
+    trained = model.fit_transform(make(x))
+    assert trained.dtype == np.float32
+    assert get_tags(model).transformer_tags.preserves_dtype == ["float64", "float32"]
+    assert_allclose(trained, ref.transform(x), atol=2e-6, rtol=2e-6)
+    assert model.random_weights_.dtype == model.random_offset_.dtype == np.float32
+    assert_allclose(model.random_weights_, ref.random_weights_, rtol=2e-6)
+    assert_allclose(model.random_offset_, ref.random_offset_, atol=5e-7)
+    saved = pickle.loads(pickle.dumps(model))
+    actual = saved.transform(make(q))
+    assert actual.dtype == np.float32
+    assert_array_equal(actual, model.transform(make(q)))
+    assert_allclose(actual, ref.transform(q), atol=2e-6, rtol=2e-6)
+    wide = q.astype(np.float64)
+    values = np.log(wide + .35) if name == "SkewedChi2Sampler" else wide
+    expected = np.sqrt(2 / 31) * np.cos(values @ saved.random_weights_ + saved.random_offset_)
+    mixed = saved.transform(make(wide))
+    assert mixed.dtype == np.float64
+    assert_allclose(mixed, expected, atol=1e-13, rtol=1e-13)
+    with pytest.raises(ValueError):
+        saved.set_params(n_components=0).fit(make(wide))
+    assert_array_equal(saved.transform(make(q)), actual)
+    saved.set_params(n_components=31).fit(make(wide))
+    assert saved.transform(make(q)).dtype == np.float64
 
 
 @pytest.mark.parametrize("name", ["RBFSampler", "SkewedChi2Sampler", "PolynomialCountSketch"])

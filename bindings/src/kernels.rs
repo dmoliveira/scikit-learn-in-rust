@@ -281,6 +281,7 @@ impl FeatureMap {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (x, m, seed, gamma, skew, single_precision=false))]
     fn sample(
         py: Python<'_>,
         x: &Input,
@@ -288,20 +289,28 @@ impl FeatureMap {
         seed: u32,
         gamma: Option<f64>,
         skew: Option<f64>,
+        single_precision: bool,
     ) -> PyResult<Self> {
-        py.detach(|| match skew {
-            Some(skew) => SkewedChi2Sampler {
-                skew,
-                components: m,
-                seed: seed.into(),
+        py.detach(|| {
+            let fit = match skew {
+                Some(skew) => SkewedChi2Sampler {
+                    skew,
+                    components: m,
+                    seed: seed.into(),
+                }
+                .fit(x.view()),
+                None => RBFSampler {
+                    gamma,
+                    components: m,
+                    seed,
+                }
+                .fit(x.view()),
+            }?;
+            if single_precision {
+                fit.into_f32_basis()
+            } else {
+                Ok(fit)
             }
-            .fit(x.view()),
-            None => RBFSampler {
-                gamma,
-                components: m,
-                seed,
-            }
-            .fit(x.view()),
         })
         .map(|fit| Self(Map::Fourier(fit)))
         .map_err(invalid)
