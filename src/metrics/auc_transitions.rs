@@ -95,7 +95,7 @@ pub fn roc_auc_transitions(
             let mut j = 1 + negatives.partition_point(|&s| s < candidate[i]);
             while j <= n {
                 tree[j] += 1;
-                j += j & j.wrapping_neg();
+                j += 1usize << j.trailing_zeros();
             }
         }
         seen += ties.len();
