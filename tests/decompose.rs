@@ -1,6 +1,27 @@
 use sklearn_rust::{cluster::*, decomposition::*, manifold::ClassicalMDS, *};
 
 #[test]
+fn rounded_projection_rebuilds_sparse_centering() -> Result<()> {
+    let x = array![[1., 2., 0.], [0., 1., 0.], [3., 4., 1.]];
+    let q = array![[0., 0., 0.], [1., 0., -3.]];
+    let sparse = csr::Features::from(&q).to_csr()?;
+    let fit = PCA::new(2).fit_matrix(&x)?;
+    let _ = fit.transform(&sparse)?;
+    let rounded = fit.clone().into_f32_basis()?;
+    let components = fit.components().mapv(|v| f64::from(v as f32));
+    let center = fit.mean().mapv(|v| f64::from(v as f32));
+    assert_eq!(rounded.components(), &components);
+    assert_eq!(rounded.mean(), &center);
+    let expected = (&q - &center).dot(&components.t());
+    for scores in [rounded.transform(&q)?, rounded.transform(&sparse)?] {
+        assert!((&scores - &expected).iter().all(|v| v.abs() < 1e-12));
+    }
+    let huge = PCA::new(1).fit_matrix(&array![[-1e25], [1e25]])?;
+    assert!(huge.into_f32_basis().is_err());
+    Ok(())
+}
+
+#[test]
 fn identical_decimal_rows_have_zero_pca_variance() -> Result<()> {
     let x = Matrix::from_shape_fn((10, 2), |(_, j)| [1.1, -0.1][j]);
     let sparse = csr::Features::from(&x).to_csr()?;

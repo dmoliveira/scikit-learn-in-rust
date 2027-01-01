@@ -218,6 +218,38 @@ impl PCA {
 }
 
 impl Projection {
+    /// Round a fitted basis, center and spectral statistics to float32.
+    /// Projection arithmetic and the native whitening floor remain float64.
+    /// The next sparse query rebuilds the centering plan from the rounded data.
+    pub fn into_f32_basis(mut self) -> Result<Self> {
+        let round = |v: f64| f64::from(v as f32);
+        self.components.mapv_inplace(round);
+        self.mean.mapv_inplace(round);
+        self.singular_values.mapv_inplace(round);
+        self.explained_variance.mapv_inplace(round);
+        self.explained_variance_ratio.mapv_inplace(round);
+        self.noise_variance = round(self.noise_variance);
+        if self
+            .components
+            .iter()
+            .chain(&self.mean)
+            .chain(&self.singular_values)
+            .chain(&self.explained_variance)
+            .any(|v| !v.is_finite())
+            || self
+                .explained_variance_ratio
+                .iter()
+                .any(|v| v.is_infinite())
+            || !self.noise_variance.is_finite()
+        {
+            return Err("projection exceeds float32 range; rescale features");
+        }
+        if let Some(plan) = &mut self.centering {
+            plan.take();
+        }
+        Ok(self)
+    }
+
     pub fn components(&self) -> &Matrix {
         &self.components
     }

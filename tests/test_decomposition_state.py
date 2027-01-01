@@ -12,6 +12,47 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("cls,options", [(rust.PCA, {}), (rust.PCA, {"whiten": True}),
+                                         (rust.TruncatedSVD, {})])
+@pytest.mark.parametrize("make", [np.asarray, csr_matrix])
+def test_projection_precision_and_mixed_queries(restore, cls, options, make):
+    rng = np.random.default_rng(162)
+    x = rng.normal(size=(38, 9)).astype(np.float32)
+    model = cls(3, random_state=9, **options)
+    assert model.fit_transform(make(x)).dtype == np.float32
+    saved = restore(model)
+    for attr in ("components_", "singular_values_", "explained_variance_", "explained_variance_ratio_"):
+        assert getattr(saved, attr).dtype == np.float32
+    if cls is rust.PCA:
+        assert saved.mean_.dtype == np.float32
+    d = saved.components_.astype(float)
+    mean = getattr(saved, "mean_", 0.)
+    scale = np.maximum(saved.explained_variance_**.5, np.finfo(np.float32).eps) if options else 1.
+    for dtype in (np.float32, np.float64):
+        q = rng.normal(size=(5, 9)).astype(dtype)
+        expected = (q.astype(float) - mean) @ d.T / scale
+        for query in (q, csr_matrix(q)):
+            actual = saved.transform(query)
+            assert actual.dtype == dtype
+            assert_allclose(actual, expected, rtol=1e-6, atol=1e-7)
+            restored = saved.inverse_transform(actual)
+            assert restored.dtype == dtype
+            assert_allclose(restored, (actual.astype(float) * scale) @ d + mean, atol=1e-7)
+    with pytest.raises(ValueError):
+        model.fit(x * np.float32(1e25))
+    assert_array_equal(model.transform(x), saved.transform(x))
+    model.fit(x.astype(float))
+    assert model.transform(x).dtype == np.float64
+
+
+def test_single_precision_whitening_uses_the_same_floor_in_both_directions():
+    x = np.array([[-1e-10], [0.], [1e-10]], dtype=np.float32)
+    model = rust.PCA(1, whiten=True).fit(x)
+    z = model.transform(x)
+    assert_allclose(z, x / np.finfo(np.float32).eps)
+    assert_allclose(model.inverse_transform(z), x)
+
+
 @pytest.mark.parametrize("cls", [rust.SparsePCA, rust.MiniBatchSparsePCA])
 @pytest.mark.parametrize("ridge", [0., .25])
 def test_sparse_projection_precision(restore, cls, ridge):

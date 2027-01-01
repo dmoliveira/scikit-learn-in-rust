@@ -34,7 +34,8 @@ impl Axes {
     }
 
     #[staticmethod]
-    #[pyo3(signature = (x, count, fraction, whiten, seed, tol=0.0))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (x, count, fraction, whiten, seed, tol=0.0, single=false))]
     fn pca(
         py: Python<'_>,
         x: &Input,
@@ -43,6 +44,7 @@ impl Axes {
         whiten: bool,
         seed: u32,
         tol: f64,
+        single: bool,
     ) -> PyResult<Self> {
         let cfg = match (count, fraction) {
             (None, None) => PCA::auto(),
@@ -53,13 +55,20 @@ impl Axes {
         .with_whiten(whiten)
         .with_seed(seed)
         .with_tolerance(tol);
-        py.detach(|| cfg.fit_matrix(x.view()))
-            .map(Model::Fixed)
-            .map(Self)
-            .map_err(invalid)
+        py.detach(|| {
+            let axes = cfg.fit_matrix(x.view())?;
+            if single {
+                axes.into_f32_basis()
+            } else {
+                Ok(axes)
+            }
+        })
+        .map(Model::Fixed)
+        .map(Self)
+        .map_err(invalid)
     }
     #[staticmethod]
-    #[pyo3(signature = (x, n_components, n_iter, seed, n_oversamples=10))]
+    #[pyo3(signature = (x, n_components, n_iter, seed, n_oversamples=10, single=false))]
     fn svd(
         py: Python<'_>,
         x: &Input,
@@ -67,16 +76,24 @@ impl Axes {
         n_iter: usize,
         seed: u64,
         n_oversamples: usize,
+        single: bool,
     ) -> PyResult<Self> {
         let cfg = TruncatedSVD {
             n_components,
             n_iter,
             seed,
         };
-        py.detach(|| cfg.fit_matrix_with_oversamples(x.view(), n_oversamples))
-            .map(Model::Fixed)
-            .map(Self)
-            .map_err(invalid)
+        py.detach(|| {
+            let axes = cfg.fit_matrix_with_oversamples(x.view(), n_oversamples)?;
+            if single {
+                axes.into_f32_basis()
+            } else {
+                Ok(axes)
+            }
+        })
+        .map(Model::Fixed)
+        .map(Self)
+        .map_err(invalid)
     }
     #[staticmethod]
     fn incremental(py: Python<'_>, x: X<'_>, k: usize, whiten: bool) -> PyResult<Self> {
