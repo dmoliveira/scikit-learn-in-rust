@@ -17,6 +17,9 @@ Builders and `..Default::default()` keep the existing behavior.
   `metrics::pairwise::linear_sum_assignment`. Minimize costs or maximize
   similarity without padding to a square
   ([#1085](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1085)).
+- Count corrected, lost and tied positive-negative pairs between two rankings
+  with `metrics::roc_auc_transitions`
+  ([#1092](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1092)).
 
 - Build selected spline interactions in Rust with `SplineTransformer::fit_interactions`.
   Optionally center marginal bases using training means. `row_tensor_product`

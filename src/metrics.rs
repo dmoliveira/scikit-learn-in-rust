@@ -2,6 +2,7 @@
 //! streaming summaries have the same signatures with or without `full`.
 //! Select `metrics::backend` for FerroLearn's averaging and scoring options.
 mod area;
+mod auc_transitions;
 mod average_precision;
 mod average_precision_bootstrap;
 mod balanced_bootstrap;
@@ -40,6 +41,7 @@ pub use native::*;
 
 pub mod native {
     pub use super::area::auc;
+    pub use super::auc_transitions::{AucTransitions, roc_auc_transitions};
     pub use super::average_precision::average_precision_score;
     pub use super::average_precision_bootstrap::{
         AveragePrecisionBootstrapReport, PairedAveragePrecisionBootstrap,

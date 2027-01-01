@@ -3,6 +3,13 @@
 use crate::{Labels, Result, Vector};
 
 pub(super) fn auc_positive(actual: &Labels, scores: &Vector) -> Result<usize> {
+    auc_positive_view(actual.view(), scores.view())
+}
+
+pub(super) fn auc_positive_view(
+    actual: ndarray::ArrayView1<'_, usize>,
+    scores: ndarray::ArrayView1<'_, f64>,
+) -> Result<usize> {
     if actual.is_empty() || scores.len() != actual.len() {
         return Err("expected one score per nonempty observation");
     }
