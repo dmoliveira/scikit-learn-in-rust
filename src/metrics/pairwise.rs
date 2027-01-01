@@ -7,6 +7,8 @@ use crate::{
 use ndarray::linalg::general_mat_mul;
 use rayon::prelude::*;
 
+mod assignment;
+pub use assignment::{AssignmentGoal, linear_sum_assignment};
 mod cosine;
 mod distance;
 pub(crate) use cosine::cosine_distance;
