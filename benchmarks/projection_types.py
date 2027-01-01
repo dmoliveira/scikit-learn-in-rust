@@ -6,6 +6,8 @@ from numpy.typing import NDArray
 from scipy.sparse import csc_array, csr_matrix  # type: ignore[import-untyped]
 from sklearn_rust import IncrementalPCA, KernelPCA, PCA, TruncatedSVD
 
+Coordinates = NDArray[np.float32] | NDArray[np.float64]
+
 
 class Topics(TruncatedSVD):
     pass
@@ -34,23 +36,24 @@ def check_projections() -> None:
     assert_type(topics, Topics)
     assert_type(topics.n_features_in_, int)
     assert_type(topics.n_components_, int)
-    assert_type(topics.components_, NDArray[np.float64])
-    assert_type(topics.singular_values_, NDArray[np.float64])
-    assert_type(topics.explained_variance_, NDArray[np.float64])
-    assert_type(topics.explained_variance_ratio_, NDArray[np.float64])
+    assert_type(topics.components_, Coordinates)
+    assert_type(topics.singular_values_, Coordinates)
+    assert_type(topics.explained_variance_, Coordinates)
+    assert_type(topics.explained_variance_ratio_, Coordinates)
     assert_type(topics.get_feature_names_out(names), NDArray[np.object_])
     coordinates = topics.transform(query)
-    assert_type(coordinates, NDArray[np.float64])
-    assert_type(topics.inverse_transform(coordinates), NDArray[np.float64])
-    assert_type(TruncatedSVD(2).fit_transform(rows), NDArray[np.float64])
+    assert_type(coordinates, Coordinates)
+    assert_type(topics.inverse_transform(coordinates), Coordinates)
+    assert_type(TruncatedSVD(2).fit_transform(rows), Coordinates)
 
     centered = Readings(2, random_state=42).fit(train)
     assert_type(centered, Readings)
-    assert_type(centered.mean_, NDArray[np.float64])
+    assert_type(centered.mean_, Coordinates)
     assert_type(centered.n_samples_, int)
-    assert_type(centered.noise_variance_, float)
-    assert_type(centered.transform(query), NDArray[np.float64])
-    assert_type(centered.fit_transform(rows), NDArray[np.float64])
+    assert_type(centered.noise_variance_, float | np.float32)
+    assert_type(centered.transform(query), Coordinates)
+    assert_type(centered.fit_transform(rows), Coordinates)
+    assert centered.fit_transform(rows.astype(np.float32)).dtype == np.float32
     assert_type(centered.get_feature_names_out(), NDArray[np.object_])
 
     stream = Stream(2, batch_size=3).fit(train)

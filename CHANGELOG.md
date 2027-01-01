@@ -504,6 +504,9 @@ Builders and `..Default::default()` keep the existing behavior.
   require an unrepresentable dense workspace. Python raises `ValueError`
   and preserves the previous model
   ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
+- Preserve float32 axes and statistics for `PCA` and `TruncatedSVD` and return
+  float32 scores when both fit and query use float32. Rust callers can use
+  `Projection::into_f32_basis` ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Keep dense query dtypes during univariate column selection and restoration.
   Rust `Selected` supports float32 queries with `transform_f32` and
   `inverse_transform_f32` ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).

@@ -1,7 +1,7 @@
 """Linear and kernel projections fitted with Rust spectral solvers."""
 from numbers import Real
 from sys import float_info
-from typing import TYPE_CHECKING, Any, Callable, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Generic, Literal, TypeVar
 import warnings
 
 import numpy as np
@@ -705,32 +705,69 @@ class MiniBatchNMF(_Nmf):
         return self._finish(self._model, x)
 
 
-class _Projection(_Components):
-    singular_values_: NDArray[np.float64]
-    explained_variance_: NDArray[np.float64]
-    explained_variance_ratio_: NDArray[np.float64]
+_Coordinates = TypeVar("_Coordinates", bound=_SparseOutput)
+
+
+class _Projection(_Transformer, Generic[_Coordinates]):
+    components_: _Coordinates
+    singular_values_: _Coordinates
+    explained_variance_: _Coordinates
+    explained_variance_ratio_: _Coordinates
     n_components_: int
+    _single = False
+    _supports_single = False
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        if self._supports_single:
+            tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        self._fitted()
+        return self._prefixed_names(input_features, self.n_components_)
 
     if TYPE_CHECKING:
         # The base forwards arbitrary fit parameters. These projections accept only X and y.
-        def fit_transform(self, X: _Rows, y: object = None) -> NDArray[np.float64]: ...  # type: ignore[override]
+        def fit_transform(self, X: _Rows, y: object = None) -> _Coordinates: ...  # type: ignore[override]
 
-    def transform(self, X: _Rows) -> NDArray[np.float64]:
-        return self._fitted().transform(_features(X), getattr(self, "whiten", False))
+    def transform(self, X: _Rows) -> _Coordinates:  # type: ignore[override]
+        model = self._fitted()
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
+        whiten = getattr(self, "whiten", False)
+        result = model.transform(_features(rows), whiten and not self._single)
+        if self._single and whiten:
+            result /= self._scale
+        return result.astype(np.float32) if self._single and rows.dtype == np.float32 else result
 
-    def inverse_transform(self, X: ArrayLike) -> NDArray[np.float64]:
-        return self._fitted().inverse(_array(X), getattr(self, "whiten", False))
+    def inverse_transform(self, X: ArrayLike) -> _Coordinates:
+        model = self._fitted()
+        rows = np.asarray(X)
+        whiten = getattr(self, "whiten", False)
+        z = _array(rows)
+        if self._single and whiten:
+            if z.ndim != 2 or z.shape[1] != self.n_components_:
+                raise ValueError("Expected one score per component")
+            z = z * self._scale
+        result = model.inverse(z, whiten and not self._single)
+        return result.astype(np.float32) if self._single and rows.dtype == np.float32 else result
 
-    def _projection(self, model, x):
-        self.components_ = model.components()
-        self.singular_values_ = np.asarray(model.singular_values())
-        self.explained_variance_ = np.asarray(model.variance())
-        self.explained_variance_ratio_ = np.asarray(model.ratio())
+    def _projection(self, model, x, single=False):
+        dtype = np.float32 if single else np.float64
+        self.components_ = np.asarray(model.components(), dtype=dtype)
+        self.singular_values_ = np.asarray(model.singular_values(), dtype=dtype)
+        self.explained_variance_ = np.asarray(model.variance(), dtype=dtype)
+        self.explained_variance_ratio_ = np.asarray(model.ratio(), dtype=dtype)
+        self._single = single
+        if single:
+            self._scale = np.maximum(np.sqrt(self.explained_variance_), np.finfo(np.float32).eps)
+        else:
+            self.__dict__.pop("_scale", None)
         self.n_components_ = len(self.singular_values_)
         return self._store(model, x)
 
 
-class PCA(_Projection):
+class PCA(_Projection[_SparseOutput]):
     """Centered PCA. Sparse fitting uses a seeded Krylov solver.
 
     Dense fitting supports a count, a fraction or all axes. Sparse fitting
@@ -738,8 +775,9 @@ class PCA(_Projection):
     For sparse fits, tol controls the residual of the unit-trace covariance
     operator. Zero uses the default 1e-12; dense fits use a full SVD.
     """
-    mean_: NDArray[np.float64]
-    noise_variance_: float
+    _supports_single = True
+    mean_: _SparseOutput
+    noise_variance_: float | np.float32
     n_samples_: int
     tol: float | np.floating[Any] = 0.0
 
@@ -755,7 +793,9 @@ class PCA(_Projection):
         self.tol = tol
 
     def fit(self: _PCA, X: _Rows, y: object = None) -> _PCA:
-        x = _features(X)
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
+        single = rows.dtype == np.float32
+        x = _features(rows)
         k = self.n_components
         count = fraction = None
         if isinstance(k, (float, np.floating)):
@@ -766,11 +806,11 @@ class PCA(_Projection):
         if not isinstance(tol, Real) or not 0. <= tol <= float_info.max:
             raise ValueError("PCA tolerance must be finite and nonnegative")
         seed = _seed(self.random_state) if self.random_state is not None or hasattr(X, "tocsr") else 0
-        model = _native.Axes.pca(x, count, fraction, self.whiten, seed, float(tol))
-        self.mean_ = np.asarray(model.mean())
-        self.noise_variance_ = model.noise()
+        model = _native.Axes.pca(x, count, fraction, self.whiten, seed, float(tol), single)
+        self.mean_ = np.asarray(model.mean(), dtype=np.float32 if single else np.float64)
+        self.noise_variance_ = np.float32(model.noise()) if single else model.noise()
         self.n_samples_ = x.shape[0]
-        return self._projection(model, x)
+        return self._projection(model, x, single)
 
 
 class KernelPCA(_Transformer):
@@ -831,7 +871,7 @@ class KernelPCA(_Transformer):
         return self._prefixed_names(input_features, len(self.eigenvalues_))
 
 
-class IncrementalPCA(_Projection):
+class IncrementalPCA(_Projection[NDArray[np.float64]]):
     """Retain a truncated basis across batches. Sparse fit densifies one batch at a time."""
     mean_: NDArray[np.float64]
     var_: NDArray[np.float64]
@@ -909,8 +949,9 @@ class IncrementalPCA(_Projection):
         return self._finish(model, x)
 
 
-class TruncatedSVD(_Projection):
+class TruncatedSVD(_Projection[_SparseOutput]):
     """Uncentered SVD. Dense fitting is exact; CSR fitting uses a randomized sketch."""
+    _supports_single = True
     _sparse_input = True
     _params = ("n_components", "n_iter", "n_oversamples", "random_state")
     # Fitted wrappers saved before this option used ten extra sketch columns.
@@ -926,8 +967,10 @@ class TruncatedSVD(_Projection):
 
     def fit(self: _SVD, X: _Rows, y: object = None) -> _SVD:
         oversamples = _integer(self.n_oversamples, "n_oversamples", 1)
-        x = _features(X)
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
+        single = rows.dtype == np.float32
+        x = _features(rows)
         model = _native.Axes.svd(x, _integer(self.n_components, "n_components", 1),
                                  _integer(self.n_iter, "n_iter", 0),
-                                 _seed(self.random_state), min(oversamples, *x.shape))
-        return self._projection(model, x)
+                                 _seed(self.random_state), min(oversamples, *x.shape), single)
+        return self._projection(model, x, single)
