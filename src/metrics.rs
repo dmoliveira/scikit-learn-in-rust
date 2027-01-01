@@ -23,6 +23,7 @@ mod loss_omissions;
 mod matthews;
 mod paired_rate_bootstrap;
 pub mod pairwise;
+mod prediction_transitions;
 mod probability;
 mod regression_bootstrap;
 mod regression_stats;
@@ -86,6 +87,9 @@ pub mod native {
     pub use super::matthews::matthews_corrcoef;
     pub use super::paired_rate_bootstrap::{
         PairedStratifiedRateBootstrap, StratifiedRateBootstrapReport,
+    };
+    pub use super::prediction_transitions::{
+        PredictionTransitions, TransitionCounts, prediction_transitions,
     };
     pub use super::probability::{ProbabilityLoss, probability_loss};
     pub use super::regression_bootstrap::{

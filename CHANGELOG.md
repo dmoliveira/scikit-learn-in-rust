@@ -17,6 +17,10 @@ Builders and `..Default::default()` keep the existing behavior.
   `metrics::grouped_prediction_shares`. Count repeated groups whose
   predictions disagree without supplying labels
   ([#1046](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1046)).
+- Compare two classifiers on aligned rows with `metrics::prediction_transitions`.
+  Count fixes, regressions and switches between wrong labels overall and by
+  true class, including changes hidden by identical confusion matrices
+  ([#1064](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1064)).
 - Apply [shrinkage and class priors](docs/fitted-state.md#how-do-priors-and-shrinkage-move-a-decision-boundary)
   to dense or sparse `NearestCentroid` fits with `fit_with_options`
   in Rust or `shrink_threshold` and `priors` in Python
