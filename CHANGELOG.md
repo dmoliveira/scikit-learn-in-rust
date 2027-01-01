@@ -13,6 +13,11 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Match rows and columns one-to-one in a rectangular score matrix with
+  `metrics::pairwise::linear_sum_assignment`. Minimize costs or maximize
+  similarity without padding to a square
+  ([#1085](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1085)).
+
 - Build selected spline interactions in Rust with `SplineTransformer::fit_interactions`.
   Optionally center marginal bases using training means. `row_tensor_product`
   also accepts two existing basis blocks of different widths
