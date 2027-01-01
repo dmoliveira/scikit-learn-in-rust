@@ -19,6 +19,7 @@ mod group_auc;
 mod grouped_shares;
 mod kappa;
 mod log_error;
+mod loss_omissions;
 mod matthews;
 mod paired_rate_bootstrap;
 pub mod pairwise;
@@ -78,6 +79,9 @@ pub mod native {
     pub use super::kappa::{KappaWeight, cohen_kappa_score};
     pub use super::log_error::{
         LogErrorStats, mean_squared_log_error, root_mean_squared_log_error,
+    };
+    pub use super::loss_omissions::{
+        LeaveOneGroupOutLoss, LossOmission, MeanLossComparison, leave_one_group_out_loss,
     };
     pub use super::matthews::matthews_corrcoef;
     pub use super::paired_rate_bootstrap::{
