@@ -474,7 +474,19 @@ impl NMF {
     }
 }
 
+fn round_components(h: &mut Matrix) -> Result<()> {
+    h.mapv_inplace(|v| f64::from(v as f32));
+    finite(h.view())
+}
+
 impl NmfModel {
+    /// Round the fitted dictionary to float32 for coding and reconstruction.
+    /// Training diagnostics still describe the original float64 iterations.
+    pub fn into_f32_components(mut self) -> Result<Self> {
+        round_components(&mut self.components)?;
+        Ok(self)
+    }
+
     pub fn components(&self) -> &Matrix {
         &self.components
     }

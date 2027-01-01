@@ -601,21 +601,53 @@ class LatentDirichletAllocation(_ComponentNames):
         return self._fitted().perplexity(_features(X), sub_sampling)
 
 
-class _Nmf(_Components):
+class _Nmf(_Transformer):
+    components_: _SparseOutput
+    _single = False
+    _online = False
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        self._fitted()
+        return self._prefixed_names(input_features, len(self.components_))
+
+    def transform(self, X: _Rows) -> _SparseOutput:  # type: ignore[override]
+        model = self._fitted()
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
+        result = model.transform(_features(rows))
+        single = rows.dtype == np.float32 and (self._online or self._single)
+        return result.astype(np.float32) if single else result
+
+    def inverse_transform(self, X: ArrayLike) -> _SparseOutput:
+        rows = np.asarray(X)
+        result = self._fitted().inverse(_array(rows))
+        single = self._single and np.result_type(rows.dtype, np.float32) == np.float32
+        return result.astype(np.float32) if single else result
+
     _positive_input = True
     _params: tuple[str, ...] = (
         "n_components", "init", "beta_loss", "tol", "max_iter", "alpha_W",
         "alpha_H", "l1_ratio", "random_state",
     )
 
-    def _finish(self, model, x):
+    def _finish(self, model, x, single):
         attrs = model.attributes()
+        if single:
+            attrs["components_"] = attrs["components_"].astype(np.float32)
+        self._single = single
         for key in ("n_iter_", "reconstruction_err_", "converged_"):
             self.__dict__.pop(key, None)
         self.__dict__.update(attrs)
         return self._store(model, x)
 
-    def _start(self, x, W, H, partial):
+    def _start(self, X, W, H, partial):
+        rows = X if hasattr(X, "dtype") else np.asarray(X)
+        single = rows.dtype == np.float32
+        x = _features(rows)
         k = self.n_components
         if k in ("auto", None):
             k = None
@@ -637,16 +669,16 @@ class _Nmf(_Components):
                    _integer(self.max_iter, "max_iter", 1), self.tol, self.alpha_W,
                    alpha_h, self.l1_ratio, _seed(self.random_state))
         solver, mini = self._solver()
-        model, codes = _native.Nonnegative.fit(x, options, solver, mini, pair, partial)
-        self._finish(model, x)
-        return codes
+        model, codes = _native.Nonnegative.fit(x, options, solver, mini, pair, partial, single)
+        self._finish(model, x, single)
+        return codes.astype(np.float32) if single and codes is not None else codes
 
     def fit(self, X, y=None, *, W=None, H=None):
         self.fit_transform(X, y, W=W, H=H)
         return self
 
     def fit_transform(self, X, y=None, W=None, H=None):
-        return self._start(_features(X), W, H, False)
+        return self._start(X, W, H, False)
 
 
 class NMF(_Nmf):
@@ -670,6 +702,7 @@ class NMF(_Nmf):
 
 class MiniBatchNMF(_Nmf):
     """Online beta-divergence updates with discounted dictionary statistics."""
+    _online = True
     _sparse_input = True
     _params = _Nmf._params + ("batch_size", "max_no_improvement", "forget_factor",
                              "fresh_restarts", "fresh_restarts_max_iter", "transform_max_iter")
@@ -694,15 +727,15 @@ class MiniBatchNMF(_Nmf):
                       optional(self.transform_max_iter, "transform_max_iter"))
 
     def partial_fit(self, X, y=None, W=None, H=None):
-        x = _features(X)
         if not hasattr(self, "_model"):
-            self._start(x, W, H, True)
+            self._start(X, W, H, True)
             return self
+        x = _features(X)
         alpha_h = None if self.alpha_H == "same" else float(self.alpha_H)
         settings = (self.tol, self.alpha_W, alpha_h, self.l1_ratio,
                     _integer(self.fresh_restarts_max_iter, "fresh_restarts_max_iter", 1))
-        self._model.update(x, settings)
-        return self._finish(self._model, x)
+        self._model.update(x, settings, self._single)
+        return self._finish(self._model, x, self._single)
 
 
 _Coordinates = TypeVar("_Coordinates", bound=_SparseOutput)

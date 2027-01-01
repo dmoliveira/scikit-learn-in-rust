@@ -15,6 +15,29 @@ fn check_kkt(factor: &Matrix, grad: &Matrix) {
 }
 
 #[test]
+fn rounded_dictionaries_drive_reconstruction_and_online_updates() -> Result<()> {
+    use sklearn_rust::decomposition::MiniBatchNMF;
+    let x = array![[1., 2., 3.], [3., 1., 4.], [1., 5., 9.], [2., 6., 5.]];
+    let round = |h: &Matrix| h.mapv(|v| f64::from(v as f32));
+    let fit = NMF::new(2).fit(&x)?;
+    let expected = round(fit.components());
+    let fit = fit.into_f32_components()?;
+    assert_eq!(fit.inverse_transform(&Matrix::eye(2))?, expected);
+    let cfg = MiniBatchNMF::new(2);
+    let mut online = cfg.partial_fit(&x)?.into_f32_components()?;
+    let mut reference = online.clone();
+    reference.partial_fit(&x)?;
+    online.partial_fit_f32_with_config(&x, cfg)?;
+    let next = round(reference.components());
+    assert_eq!(online.inverse_transform(&Matrix::eye(2))?, next);
+    let steps = online.n_steps();
+    assert!(online.partial_fit_f32_with_config(&(-&x), cfg).is_err());
+    assert_eq!(online.n_steps(), steps);
+    assert_eq!(online.components(), &next);
+    Ok(())
+}
+
+#[test]
 fn reconstruction_error_includes_small_predictions_at_implicit_zeros() -> Result<()> {
     for base in [10., 1e8] {
         let x = array![[base, 0.], [base, 1.]];

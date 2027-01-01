@@ -17,6 +17,40 @@ def counts(n=47, p=19, positive=False):
     return values[:, ::-1]
 
 
+@pytest.mark.parametrize("cls", [rust.NMF, rust.MiniBatchNMF])
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_matrix])
+def test_fitted_factor_precision(restore, cls, make):
+    x = counts().astype(np.float32)
+    fit = cls(3, random_state=11, max_iter=5)
+    assert fit.fit_transform(make(x)).dtype == fit.components_.dtype == np.float32
+    saved = restore(fit)
+    np.testing.assert_array_equal(saved.inverse_transform(np.eye(3)), saved.components_.astype(float))
+    for dtype in (np.float32, np.float64):
+        q = make(x[:5].astype(dtype))
+        z = saved.transform(q)
+        assert z.dtype == dtype
+        assert saved.inverse_transform(z).dtype == dtype
+        assert_allclose(saved.inverse_transform(z), z.astype(float) @ saved.components_, rtol=1e-7)
+    saved.fit(make(x.astype(float)))
+    expected = np.float32 if cls is rust.MiniBatchNMF else np.float64
+    assert saved.transform(x).dtype == expected
+    assert saved.inverse_transform(np.eye(3, dtype=np.float32)).dtype == np.float64
+
+
+def test_online_dictionary_keeps_first_batch_precision(restore):
+    x = counts().astype(np.float32)
+    model = restore(rust.MiniBatchNMF(3, random_state=11).partial_fit(x[:20]))
+    model.partial_fit(sparse.csr_matrix(x[20:].astype(float)))
+    assert model.components_.dtype == np.float32
+    before = model.inverse_transform(np.eye(3))
+    np.testing.assert_array_equal(before, model.components_.astype(float))
+    steps = model.n_steps_
+    with pytest.raises(ValueError):
+        model.partial_fit(-x)
+    assert model.n_steps_ == steps
+    np.testing.assert_array_equal(model.inverse_transform(np.eye(3)), before)
+
+
 def compare(model, expected, train, query, **kwargs):
     model = clone(model)
     w = model.fit_transform(train, **kwargs)
