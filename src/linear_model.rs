@@ -410,6 +410,74 @@ impl RidgeStats {
         self.solve_with_scale(alpha, None)
     }
 
+    /// Minimize `sum((y - b - Xw)²) + alpha * ||w||² + strength * ||Dw||²`
+    /// for a finite rectangular `factor` D with one column per feature.
+    /// Requires positive finite `alpha` and nonnegative finite `strength`.
+    /// Zero rows (including a zero-height matrix) add no penalty.
+    ///
+    /// Each observation in these statistics has unit weight. Neither penalty
+    /// affects the sample count or the intercept. Estimate any data-dependent
+    /// factor or feature scales inside each training fold. The returned model
+    /// predicts in the original input basis. This forms a modified Gram matrix
+    /// using O(features²) workspace, without augmenting the training rows.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, linear_model::RidgeStats};
+    /// let stats = RidgeStats::from_batch(
+    ///     &array![[8.,9.],[9.,8.],[11.,12.],[12.,11.]], &array![2.,2.,8.,8.])?;
+    /// let model = stats.solve_with_factor(2., &array![[1., 1.]], 4.)?;
+    /// assert!((model.predict_one(&[11.,11.])? - 44./7.).abs() < 1e-12);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn solve_with_factor(
+        &self,
+        alpha: f64,
+        factor: &Matrix,
+        strength: f64,
+    ) -> Result<LinearModel> {
+        let p = self.n_features();
+        if !alpha.is_finite()
+            || alpha <= 0.
+            || !strength.is_finite()
+            || strength < 0.
+            || factor.ncols() != p
+            || !crate::finite_matrix(factor.view())
+        {
+            return Err(
+                "expected positive alpha, nonnegative strength and a finite factor with one column per feature",
+            );
+        }
+        if strength == 0. || factor.nrows() == 0 {
+            return self.solve(alpha);
+        }
+        // Scale before forming products: DᵀD may overflow even when its
+        // weighted contribution is small. Accumulate separately from XᵀX.
+        let root = strength.sqrt();
+        let mut gram = Matrix::zeros((p, p));
+        let mut scaled = Vector::zeros(p);
+        for row in factor.rows() {
+            Zip::from(&mut scaled)
+                .and(row)
+                .for_each(|v, &x| *v = root * x);
+            for i in 0..p {
+                for j in 0..=i {
+                    gram[[i, j]] += scaled[i] * scaled[j];
+                }
+            }
+        }
+        for i in 0..p {
+            for j in 0..=i {
+                let value = gram[[i, j]] + self.gram[[i, j]];
+                if !value.is_finite() {
+                    return Err("ridge factor overflow; rescale the factor or features");
+                }
+                gram[[i, j]] = value;
+                gram[[j, i]] = value;
+            }
+        }
+        self.solve_system(alpha, &gram, &self.rhs, None, Some(factor))
+    }
+
     /// Solve with the penalty in standardized feature units. Population
     /// scales come from these training statistics, using the same unit
     /// divisor for constant and numerically constant columns as
@@ -464,6 +532,17 @@ impl RidgeStats {
             }
             None => (&self.gram, &self.rhs),
         };
+        self.solve_system(alpha, gram, rhs, scale.as_ref(), None)
+    }
+
+    fn solve_system(
+        &self,
+        alpha: f64,
+        gram: &Matrix,
+        rhs: &Vector,
+        scale: Option<&Vector>,
+        penalty: Option<&Matrix>,
+    ) -> Result<LinearModel> {
         let p = self.mx.len();
         // For m identical centered features, the optimum splits their total
         // slope s equally. Solve for s with penalty alpha*s²/m. This avoids
@@ -477,6 +556,9 @@ impl RidgeStats {
                     && gram[[i, i]] == gram[[j, j]]
                     && gram[[i, j]] == gram[[j, j]]
                     && gram.row(i) == gram.row(j)
+                    // A large common penalty can round different training
+                    // columns together. Only merge genuinely shared directions.
+                    && penalty.is_none_or(|d| self.gram.row(i) == self.gram.row(j) && d.column(i) == d.column(j))
             });
             let index = duplicate.unwrap_or_else(|| {
                 columns.push(j);
@@ -506,7 +588,7 @@ impl RidgeStats {
         let w = factor.solve(&b);
         let mut coef = Vector::from_iter(group.into_iter().map(|i| w[i] / counts[i] as f64));
         if let Some(scale) = scale {
-            coef /= &scale;
+            coef /= scale;
         }
         let intercept = (self.my - self.mx.dot(&coef)) + (self.tail.y - self.tail.x.dot(&coef));
         if !intercept.is_finite() || coef.iter().any(|v| !v.is_finite()) {
