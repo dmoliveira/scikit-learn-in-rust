@@ -69,6 +69,22 @@ fn duplicate_neighbors_share_the_interpolation_weight() -> Result<()> {
 }
 
 #[test]
+fn isomap_single_precision_rounds_paths_before_embedding() -> Result<()> {
+    let x = array![[0., 0.], [0.1, 0.1], [0.3, 0.2], [0.5, 0.4]];
+    let cfg = Isomap {
+        neighbors: IsomapNeighbors::Count(2),
+        ..Isomap::new(1)
+    };
+    let rounded = cfg.fit_f32_graph(&x)?;
+    let round = |v: f64| f64::from(v as f32);
+    assert_eq!(rounded.dist_matrix, cfg.fit(&x)?.dist_matrix.mapv(round));
+    assert_eq!(rounded.embedding, rounded.embedding.mapv(round));
+    assert_eq!(rounded.eigenvalues, rounded.eigenvalues.mapv(round));
+    assert!(cfg.fit_f32_graph(&(&x * 1e25)).is_err());
+    Ok(())
+}
+
+#[test]
 fn isomap_unfolds_a_bent_path_and_attaches_new_rows() -> Result<()> {
     let x = array![
         [0., 0.],
