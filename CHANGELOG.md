@@ -144,6 +144,9 @@ Builders and `..Default::default()` keep the existing behavior.
 - Opt in to paired R² changes on those draws, with each draw's own target
   variance and explicit undefined positions
   ([#1020](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1020)).
+- Check how omitting each group changes paired mean loss with
+  `metrics::leave_one_group_out_loss`. Each retained row has equal weight
+  ([#1059](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1059)).
 - `DecisionTree`, `ExtraTree`, `RandomForest` and `ExtraTrees` classifiers
   and regressors learn shared splits for matrix targets via Rust
   `fit_multiple` and Python `fit`. Multi-output classifiers return one
