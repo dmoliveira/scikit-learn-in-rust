@@ -864,11 +864,12 @@ class PCA(_Projection[_SparseOutput]):
 
 class KernelPCA(_Transformer):
     """Centered kernel PCA using a dense eigensolver and optional ridge reconstruction."""
-    eigenvalues_: NDArray[np.float64]
-    eigenvectors_: NDArray[np.float64]
-    X_fit_: NDArray[np.float64] | _SparseRows
-    dual_coef_: NDArray[np.float64]
-    X_transformed_fit_: NDArray[np.float64]
+    eigenvalues_: _SparseOutput
+    eigenvectors_: _SparseOutput
+    X_fit_: _SparseOutput | _SparseRows
+    dual_coef_: _SparseOutput
+    X_transformed_fit_: _SparseOutput
+    _single = False
 
     _sparse_input = True
     _params = ("n_components", "kernel", "gamma", "degree", "coef0", "alpha",
@@ -891,10 +892,18 @@ class KernelPCA(_Transformer):
         self.eigen_solver = eigen_solver
         self.remove_zero_eig = remove_zero_eig
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
     def fit(self: _Kernel, X: _Rows, y: object = None) -> _Kernel:
         if self.eigen_solver not in ("auto", "dense"):
             raise ValueError("Supported eigen_solver values: 'auto' and 'dense'")
-        x: Any = X.tocsr() if hasattr(X, "tocsr") else _array(X)
+        x: Any = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X)
+        single = x.dtype == np.float32
+        if not single and not hasattr(x, "tocsr"):
+            x = _array(x)
         if x.ndim != 2 or min(x.shape) == 0:
             raise ValueError("Expected a nonempty matrix")
         if self.fit_inverse_transform and hasattr(x, "tocsr"):
@@ -903,22 +912,33 @@ class KernelPCA(_Transformer):
         gamma = 1. / x.shape[1] if self.gamma is None else self.gamma
         opts = (self.kernel, gamma, _integer(self.degree, "degree", 0), self.coef0)
         model = _native.KernelAxes(_features(x), k, opts, self.remove_zero_eig,
-                                   float(self.alpha) if self.fit_inverse_transform else None)
+                                   float(self.alpha) if self.fit_inverse_transform else None, single)
+        attrs = model.attributes()
+        if single:
+            attrs = {key: value.astype(np.float32) for key, value in attrs.items()}
         for name in ("dual_coef_", "X_transformed_fit_"):
             self.__dict__.pop(name, None)
-        self.__dict__.update(model.attributes())
+        self.__dict__.update(attrs)
+        self._single = single
         self.gamma_ = gamma
         self.X_fit_ = x.copy()
         return self._store(model, x)
 
-    def fit_transform(self, X: _Rows, y: object = None) -> NDArray[np.float64]:  # type: ignore[override]
-        return self.fit(X, y)._model.coordinates()
+    def fit_transform(self, X: _Rows, y: object = None) -> _SparseOutput:  # type: ignore[override]
+        z = self.fit(X, y)._model.coordinates()
+        return z.astype(np.float32) if self._single else z
 
-    def transform(self, X: _Rows) -> NDArray[np.float64]:
-        return self._fitted().transform(_features(X))
+    def transform(self, X: _Rows) -> _SparseOutput:  # type: ignore[override]
+        model = self._fitted()
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
+        z = model.transform(_features(rows))
+        return z.astype(np.float32) if self._single and rows.dtype == np.float32 else z
 
-    def inverse_transform(self, X: ArrayLike) -> NDArray[np.float64]:
-        return self._fitted().inverse(_array(X))
+    def inverse_transform(self, X: ArrayLike) -> _SparseOutput:
+        model = self._fitted()
+        rows = np.asarray(X)
+        result = model.inverse(_array(rows))
+        return result.astype(np.float32) if self._single and rows.dtype == np.float32 else result
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         self._fitted()

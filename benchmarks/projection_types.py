@@ -68,16 +68,17 @@ def check_projections() -> None:
 
     kernel = Similarities(np.int32(2), kernel="rbf", gamma=np.float32(.7), eigen_solver="dense").fit(train)
     assert_type(kernel, Similarities)
-    assert_type(kernel.transform(query), NDArray[np.float64])
-    assert_type(kernel.eigenvalues_, NDArray[np.float64])
-    assert_type(kernel.eigenvectors_, NDArray[np.float64])
+    assert_type(kernel.transform(query), Coordinates)
+    assert_type(kernel.eigenvalues_, Coordinates)
+    assert_type(kernel.eigenvectors_, Coordinates)
     assert_type(kernel.get_feature_names_out(names), NDArray[np.object_])
     inverse = KernelPCA(2, fit_inverse_transform=True)
-    axes = inverse.fit_transform(rows)
-    assert_type(axes, NDArray[np.float64])
-    assert_type(inverse.dual_coef_, NDArray[np.float64])
-    assert_type(inverse.X_transformed_fit_, NDArray[np.float64])
-    assert_type(inverse.inverse_transform(axes), NDArray[np.float64])
+    axes = inverse.fit_transform(rows.astype(np.float32))
+    assert_type(axes, Coordinates)
+    assert axes.dtype == np.float32
+    assert_type(inverse.dual_coef_, Coordinates)
+    assert_type(inverse.X_transformed_fit_, Coordinates)
+    assert_type(inverse.inverse_transform(axes), Coordinates)
 
 
 if __name__ == "__main__":
