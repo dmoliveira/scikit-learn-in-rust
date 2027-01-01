@@ -1,5 +1,8 @@
 //! Sparse loadings from dictionary learning on transposed centered observations.
-use super::{DictionaryLearning, DictionaryMethod, MiniBatchDictionaryLearning, latent};
+use super::{
+    DictionaryLearning, DictionaryMethod, MiniBatchDictionaryLearning, MiniBatchTraining,
+    SparseCoding, latent,
+};
 use crate::{Matrix, Result, Vector, check, csr::Features};
 use nalgebra::DMatrix;
 
@@ -258,10 +261,22 @@ impl MiniBatchSparsePCA {
         ridge_alpha: f64,
         shuffle: bool,
     ) -> Result<SparseProjection> {
+        self.fit_with_method(x, ridge_alpha, shuffle, DictionaryMethod::CoordinateDescent)
+    }
+
+    /// Choose the Lasso solver for both dictionary updates and the final
+    /// sparse loadings. New observations use the cached ridge encoder.
+    pub fn fit_with_method(
+        &self,
+        x: &Matrix,
+        ridge_alpha: f64,
+        shuffle: bool,
+        method: DictionaryMethod,
+    ) -> Result<SparseProjection> {
         if !ridge_alpha.is_finite() || ridge_alpha < 0. {
             return Err("expected a finite nonnegative ridge penalty");
         }
-        let axes = self.fit_axes(x, shuffle)?;
+        let axes = self.fit_axes(x, shuffle, method)?;
         let encoder = axes.encoder(ridge_alpha)?;
         Ok(SparseProjection {
             axes,
@@ -271,17 +286,23 @@ impl MiniBatchSparsePCA {
     }
 
     pub fn fit(&self, x: &Matrix) -> Result<SparseAxes> {
-        self.fit_axes(x, true)
+        self.fit_axes(x, true, DictionaryMethod::CoordinateDescent)
     }
 
-    fn fit_axes(&self, x: &Matrix, shuffle: bool) -> Result<SparseAxes> {
+    fn fit_axes(&self, x: &Matrix, shuffle: bool, method: DictionaryMethod) -> Result<SparseAxes> {
         let mean = latent::mean(x)?;
         let data = (x - &mean).reversed_axes();
-        let components = self
-            .0
-            .fit_with_shuffle(&data, shuffle)?
-            .transform(&data)?
-            .reversed_axes();
+        let options = MiniBatchTraining {
+            method,
+            shuffle,
+            ..Default::default()
+        };
+        let coding = SparseCoding {
+            algorithm: method.lasso(),
+            ..Default::default()
+        };
+        let dictionary = self.0.fit_with_options(&data, None, options)?;
+        let components = dictionary.transform_with(&data, coding)?.reversed_axes();
         SparseAxes::new(components, mean)
     }
 }

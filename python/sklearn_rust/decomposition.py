@@ -422,8 +422,10 @@ class MiniBatchSparsePCA(_Components):
 
     ``ridge_alpha`` regularizes scores only. Set it to zero for minimum-norm scores.
     ``shuffle=False`` visits features in input order after seeded initialization.
+    ``method`` selects LARS or coordinate descent for training and loadings.
     """
-    _params = ("n_components", "alpha", "ridge_alpha", "batch_size", "max_iter", "shuffle", "random_state")
+    _params = ("n_components", "alpha", "ridge_alpha", "batch_size", "max_iter", "shuffle", "method", "random_state")
+    method: Literal["lars", "cd"] = "cd"  # Instances predating this option.
     shuffle = True
     mean_: NDArray[np.float64]
     n_components_: int
@@ -435,13 +437,15 @@ class MiniBatchSparsePCA(_Components):
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
                  ridge_alpha: float = .01,
                  batch_size: int | np.integer[Any] = 3, max_iter: int | np.integer[Any] = 1000,
-                 shuffle: bool = True, random_state: _RandomState = None) -> None:
+                 shuffle: bool = True, method: Literal["lars", "cd"] = "lars",
+                 random_state: _RandomState = None) -> None:
         self.n_components = n_components
         self.alpha = alpha
         self.ridge_alpha = ridge_alpha
         self.batch_size = batch_size
         self.max_iter = max_iter
         self.shuffle = shuffle
+        self.method = method
         self.random_state = random_state
 
     def fit(self: _MiniSparsePCA, X: ArrayLike, y: object = None) -> _MiniSparsePCA:
@@ -450,7 +454,8 @@ class MiniBatchSparsePCA(_Components):
         shuffle = _batch_shuffle(self.shuffle)
         model = _native.MiniBatchSparseAxes(
             x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
-            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), self.ridge_alpha, shuffle
+            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), self.ridge_alpha, shuffle,
+            self.method
         )
         self.components_ = model.components()
         self.mean_ = model.mean()

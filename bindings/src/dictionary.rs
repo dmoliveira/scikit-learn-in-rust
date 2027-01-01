@@ -249,7 +249,7 @@ impl MiniBatchSparseAxes {
 
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, ridge_alpha=0.01, shuffle=true))]
+    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, ridge_alpha=0.01, shuffle=true, solver="cd"))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -260,6 +260,7 @@ impl MiniBatchSparseAxes {
         seed: u64,
         ridge_alpha: f64,
         shuffle: bool,
+        solver: &str,
     ) -> PyResult<Self> {
         let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
             n_components,
@@ -269,7 +270,8 @@ impl MiniBatchSparseAxes {
             seed,
         });
         let x = x.as_array().to_owned();
-        py.detach(|| cfg.fit_with_ridge_and_shuffle(&x, ridge_alpha, shuffle))
+        let solver = method(solver)?;
+        py.detach(|| cfg.fit_with_method(&x, ridge_alpha, shuffle, solver))
             .map(Self)
             .map_err(invalid)
     }

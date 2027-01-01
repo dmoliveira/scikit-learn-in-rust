@@ -570,6 +570,19 @@ fn mini_batch_ridge_changes_scores_but_keeps_loadings() -> Result<()> {
         batch_size: 2,
     });
     let axes = cfg.fit(&x)?;
+    let cd = cfg.fit_with_method(&x, 0.01, true, DictionaryMethod::CoordinateDescent)?;
+    assert_eq!(cd.components(), &axes.components);
+    let lars = cfg.fit_with_method(&x, 0.01, true, DictionaryMethod::Lars)?;
+    assert!(
+        (lars.components() - &axes.components)
+            .iter()
+            .all(|v| v.abs() < 1e-12)
+    );
+    assert!(
+        (lars.transform(&q)? - axes.transform(&q)?)
+            .iter()
+            .all(|v| v.abs() < 1e-12)
+    );
     assert_eq!(
         cfg.fit_with_ridge(&x, 0.01)?.transform(&q)?,
         axes.transform(&q)?
