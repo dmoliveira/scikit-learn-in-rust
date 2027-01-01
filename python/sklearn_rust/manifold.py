@@ -1,11 +1,13 @@
 """Graph embeddings and distance-based maps fitted in Rust."""
 from importlib.util import find_spec
+from typing import Any, Generic, Literal, Mapping, TypeVar
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from . import _native
 from ._base import _Estimator, _array, _features, _integer, _not_fitted, _seed, _unpack
+from ._row_types import _Rows
 
 
 def _metric(name, params, p=2):
@@ -80,13 +82,25 @@ def smacof(dissimilarities, *, metric=True, n_components=2, init=None, n_init=1,
     return (*result, fit.n_iter_) if return_n_iter else result
 
 
-class _NeighborhoodMap(_Estimator):
-    embedding_: NDArray[np.float64] | NDArray[np.float32]
+_Count = int | np.integer[Any]
+_Number = float | np.integer[Any] | np.floating[Any]
+_Coordinates = NDArray[np.float64] | NDArray[np.float32]
+_Input = TypeVar("_Input", bound=_Rows)
+_Output = TypeVar("_Output", bound=_Coordinates)
+_Map = TypeVar("_Map", bound="_NeighborhoodMap[Any, Any]")
+
+
+class _NeighborhoodMap(_Estimator, Generic[_Input, _Output]):
+    embedding_: _Output
+    n_components: _Count
     _supports_single = False
     _single = False
 
-    def fit(self, X, y=None):
-        rows = X if hasattr(X, "dtype") else np.asarray(X)
+    def _train(self, x: Any, k: int, single: bool) -> Any:
+        raise NotImplementedError
+
+    def fit(self: _Map, X: _Input, y: object = None) -> _Map:
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
         single = self._supports_single and rows.dtype == np.float32
         x = _features(rows)
         model = self._train(x, _integer(self.n_components, "n_components", 1), single)
@@ -98,12 +112,12 @@ class _NeighborhoodMap(_Estimator):
         self._single = single
         return self._store(model, x)
 
-    def fit_transform(self, X, y=None):
+    def fit_transform(self, X: _Input, y: object = None) -> _Output:
         return self.fit(X).embedding_
 
-    def transform(self, X):
+    def transform(self, X: _Input) -> _Output:
         model = self._fitted()
-        rows = X if hasattr(X, "dtype") else np.asarray(X)
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
         z = model.transform(_features(rows))
         return z.astype(np.float32) if self._single and rows.dtype == np.float32 else z
 
@@ -113,9 +127,13 @@ class _NeighborhoodMap(_Estimator):
         return self._prefixed_names(input_features, self.embedding_.shape[1])
 
 
-class Isomap(_NeighborhoodMap):
+class Isomap(_NeighborhoodMap[_Rows, _Coordinates]):
     """Principal coordinates of shortest paths on a neighbor graph."""
     _supports_single = True
+    dist_matrix_: _Coordinates
+    eigenvalues_: _Coordinates
+    n_connected_components_: int
+    _error: float
 
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
@@ -126,8 +144,10 @@ class Isomap(_NeighborhoodMap):
     path_method = "D"  # Older instances always used Dijkstra.
     _params = ("n_neighbors", "radius", "n_components", "metric", "p", "metric_params", "path_method")
 
-    def __init__(self, *, n_neighbors=5, radius=None, n_components=2, metric="minkowski",
-                 p=2, metric_params=None, path_method="auto"):
+    def __init__(self, *, n_neighbors: _Count | None = 5, radius: _Number | None = None,
+                 n_components: _Count = 2, metric: str = "minkowski", p: _Number = 2,
+                 metric_params: Mapping[str, _Number] | None = None,
+                 path_method: Literal["auto", "FW", "D"] = "auto") -> None:
         self.n_neighbors, self.radius, self.n_components = n_neighbors, radius, n_components
         self.path_method = path_method
         self.metric, self.p, self.metric_params = metric, p, metric_params
@@ -137,18 +157,19 @@ class Isomap(_NeighborhoodMap):
         return _native.NeighborhoodMap.isomap(x, k, _metric(self.metric, self.metric_params, self.p),
                                                (neighbors, self.radius), single, self.path_method)
 
-    def reconstruction_error(self):
+    def reconstruction_error(self) -> float:
         self._fitted()
         return self._error
 
 
-class LocallyLinearEmbedding(_NeighborhoodMap):
+class LocallyLinearEmbedding(_NeighborhoodMap[ArrayLike, NDArray[np.float64]]):
     """Local affine reconstructions with a dense alignment eigensolver."""
-    embedding_: NDArray[np.float64]
+    reconstruction_error_: float
     _params = ("n_neighbors", "n_components", "reg", "method", "hessian_tol", "modified_tol")
 
-    def __init__(self, *, n_neighbors=5, n_components=2, reg=1e-3, method="standard",
-                 hessian_tol=1e-4, modified_tol=1e-12):
+    def __init__(self, *, n_neighbors: _Count = 5, n_components: _Count = 2, reg: _Number = 1e-3,
+                 method: Literal["standard", "ltsa", "modified", "hessian"] = "standard",
+                 hessian_tol: _Number = 1e-4, modified_tol: _Number = 1e-12) -> None:
         self.n_neighbors, self.n_components, self.reg = n_neighbors, n_components, reg
         self.method, self.hessian_tol, self.modified_tol = method, hessian_tol, modified_tol
 
