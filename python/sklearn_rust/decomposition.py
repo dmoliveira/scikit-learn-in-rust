@@ -317,9 +317,16 @@ class SparsePCA(_Components):
         return self._store(model, x)
 
 
+def _batch_shuffle(value: bool) -> bool:
+    if not isinstance(value, (bool, np.bool_)):
+        raise ValueError("shuffle must be a boolean")
+    return bool(value)
+
+
 class MiniBatchDictionaryLearning(_ComponentNames):
-    """Mini-batch dictionary learning."""
-    _params = ("n_components", "alpha", "batch_size", "max_iter", "random_state")
+    """Set shuffle=False to train in row order after seeded initialization."""
+    _params = ("n_components", "alpha", "batch_size", "max_iter", "shuffle", "random_state")
+    shuffle = True
     n_components_: int
 
     if TYPE_CHECKING:
@@ -328,19 +335,21 @@ class MiniBatchDictionaryLearning(_ComponentNames):
 
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
                  batch_size: int | np.integer[Any] = 256, max_iter: int | np.integer[Any] = 1000,
-                 random_state: _RandomState = None) -> None:
+                 shuffle: bool = True, random_state: _RandomState = None) -> None:
         self.n_components = n_components
         self.alpha = alpha
         self.batch_size = batch_size
         self.max_iter = max_iter
+        self.shuffle = shuffle
         self.random_state = random_state
 
     def fit(self: _MiniDict, X: ArrayLike, y: object = None) -> _MiniDict:
         x = _array(X)
         k = x.shape[1] if self.n_components is None else _integer(self.n_components, "n_components", 1)
+        shuffle = _batch_shuffle(self.shuffle)
         model = _native.MiniBatchDict(
             x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
-            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state)
+            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), shuffle
         )
         self.components_ = model.components()
         self.n_components_ = len(self.components_)
@@ -354,8 +363,10 @@ class MiniBatchSparsePCA(_Components):
     """Learn sparse loadings in batches and cache a ridge encoder for new rows.
 
     ``ridge_alpha`` regularizes scores only. Set it to zero for minimum-norm scores.
+    ``shuffle=False`` visits features in input order after seeded initialization.
     """
-    _params = ("n_components", "alpha", "ridge_alpha", "batch_size", "max_iter", "random_state")
+    _params = ("n_components", "alpha", "ridge_alpha", "batch_size", "max_iter", "shuffle", "random_state")
+    shuffle = True
     mean_: NDArray[np.float64]
     n_components_: int
 
@@ -366,20 +377,22 @@ class MiniBatchSparsePCA(_Components):
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
                  ridge_alpha: float = .01,
                  batch_size: int | np.integer[Any] = 3, max_iter: int | np.integer[Any] = 1000,
-                 random_state: _RandomState = None) -> None:
+                 shuffle: bool = True, random_state: _RandomState = None) -> None:
         self.n_components = n_components
         self.alpha = alpha
         self.ridge_alpha = ridge_alpha
         self.batch_size = batch_size
         self.max_iter = max_iter
+        self.shuffle = shuffle
         self.random_state = random_state
 
     def fit(self: _MiniSparsePCA, X: ArrayLike, y: object = None) -> _MiniSparsePCA:
         x = _array(X)
         k = x.shape[1] if self.n_components is None else _integer(self.n_components, "n_components", 1)
+        shuffle = _batch_shuffle(self.shuffle)
         model = _native.MiniBatchSparseAxes(
             x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
-            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), self.ridge_alpha
+            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), self.ridge_alpha, shuffle
         )
         self.components_ = model.components()
         self.mean_ = model.mean()

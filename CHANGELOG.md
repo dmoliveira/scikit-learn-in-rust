@@ -373,6 +373,10 @@ Builders and `..Default::default()` keep the existing behavior.
   or Python `ridge_alpha`. Saved Python models retain the fitted encoder
   for dense and CSR queries
   ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- Disable epoch shuffling in `MiniBatchDictionaryLearning` and
+  `MiniBatchSparsePCA` to process rows and features respectively in input
+  order after seeded initialization
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Python `SparsePCA` and `MiniBatchSparsePCA` expose typed constructors,
   fitted arrays and transforms; `fit` preserves subclasses (#166).
 - Python `FastICA` and `FactorAnalysis` expose typed constructors, fitted
