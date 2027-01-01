@@ -1,8 +1,22 @@
 """Reproducible kernel approximations for dense and CSR observations."""
 import warnings
+from typing import Any, Generic, Literal, TypeVar
+
 import numpy as np
+from numpy.typing import ArrayLike, NDArray
+
 from . import _native
 from ._base import _Transformer, _features, _input_names, _integer, _seed, _unpack
+from ._row_types import _DenseOrCSR, _Rows
+
+_Count = int | np.integer[Any]
+_Real = float | np.floating[Any]
+_Seed = _Count | np.random.RandomState | None
+_Dense = NDArray[np.float32] | NDArray[np.float64]
+_Output = TypeVar("_Output", bound=_Dense)
+_Fit = TypeVar("_Fit", bound="_Map[Any]")
+_Landmark = TypeVar("_Landmark", bound="Nystroem")
+_Bands = TypeVar("_Bands", bound="AdditiveChi2Sampler")
 
 
 def _map_input(X, width=None):
@@ -12,41 +26,48 @@ def _map_input(X, width=None):
     return _features(x)
 
 
-class _Map(_Transformer):
+class _Map(_Transformer, Generic[_Output]):
     _single = False
+    _n_features_out: int
 
-    def fit(self, X, y=None):
-        if not hasattr(X, "shape"):
-            X = np.asarray(X)
-        model, attrs, single = self._fit_attributes(X)
+    def fit(self: _Fit, X: _Rows, y: object = None) -> _Fit:
+        rows: Any = X if hasattr(X, "shape") else np.asarray(X)
+        model, attrs, single = self._fit_attributes(rows)
         self.__dict__.update(attrs)
         self._single = single
-        self._n_features_out = getattr(self, "n_components", X.shape[1])
-        return self._store(model, X)
+        self._n_features_out = getattr(self, "n_components", rows.shape[1])
+        return self._store(model, rows)
 
     def _fit_attributes(self, X):
         model = self._fit_map(_features(X))
         return model, model.attributes(), False
 
-    def transform(self, X):
-        model = self._fitted()
-        if self._single and not hasattr(X, "dtype"):
-            X = np.asarray(X)
-        result = model.transform(_map_input(X, self.n_features_in_))
-        return result.astype(np.float32) if self._single and X.dtype == np.float32 else result
+    def fit_transform(self, X: _Rows, y: object = None) -> _Output:  # type: ignore[override]
+        return self.fit(X, y).transform(X)
 
-    def get_feature_names_out(self, input_features=None):
+    def transform(self, X: _Rows) -> _Output:  # type: ignore[override]
+        model = self._fitted()
+        rows: Any = np.asarray(X) if self._single and not hasattr(X, "dtype") else X
+        result = model.transform(_map_input(rows, self.n_features_in_))
+        return result.astype(np.float32) if self._single and rows.dtype == np.float32 else result
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         self._fitted()
         return self._prefixed_names(input_features, self._n_features_out)
 
 
-class Nystroem(_Map):
+class Nystroem(_Map[NDArray[np.float64]]):
     """Learn a low-rank kernel map from a seeded sample of landmark rows."""
     _sparse_input = True
     _params = ("kernel", "gamma", "coef0", "degree", "n_components", "random_state")
 
-    def __init__(self, kernel="rbf", *, gamma=None, coef0=None, degree=None,
-                 n_components=100, random_state=None):
+    component_indices_: NDArray[np.intp]
+    components_: _DenseOrCSR
+    normalization_: NDArray[np.float64]
+
+    def __init__(self, kernel: str = "rbf", *, gamma: _Real | None = None,
+                 coef0: _Real | None = None, degree: _Count | None = None,
+                 n_components: _Count = 100, random_state: _Seed = None) -> None:
         self.kernel = kernel
         self.gamma = gamma
         self.coef0 = coef0
@@ -54,8 +75,8 @@ class Nystroem(_Map):
         self.n_components = n_components
         self.random_state = random_state
 
-    def fit(self, X, y=None):
-        x = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X, dtype=np.float64)
+    def fit(self: _Landmark, X: _Rows, y: object = None) -> _Landmark:
+        x: Any = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X, dtype=np.float64)
         super().fit(x)
         self.component_indices_ = self.component_indices_.view(np.intp)
         self.components_ = x[self.component_indices_]
@@ -71,7 +92,10 @@ class Nystroem(_Map):
         return _native.Landmarks(x, m, _seed(self.random_state), opts)
 
 
-class _Fourier(_Map):
+class _Fourier(_Map[_Dense]):
+    random_weights_: _Dense
+    random_offset_: _Dense
+
     def __sklearn_tags__(self):
         tags = super().__sklearn_tags__()
         tags.transformer_tags.preserves_dtype = ["float64", "float32"]
@@ -92,7 +116,8 @@ class RBFSampler(_Fourier):
     _sparse_input = True
     _params = ("gamma", "n_components", "random_state")
 
-    def __init__(self, *, gamma=1., n_components=100, random_state=None):
+    def __init__(self, *, gamma: _Real | Literal["scale"] = 1., n_components: _Count = 100,
+                 random_state: _Seed = None) -> None:
         self.gamma = gamma
         self.n_components = n_components
         self.random_state = random_state
@@ -109,7 +134,8 @@ class SkewedChi2Sampler(_Fourier):
     """Random Fourier features in log(X + skewedness) coordinates."""
     _params = ("skewedness", "n_components", "random_state")
 
-    def __init__(self, *, skewedness=1., n_components=100, random_state=None):
+    def __init__(self, *, skewedness: _Real = 1., n_components: _Count = 100,
+                 random_state: _Seed = None) -> None:
         self.skewedness = skewedness
         self.n_components = n_components
         self.random_state = random_state
@@ -121,12 +147,16 @@ class SkewedChi2Sampler(_Fourier):
         return _native.FeatureMap.sample(x, m, _seed(self.random_state), None, self.skewedness, single)
 
 
-class PolynomialCountSketch(_Map):
+class PolynomialCountSketch(_Map[NDArray[np.float64]]):
     """Approximate a polynomial kernel by FFT convolution of signed hashes."""
     _sparse_input = True
     _params = ("gamma", "degree", "coef0", "n_components", "random_state")
 
-    def __init__(self, *, gamma=1., degree=2, coef0=0., n_components=100, random_state=None):
+    indexHash_: NDArray[np.uintp]
+    bitHash_: NDArray[np.int64]
+
+    def __init__(self, *, gamma: _Real = 1., degree: _Count = 2, coef0: _Real = 0.,
+                 n_components: _Count = 100, random_state: _Seed = None) -> None:
         self.gamma = gamma
         self.degree = degree
         self.coef0 = coef0
@@ -145,7 +175,7 @@ class AdditiveChi2Sampler(_Transformer):
     _sparse_input = True
     _params = ("sample_steps", "sample_interval")
 
-    def __init__(self, *, sample_steps=2, sample_interval=None):
+    def __init__(self, *, sample_steps: _Count = 2, sample_interval: _Real | None = None) -> None:
         self.sample_steps = sample_steps
         self.sample_interval = sample_interval
 
@@ -163,16 +193,19 @@ class AdditiveChi2Sampler(_Transformer):
             interval = (0.8, 0.5, 0.4)[steps-1]
         return _native.FeatureMap.histogram(x, steps, interval)
 
-    def fit(self, X, y=None):
+    def fit(self: _Bands, X: _Rows, y: object = None) -> _Bands:
         x = _map_input(X)
         self._map(x)
         return self._store(True, x)
 
-    def transform(self, X):
+    def fit_transform(self, X: _Rows, y: object = None) -> _DenseOrCSR:  # type: ignore[override]
+        return self.fit(X, y).transform(X)
+
+    def transform(self, X: _Rows) -> _DenseOrCSR:  # type: ignore[override]
         x = _map_input(X, getattr(self, "n_features_in_", None))
         return _unpack(self._map().transform(x))
 
-    def get_feature_names_out(self, input_features=None):
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         self._fitted()
         input_features = _input_names(self.n_features_in_, input_features)
         bands = ["sqrt"] + [f"{f}{i}" for i in range(1, self.sample_steps) for f in ("cos", "sin")]
@@ -180,9 +213,11 @@ class AdditiveChi2Sampler(_Transformer):
                           dtype=object)
 
 
-class KernelCenterer(_Map):
+class KernelCenterer(_Map[NDArray[np.float64]]):
     """Center training and test Gram matrices using the training mean."""
     _pairwise_input = True
+    K_fit_rows_: NDArray[np.float64]
+    K_fit_all_: float
 
     def _fit_map(self, x):
         return _native.FeatureMap.center(x)

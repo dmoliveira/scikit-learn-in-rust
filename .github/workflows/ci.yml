@@ -202,6 +202,7 @@ jobs:
               benchmarks/stochastic_types.py benchmarks/linear_classifier_types.py \
               benchmarks/random_projection_types.py \
               benchmarks/meta_estimator_types.py benchmarks/tree_types.py benchmarks/latent_types.py \
+              benchmarks/kernel_map_types.py \
               benchmarks/sparse_pca_types.py benchmarks/dictionary_types.py benchmarks/isotonic_types.py \
               benchmarks/discriminant_types.py benchmarks/cluster_types.py
           done
@@ -209,6 +210,7 @@ jobs:
           uv run --no-project python -I benchmarks/random_projection_types.py
           uv run --no-project python -I benchmarks/linear_classifier_types.py
           uv run --no-project python -I benchmarks/stochastic_types.py
+          uv run --no-project python -I benchmarks/kernel_map_types.py
           uv run --no-project python -I benchmarks/meta_estimator_types.py
           uv run --no-project python -I benchmarks/latent_types.py
           uv run --no-project python -I benchmarks/sparse_pca_types.py
@@ -226,6 +228,7 @@ jobs:
             benchmarks/stochastic_types.py benchmarks/linear_classifier_types.py \
             benchmarks/random_projection_types.py \
             benchmarks/ridge_types.py benchmarks/linear_regressor_types.py benchmarks/meta_estimator_types.py \
+            benchmarks/kernel_map_types.py \
             benchmarks/tree_types.py benchmarks/latent_types.py benchmarks/sparse_pca_types.py \
             benchmarks/dictionary_types.py benchmarks/isotonic_types.py benchmarks/discriminant_types.py \
             benchmarks/cluster_types.py
@@ -233,6 +236,7 @@ jobs:
           uv run --no-project python -I benchmarks/random_projection_types.py
           uv run --no-project python -I benchmarks/linear_classifier_types.py
           uv run --no-project python -I benchmarks/stochastic_types.py
+          uv run --no-project python -I benchmarks/kernel_map_types.py
           uv run --no-project python -I benchmarks/sparse_pca_types.py
           uv run --no-project python -I benchmarks/dictionary_types.py
           uv run --no-project python -I benchmarks/isotonic_types.py

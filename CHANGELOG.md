@@ -345,6 +345,9 @@ Builders and `..Default::default()` keep the existing behavior.
   chained calls. The [caller checks](benchmarks/cluster_types.py) cover
   density cuts, incremental summaries and spectral partitions
   ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).
+- Kernel approximation and centering methods now expose typed fitted
+  attributes, subclass-preserving fits, dense outputs and sparse chi-squared
+  bands ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).
 - Python `GridSearchCV` and `RandomizedSearchCV` accept `pre_dispatch` to
   bound outstanding parallel search tasks (#167).
 - Python linear and quadratic discriminant analysis expose typed
