@@ -4,9 +4,17 @@ from typing_extensions import assert_type
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse import csc_array, csr_matrix  # type: ignore[import-untyped]
-from sklearn_rust import IncrementalPCA, KernelPCA, PCA, TruncatedSVD
+from sklearn_rust import IncrementalPCA, Isomap, KernelPCA, LocallyLinearEmbedding, PCA, TruncatedSVD
 
 Coordinates = NDArray[np.float32] | NDArray[np.float64]
+
+
+class Paths(Isomap):
+    pass
+
+
+class Patches(LocallyLinearEmbedding):
+    pass
 
 
 class Topics(TruncatedSVD):
@@ -81,5 +89,27 @@ def check_projections() -> None:
     assert_type(inverse.inverse_transform(axes), Coordinates)
 
 
+def check_neighbors() -> None:
+    rows = np.random.default_rng(166).normal(size=(36, 4)).astype(np.float32)
+    graph = Paths(n_neighbors=np.int32(6), path_method="FW").fit(csr_matrix(rows))
+    assert_type(graph, Paths)
+    assert_type(graph.dist_matrix_, Coordinates)
+    assert_type(graph.eigenvalues_, Coordinates)
+    assert_type(graph.n_connected_components_, int)
+    assert_type(graph.embedding_, Coordinates)
+    assert_type(graph.reconstruction_error(), float)
+    assert_type(graph.get_feature_names_out(), NDArray[np.object_])
+    assert_type(graph.transform(csc_array(rows[:3])), Coordinates)
+    assert assert_type(graph.fit_transform(rows), Coordinates).dtype == np.float32
+    local = Patches(n_neighbors=9, method="standard", reg=np.float64(.001)).fit(rows)
+    assert_type(local, Patches)
+    assert_type(local.embedding_, NDArray[np.float64])
+    assert_type(local.reconstruction_error_, float)
+    assert_type(local.transform(rows[:3]), NDArray[np.float64])
+    assert_type(local.fit_transform(rows), NDArray[np.float64])
+    assert local.get_feature_names_out().shape == (2,)
+
+
 if __name__ == "__main__":
     check_projections()
+    check_neighbors()
