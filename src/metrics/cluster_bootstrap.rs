@@ -1,6 +1,9 @@
 use super::binary_ranking::{auc_positive, concordance};
 use crate::{Labels, Result, Vector, mt19937::Mt19937};
 
+mod mixes;
+pub use mixes::AucMixTable;
+
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod profile;
 
@@ -426,6 +429,10 @@ impl PairedAucBootstrap {
     /// # Ok::<_, sklearn_rust::Error>(())
     /// ```
     pub fn prepare_draws(&self) -> Result<AucDrawTable> {
+        self.prepare_table(None)
+    }
+
+    fn prepare_table(&self, first_credit: Option<&mut Vec<i128>>) -> Result<AucDrawTable> {
         let groups = self.keys.len();
         if groups > MAX_TABLE_GROUPS || self.first.rows.len() > MAX_TABLE_WORK / groups {
             return Err(
@@ -434,6 +441,9 @@ impl PairedAucBootstrap {
         }
         let mut pairs = vec![0; groups * groups];
         let negative = self.first.add_pair_counts(groups, 1, &mut pairs);
+        if let Some(first) = first_credit {
+            first.clone_from(&pairs);
+        }
         self.second.add_pair_counts(groups, -1, &mut pairs);
         let classes = self
             .sizes

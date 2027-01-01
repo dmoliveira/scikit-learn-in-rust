@@ -60,8 +60,8 @@ pub mod native {
     pub use super::class_scores::{ClassScore, precision_recall_fscore_support};
     pub use super::classification_stats::ClassificationStats;
     pub use super::cluster_bootstrap::{
-        AucBootstrapReport, AucDrawTable, AucGroupPair, AucPairPartition, PairedAucBootstrap,
-        PairedAucDecomposition, group_bootstrap_draws,
+        AucBootstrapReport, AucDrawTable, AucGroupPair, AucMixTable, AucPairPartition,
+        PairedAucBootstrap, PairedAucDecomposition, group_bootstrap_draws,
     };
     pub use super::decision_cost::{
         DecisionCostCutoff, DecisionCostReport, DecisionScoreOrder, ranked_decision_costs,
