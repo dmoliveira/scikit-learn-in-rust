@@ -654,6 +654,9 @@ Builders and `..Default::default()` keep the existing behavior.
 - `RidgeStats::solve_standardized` fits with training-only scales from merged
   statistics and returns a model in original units
   ([#1013](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1013)).
+- Penalize correlated feature directions with `RidgeStats::solve_with_factor`.
+  Reuse centered training statistics and predict with the original features
+  ([#1086](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1086)).
 - `LinearRegression` and `Ridge` keep constant CSR columns centered,
   preserve fractional means after a large translation, and retain rows
   whose relative weight underflows before taking its square root
