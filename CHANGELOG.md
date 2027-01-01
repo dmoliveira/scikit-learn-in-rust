@@ -504,6 +504,8 @@ Builders and `..Default::default()` keep the existing behavior.
   require an unrepresentable dense workspace. Python raises `ValueError`
   and preserves the previous model
   ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
+- Type `KernelPCA` and `IncrementalPCA` constructor options for strict callers
+  ([#166](https://github.com/dmoliveira/scikit-learn-in-rust/issues/166)).
 - Preserve float32 axes and statistics for `PCA` and `TruncatedSVD` and return
   float32 scores when both fit and query use float32. Rust callers can use
   `Projection::into_f32_basis` ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
