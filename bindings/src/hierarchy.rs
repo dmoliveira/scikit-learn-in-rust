@@ -141,6 +141,7 @@ pub struct SummaryTree(BirchClusters);
 #[pymethods]
 impl SummaryTree {
     #[new]
+    #[pyo3(signature = (x, threshold, branching_factor, n_clusters, compute_labels, single=false))]
     fn new(
         py: Python<'_>,
         x: &Input,
@@ -148,6 +149,7 @@ impl SummaryTree {
         branching_factor: usize,
         n_clusters: Option<usize>,
         compute_labels: bool,
+        single: bool,
     ) -> PyResult<Self> {
         let cfg = Birch {
             threshold,
@@ -155,7 +157,15 @@ impl SummaryTree {
             n_clusters,
             compute_labels,
         };
-        py.detach(|| cfg.fit(x.view())).map(Self).map_err(invalid)
+        py.detach(|| {
+            if single {
+                cfg.fit_f32_centers(x.view())
+            } else {
+                cfg.fit(x.view())
+            }
+        })
+        .map(Self)
+        .map_err(invalid)
     }
     fn update(
         &mut self,

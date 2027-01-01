@@ -10,6 +10,24 @@ from sklearn.metrics import pairwise_distances
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_matrix])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_birch_first_batch_precision_and_delayed_grouping(make, dtype):
+    x = np.random.default_rng(162).normal(size=(42, 3))
+    fit = rust.Birch(n_clusters=None, threshold=.8).partial_fit(make(x[:25].astype(dtype)))
+    fit.partial_fit(make(x[25:].astype(np.float64 if dtype == np.float32 else np.float32)))
+    fit.set_params(n_clusters=3).partial_fit()
+    assert fit.subcluster_centers_.dtype == dtype
+    for t in (np.float32, np.float64):
+        q = (x[:6] + .01).astype(t)
+        expected = np.linalg.norm(q.astype(float)[:, None] - fit.subcluster_centers_, axis=-1)
+        actual = fit.transform(make(q))
+        assert actual.dtype == np.result_type(t, dtype)
+        assert_allclose(actual, expected, atol=1e-12)
+        assert_array_equal(fit.predict(make(q)), fit.subcluster_labels_[expected.argmin(axis=1)])
+    assert fit.fit_transform(make(x.astype(np.float32))).dtype == np.float32
+
+
 def test_average_linkage_strict_cut_and_translated_birch_radius():
     x = np.array([[0.], [0.], [0.], [7.]])
     tree = rust.AgglomerativeClustering(
