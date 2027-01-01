@@ -15,7 +15,7 @@ fn oracle(a: &Vector, b: &Vector, ids: &[usize], drop: Option<usize>) -> MeanLos
         reference_mean: x / rows as f64,
         candidate_mean: y / rows as f64,
         gain: (x - y) / rows as f64,
-        relative_gain: (x != 0.).then(|| (x - y) / x),
+        relative_gain: if x == 0. { None } else { Some((x - y) / x) },
     }
 }
 
