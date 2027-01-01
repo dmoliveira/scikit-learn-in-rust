@@ -10,6 +10,41 @@ from sklearn.exceptions import NotFittedError
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("loss,alpha", [("absolute_error", .9), ("quantile", .25), ("quantile", .75)])
+@pytest.mark.parametrize("weighted", [False, True])
+def test_boosting_quantile_stages_and_recovery(loss, alpha, weighted, restore):
+    x = np.arange(16.).reshape(-1, 1)
+    y = x[:, 0] ** 2
+    w = np.tile([1., 2., 0., 3.], 4) if weighted else None
+    opts = dict(loss=loss, alpha=alpha, max_depth=1, n_estimators=4,
+                learning_rate=.25, random_state=11)
+    ref = ensemble.GradientBoostingRegressor(**opts).fit(x, y, sample_weight=w)
+    model = clone(rust.GradientBoostingRegressor(**opts)).fit(sparse.csr_matrix(x), y, sample_weight=w)
+    fit = restore(model)
+    query = x + .1
+    assert_allclose(fit.train_score_, ref.train_score_)
+    assert_allclose(list(fit.staged_predict(query)), list(ref.staged_predict(query)))
+    assert_allclose(fit.predict(sparse.csr_matrix(query)), ref.predict(query))
+    with pytest.raises(ValueError, match="alpha"):
+        fit.set_params(alpha=1.).fit(x, y)
+    assert_allclose(fit.predict(query), ref.predict(query))
+    assert "alpha" not in rust.GradientBoostingClassifier().get_params()
+
+
+def test_subsampled_pinball_loss_uses_in_bag_rows_only():
+    x = np.zeros((12, 1))
+    y = np.arange(1., 13.)
+    model = rust.GradientBoostingRegressor(loss="quantile", alpha=.25, init="zero",
+                                          subsample=.1, learning_rate=1., n_estimators=1,
+                                          random_state=3).fit(x, y)
+    prediction = model.predict(x)
+    assert prediction[0] in y
+    assert model.train_score_[0] == 0.
+    residual = y - prediction
+    cost = np.maximum(.25 * residual, -.75 * residual)
+    assert_allclose(model.oob_score_, cost.sum() / 11)
+
+
 @pytest.mark.parametrize("classes", [0, 2, 3])
 @pytest.mark.parametrize("compressed", [False, True])
 def test_restored_boosting_uses_fitted_stages_and_rate(restore, classes, compressed):

@@ -84,19 +84,28 @@ impl Boost {
             .map_err(invalid)
     }
     #[staticmethod]
+    #[pyo3(signature = (x, y, settings, w, loss="squared_error", alpha=0.9))]
     fn regressor(
         py: Python<'_>,
         x: &Input,
         y: Y<'_>,
         settings: Settings,
         w: Option<Y<'_>>,
+        loss: &str,
+        alpha: f64,
     ) -> PyResult<Self> {
+        let objective = match loss {
+            "squared_error" => BoostingRegressionLoss::SquaredError,
+            "absolute_error" => BoostingRegressionLoss::AbsoluteError,
+            "quantile" => BoostingRegressionLoss::Quantile(alpha),
+            _ => return Err(invalid("unsupported regression loss")),
+        };
         let cfg = GradientBoostingRegressor {
             options: options(settings),
         };
         let y = y.as_array().to_owned();
-        let w = tree::weights(w, y.len());
-        py.detach(|| cfg.fit_with_sample_weight(x.view(), &y, &w))
+        let w = w.map(|weights| weights.as_array().to_owned());
+        py.detach(|| cfg.fit_with_loss(x.view(), &y, w.as_ref(), objective))
             .map(|m| Self(Model::Number(m)))
             .map_err(invalid)
     }

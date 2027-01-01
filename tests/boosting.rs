@@ -5,6 +5,30 @@ use sklearn_rust::{
 };
 
 #[test]
+fn absolute_and_pinball_steps_use_in_bag_residual_quantiles() -> Result<()> {
+    use BoostingRegressionLoss::{AbsoluteError, Quantile};
+    let x = array![[0.], [1.], [2.], [3.]];
+    let y = array![0., 1., 3., 5.];
+    let cfg = GradientBoostingRegressor::new()
+        .with_n_estimators(1)
+        .with_learning_rate(1.)
+        .with_max_depth(Some(1));
+    let rows = Features::from(&x).to_csr()?;
+    for (loss, scale) in [(AbsoluteError, 1.), (Quantile(0.5), 0.5)] {
+        let plain = cfg.fit_with_loss(&x, &y, None, loss)?;
+        assert_eq!(plain.predict(&rows)?, array![0., 0., 3., 3.]);
+        assert_eq!(plain.train_score, array![0.75 * scale]);
+        let weighted = cfg.fit_with_loss(&rows, &y, Some(&Vector::ones(4)), loss)?;
+        assert_eq!(weighted.predict(&x)?, array![0., 3., 3., 3.]);
+        assert_eq!(weighted.train_score, array![scale]);
+    }
+    for q in [0., 1., f64::NAN] {
+        assert!(cfg.fit_with_loss(&x, &y, None, Quantile(q)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn stage_losses_keep_their_scale_when_weighted_products_overflow_or_underflow() -> Result<()> {
     let x = array![[0.], [1.], [2.], [3.]];
     let rows = Features::from(&x).to_csr()?;

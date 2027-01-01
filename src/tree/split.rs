@@ -132,6 +132,48 @@ impl Objective for Target<'_> {
     }
 }
 
+/// Two-valued negative gradients for absolute and pinball boosting.
+/// Keep the two masses separately: subtracting centered moments can break
+/// a gain tie between mirror-image splits.
+#[derive(Clone, Copy)]
+pub(super) struct PinballGradient<'a> {
+    pub values: &'a Vector,
+    pub high: f64,
+    pub span: f64,
+}
+
+impl Objective for PinballGradient<'_> {
+    fn rows(self) -> Result<usize> {
+        Ok(self.values.len())
+    }
+    fn empty(self, first: usize) -> Stats {
+        Stats::new(0, first)
+    }
+    fn add(self, stats: &mut Stats, i: usize, w: f64) {
+        stats.mass += w;
+        if self.values[i] > 0. {
+            stats.sum += w;
+        } else {
+            stats.moment += w;
+        }
+    }
+    fn loss(self, stats: &Stats) -> f64 {
+        // Weighted SSE = span² * positive_mass * negative_mass / mass.
+        let small = stats.sum.min(stats.moment);
+        let large = stats.sum.max(stats.moment);
+        small * (large / stats.mass) * self.span * self.span
+    }
+    fn prediction(self, stats: Stats) -> Vector {
+        Vector::from_vec(vec![self.high - self.span * (stats.moment / stats.mass)])
+    }
+    fn pure(self, stats: &Stats) -> bool {
+        stats.sum == 0. || stats.moment == 0.
+    }
+    fn classification(self) -> Option<(Criterion, usize)> {
+        None
+    }
+}
+
 // Measure how far each child's class probabilities move from the pooled
 // probabilities. Both contributions vanish for identical distributions.
 // Gini uses squared distance; entropy uses KL divergence in bits. The
