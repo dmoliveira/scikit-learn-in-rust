@@ -56,14 +56,18 @@ class _Map(_Transformer, Generic[_Output]):
         return self._prefixed_names(input_features, self._n_features_out)
 
 
-class Nystroem(_Map[NDArray[np.float64]]):
-    """Learn a low-rank kernel map from a seeded sample of landmark rows."""
+class Nystroem(_Map[_Dense]):
+    """Learn a low-rank kernel map from a seeded sample of landmark rows.
+
+    Float32 fits and queries preserve float32 output except for the Laplacian
+    kernel, which uses float64 normalization and output.
+    """
     _sparse_input = True
     _params = ("kernel", "gamma", "coef0", "degree", "n_components", "random_state")
 
     component_indices_: NDArray[np.intp]
     components_: _DenseOrCSR
-    normalization_: NDArray[np.float64]
+    normalization_: _Dense
 
     def __init__(self, kernel: str = "rbf", *, gamma: _Real | None = None,
                  coef0: _Real | None = None, degree: _Count | None = None,
@@ -75,8 +79,16 @@ class Nystroem(_Map[NDArray[np.float64]]):
         self.n_components = n_components
         self.random_state = random_state
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        if self.kernel != "laplacian":
+            tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
     def fit(self: _Landmark, X: _Rows, y: object = None) -> _Landmark:
-        x: Any = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X, dtype=np.float64)
+        x: Any = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X)
+        if not hasattr(x, "tocsr") and x.dtype != np.float32:
+            x = np.asarray(x, dtype=np.float64)
         super().fit(x)
         self.component_indices_ = self.component_indices_.view(np.intp)
         self.components_ = x[self.component_indices_]
@@ -85,11 +97,17 @@ class Nystroem(_Map[NDArray[np.float64]]):
             warnings.warn("n_components exceeds training size; using all rows", stacklevel=2)
         return self
 
-    def _fit_map(self, x):
+    def _fit_attributes(self, X):
+        single = X.dtype == np.float32 and self.kernel != "laplacian"
+        x = _features(X)
         m = _integer(self.n_components, "n_components", 1)
         degree = 3 if self.degree is None else _integer(self.degree, "degree", 0)
         opts = (self.kernel, self.gamma, degree, 1. if self.coef0 is None else self.coef0)
-        return _native.Landmarks(x, m, _seed(self.random_state), opts)
+        model = _native.Landmarks(x, m, _seed(self.random_state), opts, single)
+        attrs = model.attributes()
+        if single:
+            attrs["normalization_"] = attrs["normalization_"].astype(np.float32)
+        return model, attrs, single
 
 
 class _Fourier(_Map[_Dense]):

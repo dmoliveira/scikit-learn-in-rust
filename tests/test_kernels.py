@@ -189,6 +189,34 @@ def test_cross_kernels_including_mixed_inputs(rows, metric):
             assert_allclose(rust.metrics.pairwise_kernels(a, b, **options), expected, atol=1e-13)
 
 
+@pytest.mark.parametrize("kernel", ["rbf", "laplacian", "linear", "cosine", "polynomial", "chi2"])
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_matrix])
+def test_landmark_precision_and_refits(kernel, make):
+    x = np.random.default_rng(162).uniform(.1, 1., (31, 13)).astype(np.float32)
+    q = x[::3].copy()
+    opts = dict(kernel=kernel, n_components=5, random_state=33)
+    model = rust.Nystroem(**opts).fit(make(x))
+    ref = maps.Nystroem(**opts).fit(x)
+    assert model.components_.dtype == ref.components_.dtype == np.float32
+    assert model.normalization_.dtype == ref.normalization_.dtype
+    assert ("float32" in get_tags(model).transformer_tags.preserves_dtype) == (kernel != "laplacian")
+    assert_array_equal(model.component_indices_, ref.component_indices_)
+    assert_allclose(model.normalization_, ref.normalization_, atol=2e-5, rtol=2e-5)
+    for dtype in (np.float32, np.float64):
+        query = q.astype(dtype)
+        expected = ref.transform(query)
+        actual = model.transform(make(query))
+        assert actual.dtype == expected.dtype
+        assert_allclose(actual, expected, atol=2e-5, rtol=2e-5)
+        assert_array_equal(pickle.loads(pickle.dumps(model)).transform(make(query)), actual)
+    before = model.transform(q)
+    with pytest.raises(ValueError):
+        model.fit(np.full(x.shape, np.nan))
+    assert_array_equal(model.transform(q), before)
+    model.fit(make(x.astype(np.float64)))
+    assert model.normalization_.dtype == model.transform(q).dtype == np.float64
+
+
 @pytest.mark.parametrize("kernel", ["rbf", "laplacian", "polynomial", "sigmoid", "chi2"])
 def test_landmark_projection_matches_svd(rows, kernel):
     x, q = rows

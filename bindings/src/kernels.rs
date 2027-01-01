@@ -226,13 +226,30 @@ impl Landmarks {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: &Input, m: usize, seed: u32, options: Options) -> PyResult<Self> {
+    #[pyo3(signature = (x, m, seed, options, single=false))]
+    fn new(
+        py: Python<'_>,
+        x: &Input,
+        m: usize,
+        seed: u32,
+        options: Options,
+        single: bool,
+    ) -> PyResult<Self> {
         let cfg = Nystroem {
             components: m,
             seed,
             kernel: kernel(options, x.view().shape().1)?,
         };
-        py.detach(|| cfg.fit(x.view())).map(Self).map_err(invalid)
+        py.detach(|| {
+            let map = cfg.fit(x.view())?;
+            if single {
+                map.into_f32_normalization()
+            } else {
+                Ok(map)
+            }
+        })
+        .map(Self)
+        .map_err(invalid)
     }
 
     fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
