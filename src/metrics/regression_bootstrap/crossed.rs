@@ -133,18 +133,10 @@ impl CrossedPairedRegressionBootstrap {
     }
 
     fn without(&self, omitted: &Totals) -> Result<Option<RegressionChange>> {
-        let rows = self.total.rows - omitted.rows;
-        if rows == 0 {
+        if self.total.rows == omitted.rows {
             return Ok(None);
         }
-        let retained = Totals {
-            rows,
-            absolute_gap: &self.total.absolute_gap - &omitted.absolute_gap,
-            squared: [
-                &self.total.squared[0] - &omitted.squared[0],
-                &self.total.squared[1] - &omitted.squared[1],
-            ],
-        };
+        let retained = self.total.without(omitted);
         retained.change(self.unit).map(Some)
     }
 
