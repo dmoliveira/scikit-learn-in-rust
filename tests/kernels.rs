@@ -236,6 +236,13 @@ fn all_landmarks_reconstruct_the_rbf_kernel() -> Result<()> {
             .sum()
             < 1e-11
     );
+    let rounded = fit.normalization.mapv(|v| f64::from(v as f32));
+    let single = fit.into_f32_normalization()?;
+    assert_eq!(single.normalization, rounded);
+    let expected = kernel.matrix(&x, single.components())?.dot(&rounded);
+    for actual in [single.transform(&x)?, single.transform(&sparse)?] {
+        assert!((&actual - &expected).iter().all(|v| v.abs() < 1e-14));
+    }
     Ok(())
 }
 

@@ -121,6 +121,14 @@ impl Nystroem {
 }
 
 impl LandmarkMap {
+    /// Round the fitted whitening coefficients to float32, retaining the
+    /// original landmarks and float64 kernel evaluation and accumulation.
+    pub fn into_f32_normalization(mut self) -> Result<Self> {
+        self.normalization.mapv_inplace(|v| f64::from(v as f32));
+        check(&self.normalization, self.component_indices.len())?;
+        Ok(self)
+    }
+
     pub fn components(&self) -> Features<'_> {
         self.basis.view().unwrap()
     }

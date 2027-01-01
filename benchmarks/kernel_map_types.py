@@ -33,8 +33,9 @@ def check_maps() -> None:
     basis = Nystroem(kernel="linear", n_components=4, random_state=11).fit(sparse)
     assert_type(basis, Nystroem)
     assert_type(basis.component_indices_, NDArray[np.intp])
-    assert_type(basis.normalization_, NDArray[np.float64])
-    assert_type(basis.transform(x), NDArray[np.float64])
+    assert_type(basis.normalization_, NDArray[np.float32] | NDArray[np.float64])
+    projected = assert_type(basis.transform(x), NDArray[np.float32] | NDArray[np.float64])
+    assert projected.dtype == basis.normalization_.dtype == np.float32
     center = KernelCenterer().fit(x)
     assert_type(center.K_fit_all_, float)
     assert_type(center.fit_transform(x), NDArray[np.float64])
