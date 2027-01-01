@@ -329,8 +329,9 @@ class MiniBatchDictionaryLearning(_ComponentNames):
     Set ``shuffle=False`` for input order. Extra initial atoms are ignored;
     missing atoms start at zero and unused atoms are resampled from the batch.
 
-    Coding new rows defaults to ``lasso_cd`` with the fitted penalty.
-    Set ``transform_algorithm="omp"`` for orthogonal matching pursuit.
+    Coding new rows defaults to orthogonal matching pursuit. Select
+    ``transform_algorithm="lasso_cd"`` to use the previous coordinate descent
+    behavior with the fitted penalty.
     ``split_sign`` returns the positive part followed by the negative magnitude.
     """
     _params = ("n_components", "alpha", "batch_size", "max_iter", "shuffle", "dict_init", "random_state",
@@ -338,7 +339,7 @@ class MiniBatchDictionaryLearning(_ComponentNames):
                "transform_max_iter", "split_sign")
     shuffle = True
     dict_init: ArrayLike | None = None
-    transform_algorithm: _CodingAlgorithm = "lasso_cd"
+    transform_algorithm: _CodingAlgorithm = "lasso_cd"  # Instances predating this option.
     transform_n_nonzero_coefs: int | np.integer[Any] | None = None
     transform_alpha: float | None = None
     transform_max_iter: int | np.integer[Any] = 1000
@@ -352,7 +353,7 @@ class MiniBatchDictionaryLearning(_ComponentNames):
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
                  batch_size: int | np.integer[Any] = 256, max_iter: int | np.integer[Any] = 1000,
                  shuffle: bool = True, dict_init: ArrayLike | None = None,
-                 transform_algorithm: _CodingAlgorithm = "lasso_cd",
+                 transform_algorithm: _CodingAlgorithm = "omp",
                  transform_n_nonzero_coefs: int | np.integer[Any] | None = None,
                  transform_alpha: float | None = None, split_sign: bool = False,
                  transform_max_iter: int | np.integer[Any] = 1000,

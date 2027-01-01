@@ -16,6 +16,9 @@ def test_minibatch_coding_after_fit(algorithm):
     x, q = rng.normal(size=(33, 9)), rng.normal(size=(6, 9))
     model = rust.MiniBatchDictionaryLearning(4, alpha=.23, max_iter=2, random_state=42).fit(x)
     atoms = model.components_.copy()
+    assert_array_equal(model.transform(q), rust.SparseCoder(atoms).transform(q))
+    del model.transform_algorithm
+    assert model.transform_algorithm == "lasso_cd"
     original = model.transform(q)
     opts = dict(transform_algorithm=algorithm, transform_alpha=.15,
                 transform_n_nonzero_coefs=2, transform_max_iter=50)
@@ -76,7 +79,8 @@ def test_minibatch_order_and_failed_refit(cls):
     assert_array_equal(original, x)
     if cls is rust.MiniBatchSparsePCA:
         data = (x - ordered.mean_).T
-        dictionary = rust.MiniBatchDictionaryLearning(shuffle=False, **opts).fit(data)
+        dictionary = rust.MiniBatchDictionaryLearning(
+            shuffle=False, transform_algorithm="lasso_cd", **opts).fit(data)
         components = dictionary.transform(data).T
         peaks = components[np.arange(3), np.argmax(abs(components), axis=1)]
         scale = np.copysign(np.linalg.norm(components, axis=1), peaks)
