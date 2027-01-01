@@ -7,6 +7,28 @@ use sklearn_rust::{
 };
 
 #[test]
+fn document_frequencies_ignore_stored_zeros_and_repeated_counts() -> Result<()> {
+    use sklearn_rust::csr::CsrMatrix;
+    let counts = CsrMatrix::new(
+        (3, 4),
+        vec![0, 2, 2, 5],
+        vec![0, 1, 0, 2, 3],
+        vec![9., -0., 1., 0.5, 0.],
+    )?;
+    let expected = array![2., 0., 1., 0.];
+    assert_eq!(TfidfTransformer::document_frequencies(&counts)?, expected);
+    assert_eq!(
+        TfidfTransformer::document_frequencies(&counts.to_dense())?,
+        expected
+    );
+    assert!(TfidfTransformer::document_frequencies(&array![[-1., 0.]]).is_err());
+    let huge = CsrMatrix::new((1, usize::MAX), vec![0, 0], vec![], vec![])?;
+    assert!(TfidfTransformer::document_frequencies(&huge).is_err());
+    assert!(TfidfTransformer::fit(&huge).is_err());
+    Ok(())
+}
+
+#[test]
 fn inclusive_document_bounds_use_all_rows_and_remap_counts_in_place() -> Result<()> {
     let opts = HashingOptions::default();
     let mut train = VocabularyBuilder::new(None, false, true)?;

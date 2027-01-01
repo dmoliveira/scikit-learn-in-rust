@@ -186,8 +186,30 @@ impl Tfidf {
     }
 
     #[new]
-    fn new(py: Python<'_>, x: &Input, options: Weighting<'_>) -> PyResult<Self> {
+    #[pyo3(signature = (x, options, single=None))]
+    fn new(
+        py: Python<'_>,
+        x: &Input,
+        options: Weighting<'_>,
+        single: Option<Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
         let options = weighting(options)?;
+        if let Some(calc) = single.filter(|_| options.use_idf) {
+            let (rows, width) = x.view().shape();
+            let df = py
+                .detach(|| TfidfTransformer::document_frequencies(x.view()))
+                .map_err(invalid)?;
+            let weights = calc
+                .call1((rows, df.into_pyarray(py), options.smooth_idf))?
+                .extract()?;
+            return TfidfTransformer::from_idf(
+                width,
+                options,
+                sklearn_rust::Vector::from_vec(weights),
+            )
+            .map(Self)
+            .map_err(invalid);
+        }
         py.detach(|| TfidfTransformer::fit_with_options(x.view(), options))
             .map(Self)
             .map_err(invalid)
