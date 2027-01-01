@@ -331,6 +331,9 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Changed
 
+- Python random projections preserve subclasses through `fit` and expose
+  typed dense and sparse results. The [caller checks](benchmarks/random_projection_types.py)
+  cover float32 maps, CSR coordinates and inverse transforms (#166).
 - Python cluster estimators expose typed constructors, fitted arrays and
   chained calls. The [caller checks](benchmarks/cluster_types.py) cover
   density cuts, incremental summaries and spectral partitions
