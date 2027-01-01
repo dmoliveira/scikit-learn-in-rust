@@ -5,7 +5,7 @@ use super::{
     LinearModel,
     active::{Active, Design},
 };
-use crate::{Matrix, Result, Vector, csr::Features};
+use crate::{Matrix, Result, Vector, csr::Features, mt19937::Mt19937};
 use std::ops::Deref;
 
 #[derive(Clone, Copy, Debug)]
@@ -150,6 +150,18 @@ impl Lars {
         }
         .path(x.into(), y, false, 0.)
     }
+
+    /// Fit after adding seeded uniform noise to the targets before centering.
+    /// See [`LarsOptions::path_with_jitter`] for the noise convention.
+    pub fn fit_with_jitter<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        jitter: f64,
+        seed: u32,
+    ) -> Result<LarsPath> {
+        self.fit(x, &jittered(y, jitter, seed)?)
+    }
 }
 
 impl LassoLars {
@@ -175,6 +187,28 @@ impl LassoLars {
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, y: &Vector) -> Result<LarsPath> {
         self.options.path(x.into(), y, true, self.alpha)
     }
+
+    /// Fit with the same target perturbation as [`Lars::fit_with_jitter`].
+    pub fn fit_with_jitter<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        jitter: f64,
+        seed: u32,
+    ) -> Result<LarsPath> {
+        self.options
+            .path_with_jitter(x.into(), y, true, self.alpha, jitter, seed)
+    }
+}
+
+fn jittered(y: &Vector, jitter: f64, seed: u32) -> Result<Vector> {
+    if !jitter.is_finite() || jitter < 0. {
+        return Err("expected finite nonnegative jitter");
+    }
+    let mut rng = Mt19937::new(seed);
+    Ok(Vector::from_iter(
+        y.iter().map(|&v| v + jitter * rng.uniform()),
+    ))
 }
 
 #[derive(Clone, Copy)]
@@ -280,6 +314,22 @@ impl LarsOptions {
             out[i] = w;
         }
         Ok(out)
+    }
+
+    /// Add `jitter * U` to each target in row order before tracing the path.
+    /// `U` is uniform on `[0, 1)` from the NumPy RandomState-compatible stream.
+    /// Jitter must be finite and nonnegative. Reusing a seed for several
+    /// target columns gives each row the same perturbation across columns.
+    pub fn path_with_jitter(
+        self,
+        x: Features<'_>,
+        y: &Vector,
+        lasso: bool,
+        alpha: f64,
+        jitter: f64,
+        seed: u32,
+    ) -> Result<LarsPath> {
+        self.path(x, &jittered(y, jitter, seed)?, lasso, alpha)
     }
 
     /// Trace a LAR (`lasso = false`) or Lasso path down to `alpha`.

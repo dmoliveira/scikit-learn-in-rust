@@ -87,6 +87,7 @@ pub struct Angle(LarsPath);
 #[pymethods]
 impl Angle {
     #[new]
+    #[pyo3(signature = (x, y, settings, lasso, alpha, jitter=None))]
     fn new(
         py: Python<'_>,
         x: &Input,
@@ -94,11 +95,17 @@ impl Angle {
         settings: Options,
         lasso: bool,
         alpha: f64,
+        jitter: Option<(f64, u32)>,
     ) -> PyResult<Self> {
         let y = y.as_array().to_owned();
-        py.detach(|| options(settings).path(x.view(), &y, lasso, alpha))
-            .map(Self)
-            .map_err(invalid)
+        py.detach(|| match jitter {
+            Some((scale, seed)) => {
+                options(settings).path_with_jitter(x.view(), &y, lasso, alpha, scale, seed)
+            }
+            None => options(settings).path(x.view(), &y, lasso, alpha),
+        })
+        .map(Self)
+        .map_err(invalid)
     }
 
     #[staticmethod]

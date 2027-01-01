@@ -28,6 +28,56 @@ fn samples() -> (Matrix, Vector) {
 }
 
 #[test]
+fn seeded_response_jitter_matches_explicit_noise_before_centering() -> Result<()> {
+    let x = array![
+        [1., 2.],
+        [2., -1.],
+        [0., 1.],
+        [-1., 3.],
+        [1., 0.],
+        [0., -2.]
+    ];
+    let csr = Features::from(&x).to_csr()?;
+    let y = array![1., 1., -1., 2., 2., -1.];
+    // NumPy RandomState(11).uniform(0, 0.125, 6).
+    let perturbed = &y
+        + &array![
+            0.02253371110959615,
+            0.002434405185953073,
+            0.057902315812293076,
+            0.09061674114901848,
+            0.05252545057346593,
+            0.0606783872709728
+        ];
+    for features in [Features::from(&x), Features::from(&csr)] {
+        let lar = Lars::new();
+        let lasso = LassoLars::new().with_alpha(0.05);
+        for (fit, expected) in [
+            (
+                lar.fit_with_jitter(features, &y, 0.125, 11)?,
+                lar.fit(features, &perturbed)?,
+            ),
+            (
+                lasso.fit_with_jitter(features, &y, 0.125, 11)?,
+                lasso.fit(features, &perturbed)?,
+            ),
+        ] {
+            assert_eq!(fit.coefficients(), expected.coefficients());
+            assert_eq!(fit.alphas, expected.alphas);
+            assert_eq!(fit.intercept, expected.intercept);
+        }
+        assert_eq!(
+            lar.fit_with_jitter(features, &y, 0., 7)?.coef,
+            lar.fit(features, &y)?.coef
+        );
+        for bad in [f64::NAN, f64::INFINITY, -1.] {
+            assert!(lasso.fit_with_jitter(features, &y, bad, 0).is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn drop_first_feature_then_reenter_with_opposite_sign() -> Result<()> {
     // Gram / n = [[5,2],[2,1]]; Xᵀy / n = [1,.8]. The first slope
     // crosses zero at α=.6, then enters again at α=.2.
