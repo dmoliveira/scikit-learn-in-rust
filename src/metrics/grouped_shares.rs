@@ -38,7 +38,11 @@ pub struct GroupedPredictionShares {
 impl GroupedPredictionShares {
     /// Fraction of repeated groups with disagreement, undefined for all singletons.
     pub fn mixed_fraction(&self) -> Option<f64> {
-        (self.repeated_groups > 0).then(|| self.mixed_groups as f64 / self.repeated_groups as f64)
+        if self.repeated_groups == 0 {
+            None
+        } else {
+            Some(self.mixed_groups as f64 / self.repeated_groups as f64)
+        }
     }
 }
 
