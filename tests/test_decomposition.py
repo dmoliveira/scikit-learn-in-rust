@@ -10,6 +10,33 @@ from sklearn.datasets import load_digits
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("cls", [rust.MiniBatchDictionaryLearning, rust.MiniBatchSparsePCA])
+def test_minibatch_order_and_failed_refit(cls):
+    x = np.random.default_rng(72).normal(size=(19, 11))
+    original = x.copy()
+    opts = dict(n_components=3, batch_size=4, max_iter=3, alpha=.2, random_state=11)
+    default = cls(**opts).fit(x)
+    assert_array_equal(default.components_, cls(shuffle=True, **opts).fit(x).components_)
+    ordered = cls(shuffle=False, **opts).fit(x)
+    assert not np.allclose(default.components_, ordered.components_)
+    assert_array_equal(ordered.components_, clone(ordered).fit(x).components_)
+    assert_array_equal(original, x)
+    if cls is rust.MiniBatchSparsePCA:
+        data = (x - ordered.mean_).T
+        dictionary = rust.MiniBatchDictionaryLearning(shuffle=False, **opts).fit(data)
+        components = dictionary.transform(data).T
+        peaks = components[np.arange(3), np.argmax(abs(components), axis=1)]
+        scale = np.copysign(np.linalg.norm(components, axis=1), peaks)
+        assert_allclose(ordered.components_, components / scale[:, None], atol=1e-12)
+    expected = ordered.transform(x)
+    for bad in (0, 1, "false", None):
+        with pytest.raises(ValueError, match="shuffle"):
+            ordered.set_params(shuffle=bad).fit(x)
+        assert_array_equal(ordered.transform(x), expected)
+    del ordered.shuffle
+    assert clone(ordered).shuffle is True
+
+
 @pytest.mark.parametrize("kernel", ["linear", "rbf", "poly", "cosine", "precomputed"])
 def test_kernel_pca_centering_and_reconstruction(kernel):
     from sklearn.metrics.pairwise import rbf_kernel

@@ -246,10 +246,22 @@ impl MiniBatchSparsePCA {
     /// `0.01` matches [`SparseAxes::transform`]. Mini-batch fits do not record
     /// an objective history, so [`SparseProjection::n_iter`] returns zero.
     pub fn fit_with_ridge(&self, x: &Matrix, ridge_alpha: f64) -> Result<SparseProjection> {
+        self.fit_with_ridge_and_shuffle(x, ridge_alpha, true)
+    }
+
+    /// Fit a cached encoder with control over the training order. The
+    /// dictionary learns from transposed centered rows, so `shuffle=false`
+    /// visits features in input order and keeps seeded initialization.
+    pub fn fit_with_ridge_and_shuffle(
+        &self,
+        x: &Matrix,
+        ridge_alpha: f64,
+        shuffle: bool,
+    ) -> Result<SparseProjection> {
         if !ridge_alpha.is_finite() || ridge_alpha < 0. {
             return Err("expected a finite nonnegative ridge penalty");
         }
-        let axes = self.fit(x)?;
+        let axes = self.fit_axes(x, shuffle)?;
         let encoder = axes.encoder(ridge_alpha)?;
         Ok(SparseProjection {
             axes,
@@ -259,9 +271,17 @@ impl MiniBatchSparsePCA {
     }
 
     pub fn fit(&self, x: &Matrix) -> Result<SparseAxes> {
+        self.fit_axes(x, true)
+    }
+
+    fn fit_axes(&self, x: &Matrix, shuffle: bool) -> Result<SparseAxes> {
         let mean = latent::mean(x)?;
         let data = (x - &mean).reversed_axes();
-        let components = self.0.fit(&data)?.transform(&data)?.reversed_axes();
+        let components = self
+            .0
+            .fit_with_shuffle(&data, shuffle)?
+            .transform(&data)?
+            .reversed_axes();
         SparseAxes::new(components, mean)
     }
 }

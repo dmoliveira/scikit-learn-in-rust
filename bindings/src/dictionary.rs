@@ -162,6 +162,8 @@ pub struct MiniBatchDict(SparseCoder);
 #[pymethods]
 impl MiniBatchDict {
     #[new]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, shuffle=true))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -170,6 +172,7 @@ impl MiniBatchDict {
         batch_size: usize,
         epochs: usize,
         seed: u64,
+        shuffle: bool,
     ) -> PyResult<Self> {
         let cfg = MiniBatchDictionaryLearning {
             n_components,
@@ -179,7 +182,9 @@ impl MiniBatchDict {
             seed,
         };
         let x = x.as_array().to_owned();
-        py.detach(|| cfg.fit(&x)).map(Self).map_err(invalid)
+        py.detach(|| cfg.fit_with_shuffle(&x, shuffle))
+            .map(Self)
+            .map_err(invalid)
     }
 
     fn components<'py>(&self, py: Python<'py>) -> Array<'py> {
@@ -219,7 +224,7 @@ impl MiniBatchSparseAxes {
 
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, ridge_alpha=0.01))]
+    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, ridge_alpha=0.01, shuffle=true))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -229,6 +234,7 @@ impl MiniBatchSparseAxes {
         epochs: usize,
         seed: u64,
         ridge_alpha: f64,
+        shuffle: bool,
     ) -> PyResult<Self> {
         let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
             n_components,
@@ -238,7 +244,7 @@ impl MiniBatchSparseAxes {
             seed,
         });
         let x = x.as_array().to_owned();
-        py.detach(|| cfg.fit_with_ridge(&x, ridge_alpha))
+        py.detach(|| cfg.fit_with_ridge_and_shuffle(&x, ridge_alpha, shuffle))
             .map(Self)
             .map_err(invalid)
     }

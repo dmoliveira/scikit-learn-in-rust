@@ -62,6 +62,12 @@ pub struct MiniBatchDictionaryLearning {
 
 impl MiniBatchDictionaryLearning {
     pub fn fit(&self, x: &Matrix) -> Result<SparseCoder> {
+        self.fit_with_shuffle(x, true)
+    }
+
+    /// Choose whether to shuffle training rows before each epoch. When
+    /// disabled, batches follow input order. Initialization still uses `seed`.
+    pub fn fit_with_shuffle(&self, x: &Matrix, shuffle: bool) -> Result<SparseCoder> {
         check(x, x.ncols())?;
         let k = self.n_components;
         if k == 0
@@ -77,6 +83,11 @@ impl MiniBatchDictionaryLearning {
         let mut order: Vec<_> = (0..x.nrows()).collect();
         order.shuffle(&mut rng);
         let mut dictionary = x.select(Axis(0), &order[..k]);
+        if !shuffle {
+            for (i, row) in order.iter_mut().enumerate() {
+                *row = i;
+            }
+        }
         for mut atom in dictionary.rows_mut() {
             let norm = atom.dot(&atom).sqrt();
             if norm > 0. {
@@ -90,7 +101,9 @@ impl MiniBatchDictionaryLearning {
         let mut gram = Matrix::zeros((k, k));
         let mut rhs = Matrix::zeros((k, x.ncols()));
         for _ in 0..self.epochs {
-            order.shuffle(&mut rng);
+            if shuffle {
+                order.shuffle(&mut rng);
+            }
             for indices in order.chunks(self.batch_size) {
                 let batch = x.select(Axis(0), indices);
                 let codes = coder.transform(&batch)?;

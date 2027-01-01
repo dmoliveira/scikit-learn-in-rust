@@ -389,6 +389,50 @@ fn recover_blocks_and_pairwise_distances() -> Result<()> {
 }
 
 #[test]
+fn ordered_batches_repeat_input_order_after_seeded_initialization() -> Result<()> {
+    let x = array![[2., 1.], [1., -1.], [3., 0.], [1., 3.], [-2., 1.]];
+    let cfg = MiniBatchDictionaryLearning {
+        n_components: 1,
+        alpha: 0.1,
+        epochs: 3,
+        seed: 5,
+        batch_size: 2,
+    };
+    // With no active codes the normalized initial atom is never updated.
+    let init = MiniBatchDictionaryLearning { alpha: 100., ..cfg };
+    let mut atom = init.fit(&x)?.dictionary.row(0).to_owned();
+    assert_eq!(atom, init.fit_with_shuffle(&x, false)?.dictionary.row(0));
+    let mut numerator = Vector::zeros(x.ncols());
+    let mut denominator = 0.;
+    for _ in 0..cfg.epochs {
+        for batch in x.axis_chunks_iter(Axis(0), cfg.batch_size) {
+            for row in batch.rows() {
+                let dot = row.dot(&atom);
+                let code = dot.signum() * (dot.abs() - cfg.alpha).max(0.) / atom.dot(&atom);
+                numerator.scaled_add(code, &row);
+                denominator += code * code;
+            }
+            if denominator > 0. {
+                atom = &numerator / denominator;
+                atom /= atom.dot(&atom).sqrt().max(1.);
+            }
+        }
+    }
+    let ordered = cfg.fit_with_shuffle(&x, false)?;
+    assert!(
+        (&atom - &ordered.dictionary.row(0))
+            .iter()
+            .all(|v| v.abs() < 1e-12)
+    );
+    assert_eq!(
+        cfg.fit(&x)?.dictionary,
+        cfg.fit_with_shuffle(&x, true)?.dictionary
+    );
+    assert_ne!(cfg.fit(&x)?.dictionary, ordered.dictionary);
+    Ok(())
+}
+
+#[test]
 fn mini_batch_ridge_changes_scores_but_keeps_loadings() -> Result<()> {
     let x = array![[2., 0.], [0., 1.], [-2., 0.], [0., -1.]];
     let q = array![[0., 3.], [-1., 0.], [0., 0.]];
