@@ -530,8 +530,14 @@ class MiniBatchSparsePCA(_SparseScores):
     ``ridge_alpha`` regularizes scores only. Set it to zero for minimum-norm scores.
     ``shuffle=False`` visits features in input order after seeded initialization.
     ``method`` selects LARS or coordinate descent for training and loadings.
+    ``tol`` and ``max_no_improvement`` monitor updates over batches of
+    features. Set them to zero and None respectively to run all epochs.
     """
-    _params = ("n_components", "alpha", "ridge_alpha", "batch_size", "max_iter", "shuffle", "method", "random_state")
+    _params = ("n_components", "alpha", "ridge_alpha", "batch_size", "max_iter", "shuffle", "method",
+               "random_state", "tol", "max_no_improvement")
+    tol: float = 0.
+    max_no_improvement: int | np.integer[Any] | None = None
+    n_iter_: int
     method: Literal["lars", "cd"] = "cd"  # Instances predating this option.
     shuffle = True
     n_components_: int
@@ -544,7 +550,9 @@ class MiniBatchSparsePCA(_SparseScores):
                  ridge_alpha: float = .01,
                  batch_size: int | np.integer[Any] = 3, max_iter: int | np.integer[Any] = 1000,
                  shuffle: bool = True, method: Literal["lars", "cd"] = "lars",
+                 tol: float = 1e-3, max_no_improvement: int | np.integer[Any] | None = 10,
                  random_state: _RandomState = None) -> None:
+        self.tol, self.max_no_improvement = tol, max_no_improvement
         self.n_components = n_components
         self.alpha = alpha
         self.ridge_alpha = ridge_alpha
@@ -560,13 +568,15 @@ class MiniBatchSparsePCA(_SparseScores):
         single = rows.dtype == np.float32
         k = x.shape[1] if self.n_components is None else _integer(self.n_components, "n_components", 1)
         shuffle = _batch_shuffle(self.shuffle)
-        model = _native.MiniBatchSparseAxes(
-            x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
-            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), self.ridge_alpha, shuffle,
-            self.method, single
+        patience = (None if self.max_no_improvement is None else
+                    _integer(self.max_no_improvement, "max_no_improvement", 0))
+        settings = (k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
+                    _integer(self.max_iter, "max_iter", 1), _seed(self.random_state))
+        model, epochs = _native.MiniBatchSparseAxes.fit(
+            x, settings, self.ridge_alpha, shuffle, self.method, single, (self.tol, patience)
         )
         components = model.components()
-        attrs = dict(components_=components, mean_=model.mean(), n_components_=len(components))
+        attrs = dict(components_=components, mean_=model.mean(), n_components_=len(components), n_iter_=epochs)
         return self._store_axes(model, x, attrs, single)
 
 

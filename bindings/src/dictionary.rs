@@ -301,6 +301,34 @@ impl MiniBatchSparseAxes {
         solver: &str,
         single: bool,
     ) -> PyResult<Self> {
+        Ok(Self::fit(
+            py,
+            x,
+            (n_components, alpha, batch_size, epochs, seed),
+            ridge_alpha,
+            shuffle,
+            solver,
+            single,
+            (0., None),
+        )?
+        .0)
+    }
+
+    // Return the epoch count separately so saved projections keep their layout.
+    #[staticmethod]
+    #[allow(clippy::too_many_arguments)]
+    fn fit(
+        py: Python<'_>,
+        x: X<'_>,
+        settings: (usize, f64, usize, usize, u64),
+        ridge_alpha: f64,
+        shuffle: bool,
+        solver: &str,
+        single: bool,
+        stopping: (f64, Option<usize>),
+    ) -> PyResult<(Self, usize)> {
+        let (n_components, alpha, batch_size, epochs, seed) = settings;
+        let (tol, max_no_improvement) = stopping;
         let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
             n_components,
             alpha,
@@ -311,14 +339,23 @@ impl MiniBatchSparseAxes {
         let x = x.as_array().to_owned();
         let solver = method(solver)?;
         py.detach(|| {
-            let model = cfg.fit_with_method(&x, ridge_alpha, shuffle, solver)?;
-            if single {
-                model.into_f32_basis(ridge_alpha)
+            let (model, count) = cfg.fit_with_stopping(
+                &x,
+                ridge_alpha,
+                shuffle,
+                solver,
+                DictionaryStopping {
+                    tol,
+                    max_no_improvement,
+                },
+            )?;
+            let model = if single {
+                model.into_f32_basis(ridge_alpha)?
             } else {
-                Ok(model)
-            }
+                model
+            };
+            Ok((Self(model), count))
         })
-        .map(Self)
         .map_err(invalid)
     }
 
