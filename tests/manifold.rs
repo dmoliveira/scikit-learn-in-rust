@@ -69,6 +69,28 @@ fn duplicate_neighbors_share_the_interpolation_weight() -> Result<()> {
 }
 
 #[test]
+fn isomap_path_methods_keep_zero_edges_and_component_bridges() -> Result<()> {
+    use sklearn_rust::manifold::IsomapPathMethod::*;
+    let x = array![[0.], [0.], [1.], [10.], [11.], [20.]];
+    for radius in [1., 30.] {
+        let cfg = Isomap {
+            neighbors: IsomapNeighbors::Radius(radius),
+            ..Isomap::new(1)
+        };
+        for method in [Dijkstra, FloydWarshall, Auto] {
+            let fit = cfg.fit_with_path_method(&x, method)?;
+            assert_eq!(fit.n_connected_components, if radius == 1. { 3 } else { 1 });
+            assert_eq!(fit.dist_matrix, distances(&x));
+            assert_eq!(
+                fit.dist_matrix,
+                cfg.fit_f32_graph_with_path_method(&x, method)?.dist_matrix
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn isomap_single_precision_rounds_paths_before_embedding() -> Result<()> {
     let x = array![[0., 0.], [0.1, 0.1], [0.3, 0.2], [0.5, 0.4]];
     let cfg = Isomap {

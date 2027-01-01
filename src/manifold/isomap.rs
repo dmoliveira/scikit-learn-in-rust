@@ -113,10 +113,45 @@ fn connect(d: &Distances<'_>, graph: &mut Graph) -> Result<usize> {
     Ok(parts.len())
 }
 
-// One Dijkstra search per source. Nonnegative distances sort by IEEE bits.
-fn shortest_paths(graph: &Graph) -> Result<Matrix> {
+/// Shortest-path solver for the connected, symmetrized training graph.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IsomapPathMethod {
+    /// Use Floyd-Warshall when at least one quarter of matrix entries are edges.
+    #[default]
+    Auto,
+    /// One heap search per source, parallelized across sources.
+    Dijkstra,
+    /// Dense all-pairs relaxation with one row of scratch storage.
+    FloydWarshall,
+}
+
+fn shortest_paths(graph: &Graph, method: IsomapPathMethod) -> Result<Matrix> {
     let n = graph.len();
     let mut paths = Matrix::from_elem((n, n), f64::INFINITY);
+    let dense = method == IsomapPathMethod::FloydWarshall
+        || (method == IsomapPathMethod::Auto
+            && graph.iter().map(Vec::len).sum::<usize>() >= paths.len().div_ceil(4));
+    if dense {
+        for (i, edges) in graph.iter().enumerate() {
+            paths[[i, i]] = 0.;
+            for &(j, distance) in edges {
+                paths[[i, j]] = distance;
+            }
+        }
+        let mut pivot = Vector::zeros(n);
+        for k in 0..n {
+            pivot.assign(&paths.row(k));
+            for mut row in paths.rows_mut() {
+                let via = row[k];
+                if via.is_finite() {
+                    row.zip_mut_with(&pivot, |cost, &tail| *cost = cost.min(via + tail));
+                }
+            }
+        }
+        check(&paths, n)?;
+        return Ok(paths);
+    }
+    // Nonnegative distances sort by IEEE bits.
     paths
         .axis_iter_mut(Axis(0))
         .into_par_iter()
@@ -153,17 +188,39 @@ impl Isomap {
         Ok(self.fit(x)?.embedding)
     }
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<IsomapProjection> {
-        self.fit_graph(x.into(), false)
+        self.fit_with_path_method(x, IsomapPathMethod::Dijkstra)
+    }
+    /// Fit with an explicit training path solver. Queries use the same
+    /// neighbor attachment rule for every solver.
+    pub fn fit_with_path_method<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        method: IsomapPathMethod,
+    ) -> Result<IsomapProjection> {
+        self.fit_graph(x.into(), false, method)
     }
 
     /// Round shortest paths to float32 before centering, then round the
     /// retained coordinates and eigenvalues before building the query map.
     /// Graph searches, eigensolving and query products use float64.
     pub fn fit_f32_graph<'a>(&self, x: impl Into<Features<'a>>) -> Result<IsomapProjection> {
-        self.fit_graph(x.into(), true)
+        self.fit_f32_graph_with_path_method(x, IsomapPathMethod::Dijkstra)
+    }
+    /// Choose the path solver before rounding the fitted graph to float32.
+    pub fn fit_f32_graph_with_path_method<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        method: IsomapPathMethod,
+    ) -> Result<IsomapProjection> {
+        self.fit_graph(x.into(), true, method)
     }
 
-    fn fit_graph(&self, x: Features<'_>, single: bool) -> Result<IsomapProjection> {
+    fn fit_graph(
+        &self,
+        x: Features<'_>,
+        single: bool,
+        method: IsomapPathMethod,
+    ) -> Result<IsomapProjection> {
         let n = x.shape().0;
         let (k, r) = self.neighbors.limits(n)?;
         if !(1..=n).contains(&self.n_components) {
@@ -172,7 +229,7 @@ impl Isomap {
         let d = Distances::new(x, self.metric)?;
         let mut graph = d.graph(k, r)?;
         let n_connected_components = connect(&d, &mut graph)?;
-        let mut dist_matrix = shortest_paths(&graph)?;
+        let mut dist_matrix = shortest_paths(&graph, method)?;
         drop(graph);
         if single {
             dist_matrix.mapv_inplace(|v| f64::from(v as f32));

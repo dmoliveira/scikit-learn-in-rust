@@ -504,6 +504,8 @@ Builders and `..Default::default()` keep the existing behavior.
   require an unrepresentable dense workspace. Python raises `ValueError`
   and preserves the previous model
   ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
+- Support `Isomap(path_method="auto" | "D" | "FW")` with Dijkstra and
+  Floyd-Warshall training paths ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Retain float32 topic posteriors and document outputs across online updates
   in `LatentDirichletAllocation` ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Preserve float32 `BisectingKMeans` split and leaf centers for routing,

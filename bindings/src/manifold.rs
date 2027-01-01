@@ -162,7 +162,7 @@ fn dense(x: &Input) -> PyResult<&Matrix> {
 #[pymethods]
 impl NeighborhoodMap {
     #[staticmethod]
-    #[pyo3(signature = (x, n_components, metric, limits, single=false))]
+    #[pyo3(signature = (x, n_components, metric, limits, single=false, path_method="D"))]
     fn isomap(
         py: Python<'_>,
         x: &Input,
@@ -170,7 +170,15 @@ impl NeighborhoodMap {
         metric: (&str, f64),
         limits: (Option<usize>, Option<f64>),
         single: bool,
+        path_method: &str,
     ) -> PyResult<Self> {
+        use sklearn_rust::manifold::IsomapPathMethod;
+        let method = match path_method {
+            "D" => IsomapPathMethod::Dijkstra,
+            "FW" => IsomapPathMethod::FloydWarshall,
+            "auto" => IsomapPathMethod::Auto,
+            _ => return Err(invalid("path_method must be 'auto', 'D' or 'FW'")),
+        };
         let neighbors = match limits {
             (Some(k), None) => IsomapNeighbors::Count(k),
             (None, Some(r)) => IsomapNeighbors::Radius(r),
@@ -184,9 +192,9 @@ impl NeighborhoodMap {
         let fit = py
             .detach(|| {
                 if single {
-                    cfg.fit_f32_graph(x.view())
+                    cfg.fit_f32_graph_with_path_method(x.view(), method)
                 } else {
-                    cfg.fit(x.view())
+                    cfg.fit_with_path_method(x.view(), method)
                 }
             })
             .map_err(invalid)?;

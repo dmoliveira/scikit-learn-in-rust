@@ -4,7 +4,7 @@ use crate::{Axis, Matrix, Result, cluster::Distances, csr::Features};
 use rayon::prelude::*;
 
 mod isomap;
-pub use isomap::{Isomap, IsomapNeighbors, IsomapProjection};
+pub use isomap::{Isomap, IsomapNeighbors, IsomapPathMethod, IsomapProjection};
 mod local;
 pub use local::{LleMethod, LocalProjection, LocallyLinearEmbedding};
 mod scaling;

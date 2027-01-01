@@ -123,17 +123,19 @@ class Isomap(_NeighborhoodMap):
         return tags
 
     _sparse_input = True
-    _params = ("n_neighbors", "radius", "n_components", "metric", "p", "metric_params")
+    path_method = "D"  # Older instances always used Dijkstra.
+    _params = ("n_neighbors", "radius", "n_components", "metric", "p", "metric_params", "path_method")
 
     def __init__(self, *, n_neighbors=5, radius=None, n_components=2, metric="minkowski",
-                 p=2, metric_params=None):
+                 p=2, metric_params=None, path_method="auto"):
         self.n_neighbors, self.radius, self.n_components = n_neighbors, radius, n_components
+        self.path_method = path_method
         self.metric, self.p, self.metric_params = metric, p, metric_params
 
     def _train(self, x, k, single):
         neighbors = None if self.n_neighbors is None else _integer(self.n_neighbors, "n_neighbors", 1)
         return _native.NeighborhoodMap.isomap(x, k, _metric(self.metric, self.metric_params, self.p),
-                                               (neighbors, self.radius), single)
+                                               (neighbors, self.radius), single, self.path_method)
 
     def reconstruction_error(self):
         self._fitted()
