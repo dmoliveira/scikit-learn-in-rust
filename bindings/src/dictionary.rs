@@ -107,12 +107,14 @@ impl SparseAxes {
     }
 
     #[new]
+    #[pyo3(signature = (x, settings, ridge_alpha, init, single=false))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
         settings: Settings<'_>,
         ridge_alpha: f64,
         init: Option<(X<'_>, X<'_>)>,
+        single: bool,
     ) -> PyResult<Self> {
         let (n_components, alpha, max_iter, tol, name, seed) = settings;
         let cfg = SparsePCA {
@@ -126,9 +128,16 @@ impl SparseAxes {
         };
         let x = x.as_array().to_owned();
         let pair = init.map(|(u, v)| (u.as_array().to_owned(), v.as_array().to_owned()));
-        py.detach(|| cfg.fit_with_init(&x, pair.as_ref().map(|(u, v)| (u, v))))
-            .map(Self)
-            .map_err(invalid)
+        py.detach(|| {
+            let model = cfg.fit_with_init(&x, pair.as_ref().map(|(u, v)| (u, v)))?;
+            if single {
+                model.into_f32_basis(ridge_alpha)
+            } else {
+                Ok(model)
+            }
+        })
+        .map(Self)
+        .map_err(invalid)
     }
 
     fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
@@ -249,7 +258,7 @@ impl MiniBatchSparseAxes {
 
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, ridge_alpha=0.01, shuffle=true, solver="cd"))]
+    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, ridge_alpha=0.01, shuffle=true, solver="cd", single=false))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -261,6 +270,7 @@ impl MiniBatchSparseAxes {
         ridge_alpha: f64,
         shuffle: bool,
         solver: &str,
+        single: bool,
     ) -> PyResult<Self> {
         let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
             n_components,
@@ -271,9 +281,16 @@ impl MiniBatchSparseAxes {
         });
         let x = x.as_array().to_owned();
         let solver = method(solver)?;
-        py.detach(|| cfg.fit_with_method(&x, ridge_alpha, shuffle, solver))
-            .map(Self)
-            .map_err(invalid)
+        py.detach(|| {
+            let model = cfg.fit_with_method(&x, ridge_alpha, shuffle, solver)?;
+            if single {
+                model.into_f32_basis(ridge_alpha)
+            } else {
+                Ok(model)
+            }
+        })
+        .map(Self)
+        .map_err(invalid)
     }
 
     fn components<'py>(&self, py: Python<'py>) -> Array<'py> {

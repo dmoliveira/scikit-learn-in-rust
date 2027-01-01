@@ -288,18 +288,54 @@ class DictionaryLearning(_Coding):
         return self
 
 
-class SparsePCA(_Components):
+_SparseOutput = NDArray[np.float32] | NDArray[np.float64]
+
+
+class _SparseScores(_Transformer):
+    components_: _SparseOutput
+    mean_: _SparseOutput
+    _single = False
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
+    def _store_axes(self, model, x, attrs, single):
+        if single:
+            for key in ("components_", "mean_"):
+                attrs[key] = attrs[key].astype(np.float32)
+        self.__dict__.update(attrs)
+        self._single = single
+        return self._store(model, x)
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        self._fitted()
+        return self._prefixed_names(input_features, len(self.components_))
+
+    def transform(self, X: _Rows) -> _SparseOutput:  # type: ignore[override]
+        scores = self._fitted().transform(_features(X))
+        return scores.astype(np.float32) if self._single else scores
+
+    def inverse_transform(self, X: ArrayLike) -> _SparseOutput:
+        model = self._fitted()
+        rows = np.asarray(X)
+        result = model.inverse(_array(rows))
+        single = self._single and np.result_type(rows.dtype, np.float32) == np.float32
+        return result.astype(np.float32) if single else result
+
+
+class SparsePCA(_SparseScores):
     """Learn sparse loadings and project new rows with a cached ridge encoder."""
     _params = ("n_components", "alpha", "ridge_alpha", "max_iter", "tol", "method",
                "U_init", "V_init", "random_state")
-    mean_: NDArray[np.float64]
     error_: list[float]
     n_iter_: int
     n_components_: int
 
     if TYPE_CHECKING:
         # Fitting requires dense inputs and accepts no additional fit parameters.
-        def fit_transform(self, X: ArrayLike, y: object = None) -> NDArray[np.float64]: ...  # type: ignore[override]
+        def fit_transform(self, X: ArrayLike, y: object = None) -> _SparseOutput: ...  # type: ignore[override]
 
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.,
                  ridge_alpha: float = .01, max_iter: int | np.integer[Any] = 1000, tol: float = 1e-8,
@@ -310,11 +346,12 @@ class SparsePCA(_Components):
         self.U_init, self.V_init, self.random_state = U_init, V_init, random_state
 
     def fit(self: _SparsePCA, X: ArrayLike, y: object = None) -> _SparsePCA:
-        x = _array(X)
+        rows = np.asarray(X)
+        x = _array(rows)
+        single = rows.dtype == np.float32
         settings, pair = _dictionary_options(self, self.method, self.U_init, self.V_init)
-        model = _native.SparseAxes(x, settings, self.ridge_alpha, pair)
-        self.__dict__.update(model.attributes())
-        return self._store(model, x)
+        model = _native.SparseAxes(x, settings, self.ridge_alpha, pair, single)
+        return self._store_axes(model, x, model.attributes(), single)
 
 
 def _batch_shuffle(value: bool) -> bool:
@@ -417,7 +454,7 @@ class MiniBatchDictionaryLearning(_ComponentNames):
         return self._fitted().inverse(_array(X), self.split_sign)
 
 
-class MiniBatchSparsePCA(_Components):
+class MiniBatchSparsePCA(_SparseScores):
     """Learn sparse loadings in batches and cache a ridge encoder for new rows.
 
     ``ridge_alpha`` regularizes scores only. Set it to zero for minimum-norm scores.
@@ -427,12 +464,11 @@ class MiniBatchSparsePCA(_Components):
     _params = ("n_components", "alpha", "ridge_alpha", "batch_size", "max_iter", "shuffle", "method", "random_state")
     method: Literal["lars", "cd"] = "cd"  # Instances predating this option.
     shuffle = True
-    mean_: NDArray[np.float64]
     n_components_: int
 
     if TYPE_CHECKING:
         # Fitting requires dense inputs and accepts no additional fit parameters.
-        def fit_transform(self, X: ArrayLike, y: object = None) -> NDArray[np.float64]: ...  # type: ignore[override]
+        def fit_transform(self, X: ArrayLike, y: object = None) -> _SparseOutput: ...  # type: ignore[override]
 
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
                  ridge_alpha: float = .01,
@@ -449,18 +485,19 @@ class MiniBatchSparsePCA(_Components):
         self.random_state = random_state
 
     def fit(self: _MiniSparsePCA, X: ArrayLike, y: object = None) -> _MiniSparsePCA:
-        x = _array(X)
+        rows = np.asarray(X)
+        x = _array(rows)
+        single = rows.dtype == np.float32
         k = x.shape[1] if self.n_components is None else _integer(self.n_components, "n_components", 1)
         shuffle = _batch_shuffle(self.shuffle)
         model = _native.MiniBatchSparseAxes(
             x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
             _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), self.ridge_alpha, shuffle,
-            self.method
+            self.method, single
         )
-        self.components_ = model.components()
-        self.mean_ = model.mean()
-        self.n_components_ = len(self.components_)
-        return self._store(model, x)
+        components = model.components()
+        attrs = dict(components_=components, mean_=model.mean(), n_components_=len(components))
+        return self._store_axes(model, x, attrs, single)
 
 
 class LatentDirichletAllocation(_ComponentNames):
