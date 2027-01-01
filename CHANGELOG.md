@@ -198,6 +198,9 @@ Builders and `..Default::default()` keep the existing behavior.
 - Rust paired ROC AUC plans report within- and between-group pair
   contributions and expose directional cells from prepared draw tables.
   The report describes fixed predictions, not future-fit uncertainty (#821).
+- Reuse ordered group pairs with `PairedAucBootstrap::prepare_mixes` to
+  compare both ROC AUCs and their signed difference under real-valued
+  group weights ([#1068](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1068)).
 - Rust `endpoint_groups` builds stable connected-component IDs for rows
   whose entities can appear in either endpoint column, for use with grouped
   cross-validation (#818).
