@@ -82,6 +82,37 @@ fn extreme_ratios_cancellation_and_rounded_ties() -> Result<()> {
 }
 
 #[test]
+fn first_sign_change_follows_gain_to_loss_ratio() -> Result<()> {
+    // Positive mass 4 and negative mass 3 give a tie at 4/3. The nearest
+    // binary64 ratio is just below that threshold; its successor is above.
+    let r = 4.0_f64 / 3.;
+    for scale in [1., 2.0_f64.powi(900), 2.0_f64.powi(-900)] {
+        let x = [-3. * scale, scale, 3. * scale];
+        for ratio in [1.25, r, r.next_up(), 1.5] {
+            let low = group_mean_bounds(&x, ratio)?.minimum.mean;
+            let high = group_mean_bounds(&x.map(|v| -v), ratio)?.maximum.mean;
+            assert_eq!(low, -high);
+            if ratio <= r {
+                assert!(low > 0.);
+            } else {
+                assert!(low < 0.);
+            }
+            if ratio == r {
+                assert!(low / scale < f64::EPSILON);
+            }
+        }
+        // A representable threshold also exercises an exact tie.
+        assert_eq!(
+            group_mean_bounds(&[-2. * scale, 3. * scale], 1.5)?
+                .minimum
+                .mean,
+            0.
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn invalid_inputs() {
     assert!(group_mean_bounds(&[], 1.).is_err());
     for v in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
