@@ -1,5 +1,5 @@
-"""Downstream Python 3.12: mypy --follow-imports=silent benchmarks/projection_types.py"""
-from typing import assert_type
+"""Exercise strict projection callers against both installed extensions."""
+from typing_extensions import assert_type
 
 import numpy as np
 from numpy.typing import NDArray
@@ -56,7 +56,7 @@ def check_projections() -> None:
     assert centered.fit_transform(rows.astype(np.float32)).dtype == np.float32
     assert_type(centered.get_feature_names_out(), NDArray[np.object_])
 
-    stream = Stream(2, batch_size=3).fit(train)
+    stream = Stream(np.int64(2), batch_size=np.int32(3), whiten=True).fit(train)
     assert_type(stream, Stream)
     assert_type(stream.batch_size_, int)
     updated = stream.partial_fit(rows[:3]).partial_fit(rows[3:])
@@ -66,7 +66,7 @@ def check_projections() -> None:
     assert_type(updated.transform(query), NDArray[np.float64])
     assert_type(IncrementalPCA(2).fit_transform(train), NDArray[np.float64])
 
-    kernel = Similarities(2, kernel="rbf").fit(train)
+    kernel = Similarities(np.int32(2), kernel="rbf", gamma=np.float32(.7), eigen_solver="dense").fit(train)
     assert_type(kernel, Similarities)
     assert_type(kernel.transform(query), NDArray[np.float64])
     assert_type(kernel.eigenvalues_, NDArray[np.float64])

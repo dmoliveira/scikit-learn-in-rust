@@ -825,8 +825,13 @@ class KernelPCA(_Transformer):
     _params = ("n_components", "kernel", "gamma", "degree", "coef0", "alpha",
                "fit_inverse_transform", "eigen_solver", "remove_zero_eig")
 
-    def __init__(self, n_components=None, *, kernel="linear", gamma=None, degree=3, coef0=1.,
-                 alpha=1., fit_inverse_transform=False, eigen_solver="auto", remove_zero_eig=False):
+    def __init__(self, n_components: int | np.integer[Any] | None = None, *,
+                 kernel: Literal["linear", "rbf", "laplacian", "cosine", "poly", "polynomial",
+                                 "sigmoid", "additive_chi2", "chi2", "precomputed"] = "linear",
+                 gamma: float | np.floating[Any] | None = None, degree: int | np.integer[Any] = 3,
+                 coef0: float | np.floating[Any] = 1., alpha: float | np.floating[Any] = 1.,
+                 fit_inverse_transform: bool = False, eigen_solver: Literal["auto", "dense"] = "auto",
+                 remove_zero_eig: bool = False) -> None:
         self.n_components = n_components
         self.kernel = kernel
         self.gamma = gamma
@@ -882,7 +887,8 @@ class IncrementalPCA(_Projection[NDArray[np.float64]]):
     _sparse_input = True
     _params = ("n_components", "whiten", "batch_size")
 
-    def __init__(self, n_components=None, *, whiten=False, batch_size=None):
+    def __init__(self, n_components: int | np.integer[Any] | None = None, *, whiten: bool = False,
+                 batch_size: int | np.integer[Any] | None = None) -> None:
         self.n_components = n_components
         self.whiten = whiten
         self.batch_size = batch_size
