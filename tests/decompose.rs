@@ -389,6 +389,50 @@ fn recover_blocks_and_pairwise_distances() -> Result<()> {
 }
 
 #[test]
+fn supplied_atoms_are_copied_before_the_first_batch() -> Result<()> {
+    let x = array![[1., 2.], [3., 4.], [1., 1.], [2., 2.]];
+    let cfg = MiniBatchDictionaryLearning {
+        n_components: 1,
+        alpha: 0.1,
+        epochs: 1,
+        seed: 42,
+        batch_size: 4,
+    };
+    let d = array![[2., 0.], [0., 1.]];
+    let fit = cfg.fit_with_init(&x, &d, false)?;
+    let code = array![1.9, 5.9, 1.9, 3.9] / 4.;
+    let mut want = code.dot(&x) / code.dot(&code);
+    want /= want.dot(&want).sqrt().max(1.);
+    assert!(
+        (&fit.dictionary.row(0) - &want)
+            .iter()
+            .all(|v| v.abs() < 1e-12)
+    );
+    assert_eq!(d, array![[2., 0.], [0., 1.]]);
+    let wide = MiniBatchDictionaryLearning {
+        n_components: 5,
+        ..cfg
+    };
+    let mut padded = Matrix::zeros((5, 2));
+    padded.row_mut(0).assign(&d.row(0));
+    let short = wide.fit_with_init(&x, &array![[2., 0.]], false)?;
+    assert_eq!(
+        short.dictionary,
+        wide.fit_with_init(&x, &padded, false)?.dictionary
+    );
+    assert!(short.dictionary.rows().into_iter().all(|a| a.dot(&a) > 0.));
+    for bad in [
+        Matrix::zeros((0, 2)),
+        array![[1.]],
+        array![[f64::NAN, 0.]],
+        array![[f64::MAX, 1.]],
+    ] {
+        assert!(cfg.fit_with_init(&x, &bad, true).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn ordered_batches_repeat_input_order_after_seeded_initialization() -> Result<()> {
     let x = array![[2., 1.], [1., -1.], [3., 0.], [1., 3.], [-2., 1.]];
     let cfg = MiniBatchDictionaryLearning {

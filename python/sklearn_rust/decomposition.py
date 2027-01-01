@@ -324,9 +324,14 @@ def _batch_shuffle(value: bool) -> bool:
 
 
 class MiniBatchDictionaryLearning(_ComponentNames):
-    """Set shuffle=False to train in row order after seeded initialization."""
-    _params = ("n_components", "alpha", "batch_size", "max_iter", "shuffle", "random_state")
+    """Train from seeded samples or a copy of the supplied ``dict_init``.
+
+    Set ``shuffle=False`` for input order. Extra initial atoms are ignored;
+    missing atoms start at zero and unused atoms are resampled from the batch.
+    """
+    _params = ("n_components", "alpha", "batch_size", "max_iter", "shuffle", "dict_init", "random_state")
     shuffle = True
+    dict_init: ArrayLike | None = None
     n_components_: int
 
     if TYPE_CHECKING:
@@ -335,21 +340,27 @@ class MiniBatchDictionaryLearning(_ComponentNames):
 
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
                  batch_size: int | np.integer[Any] = 256, max_iter: int | np.integer[Any] = 1000,
-                 shuffle: bool = True, random_state: _RandomState = None) -> None:
+                 shuffle: bool = True, dict_init: ArrayLike | None = None,
+                 random_state: _RandomState = None) -> None:
         self.n_components = n_components
         self.alpha = alpha
         self.batch_size = batch_size
         self.max_iter = max_iter
         self.shuffle = shuffle
+        self.dict_init = dict_init
         self.random_state = random_state
 
     def fit(self: _MiniDict, X: ArrayLike, y: object = None) -> _MiniDict:
         x = _array(X)
         k = x.shape[1] if self.n_components is None else _integer(self.n_components, "n_components", 1)
         shuffle = _batch_shuffle(self.shuffle)
+        initial = None if self.dict_init is None else _array(self.dict_init)
+        if initial is not None and (initial.ndim != 2 or not initial.size or x.ndim != 2
+                                    or initial.shape[1] != x.shape[1] or not np.isfinite(initial).all()):
+            raise ValueError("dict_init must contain finite rows matching the feature count")
         model = _native.MiniBatchDict(
             x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
-            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), shuffle
+            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), shuffle, initial
         )
         self.components_ = model.components()
         self.n_components_ = len(self.components_)

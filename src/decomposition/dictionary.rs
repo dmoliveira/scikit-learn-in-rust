@@ -98,6 +98,15 @@ fn initialize(x: &Matrix, k: usize) -> Result<(Matrix, Matrix)> {
     Ok((code, dict))
 }
 
+pub(super) fn resample_atom(x: &Matrix, dict: &mut Matrix, j: usize, rng: &mut Mt19937) {
+    let sample = x.row(rng.interval(x.nrows() - 1));
+    let std = sample.std(0.);
+    let noise = 0.01 * if std == 0. { 1. } else { std };
+    for (v, &a) in dict.row_mut(j).iter_mut().zip(sample) {
+        *v = a + noise * rng.normal();
+    }
+}
+
 // Minimize one atom's quadratic while holding the other rows fixed.
 // Replace unused atoms deterministically to let them participate again.
 fn update(
@@ -124,12 +133,7 @@ fn update(
             };
             dict.row_mut(j).scaled_add(1. / norm, &step);
         } else {
-            let sample = x.row(rng.interval(x.nrows() - 1));
-            let std = sample.std(0.);
-            let noise = 0.01 * if std == 0. { 1. } else { std };
-            for (v, &a) in dict.row_mut(j).iter_mut().zip(sample) {
-                *v = a + noise * rng.normal();
-            }
+            resample_atom(x, dict, j, rng);
         }
         let mut atom = dict.row_mut(j);
         if atom.iter().any(|v| !v.is_finite()) {

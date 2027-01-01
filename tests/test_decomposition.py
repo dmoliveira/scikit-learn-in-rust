@@ -10,6 +10,29 @@ from sklearn.datasets import load_digits
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("k", [1, 2, 3])
+def test_minibatch_initial_atoms(k):
+    x = np.array([[1., 2.], [3., 4.], [1., 1.], [2., 2.]])
+    initial = np.asfortranarray([[2., 0.], [0., 1.]])
+    original = initial.copy()
+    opts = dict(n_components=k, alpha=.1, batch_size=4, max_iter=1, shuffle=False, random_state=42)
+    expected = decomposition.MiniBatchDictionaryLearning(
+        dict_init=initial.copy(), fit_algorithm="cd", **opts).fit(x)
+    model = rust.MiniBatchDictionaryLearning(dict_init=initial, **opts).fit(x)
+    assert_allclose(model.components_, expected.components_, atol=1e-12)
+    assert_array_equal(initial, original)
+    assert_array_equal(clone(model).fit(x).components_, model.components_)
+    before = model.transform(x)
+    initial.fill(0.)
+    assert_array_equal(model.transform(x), before)
+    for bad in ([1., 2.], [[1.]], [[np.inf, 1.]], np.empty((0, 2))):
+        with pytest.raises(ValueError):
+            model.set_params(dict_init=bad).fit(x)
+        assert_array_equal(model.transform(x), before)
+    del model.dict_init
+    assert clone(model).dict_init is None
+
+
 @pytest.mark.parametrize("cls", [rust.MiniBatchDictionaryLearning, rust.MiniBatchSparsePCA])
 def test_minibatch_order_and_failed_refit(cls):
     x = np.random.default_rng(72).normal(size=(19, 11))
