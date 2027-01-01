@@ -48,7 +48,28 @@ pub struct GradientBoostingClassifier {
     pub options: BoostingOptions,
 }
 
-/// Least-squares gradient boosting.
+/// Regression objective for [`GradientBoostingRegressor::fit_with_loss`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum BoostingRegressionLoss {
+    #[default]
+    SquaredError,
+    AbsoluteError,
+    /// Pinball loss at a probability strictly between zero and one.
+    Quantile(f64),
+}
+
+impl BoostingRegressionLoss {
+    fn quantile(self) -> Result<Option<f64>> {
+        match self {
+            Self::SquaredError => Ok(None),
+            Self::AbsoluteError => Ok(Some(0.5)),
+            Self::Quantile(q) if q > 0. && q < 1. => Ok(Some(q)),
+            _ => Err("quantile must be strictly between zero and one"),
+        }
+    }
+}
+
+/// Gradient boosting with squared error by default.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GradientBoostingRegressor {
     pub options: BoostingOptions,
@@ -266,13 +287,37 @@ fn initial(y: Target<'_>, w: &Vector) -> Result<Vector> {
     }
 }
 
-fn residuals(y: Target<'_>, raw: &Matrix, grad: &mut Matrix, loss: &mut Vector) -> Result<()> {
+fn residuals(
+    y: Target<'_>,
+    raw: &Matrix,
+    grad: &mut Matrix,
+    loss: &mut Vector,
+    objective: BoostingRegressionLoss,
+) -> Result<()> {
     match y {
         Target::Numbers(values) => {
             for i in 0..values.len() {
                 let e = values[i] - raw[[i, 0]];
-                grad[[i, 0]] = e;
-                loss[i] = e * e;
+                // At equality use the underprediction subgradient.
+                let g = match objective {
+                    BoostingRegressionLoss::SquaredError => e,
+                    BoostingRegressionLoss::AbsoluteError => {
+                        if e < 0. {
+                            -1.
+                        } else {
+                            1.
+                        }
+                    }
+                    BoostingRegressionLoss::Quantile(q) => {
+                        if e < 0. {
+                            q - 1.
+                        } else {
+                            q
+                        }
+                    }
+                };
+                grad[[i, 0]] = g;
+                loss[i] = e * g;
             }
         }
         Target::Classes(codes, k, _) => {
@@ -349,12 +394,50 @@ fn newton_leaves(tree: &mut Tree, x: Features<'_>, gradient: &Vector, w: &Vector
     }
 }
 
+// Final leaves always use an inverse CDF, including for implicit unit weights.
+// Only in-bag residuals participate in the line search.
+fn quantile_leaves(
+    tree: &mut Tree,
+    x: Features<'_>,
+    y: &Vector,
+    raw: &Matrix,
+    w: &Vector,
+    q: f64,
+) -> Result<()> {
+    use crate::preprocessing::quantiles;
+    let mut groups = vec![Vec::new(); tree.nodes.len()];
+    for (i, &weight) in w.iter().enumerate() {
+        if weight > 0. {
+            groups[tree.leaf_at(x, i).0].push((y[i] - raw[[i, 0]], weight));
+        }
+    }
+    for (node, mut pairs) in tree.nodes.iter_mut().zip(groups) {
+        if let Node::Leaf(value) = node {
+            quantiles::sort_cdf(&mut pairs);
+            value[0] = quantiles::weighted(&pairs, q, false);
+            if !value[0].is_finite() {
+                return Err("invalid boosting leaf quantile");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn train(
     x: Features<'_>,
     y: Target<'_>,
-    w: &Vector,
+    weights: Option<&Vector>,
     options: BoostingOptions,
+    objective: BoostingRegressionLoss,
 ) -> Result<BoostedTrees> {
+    let unit;
+    let w = match weights {
+        Some(w) => w,
+        None => {
+            unit = Vector::ones(x.shape().0);
+            &unit
+        }
+    };
     split::validate(
         x,
         y,
@@ -373,7 +456,14 @@ fn train(
         return Err("require positive n_estimators and learning_rate, and 0 < subsample <= 1");
     }
     let (n, p) = x.shape();
-    let mut init = initial(y, w)?;
+    let quantile = objective.quantile()?;
+    let mut init = match (y, quantile) {
+        (Target::Numbers(values), Some(q)) if !options.init_zero => Vector::from_vec(vec![
+            crate::dummy::Statistic::Quantile(q).estimate(values, weights)?,
+        ]),
+        (Target::Numbers(_), Some(_)) => Vector::zeros(1),
+        _ => initial(y, w)?,
+    };
     // Multiclass fits retain one tree per raw score at every stage.
     // A tree occupies more bytes than an entry in any stage loss history.
     super::check_tree_count(n_estimators, init.len())?;
@@ -383,7 +473,7 @@ fn train(
     let mut raw = starting_scores(n, &init);
     let mut grad = Matrix::zeros(raw.dim());
     let mut loss = Vector::zeros(n);
-    residuals(y, &raw, &mut grad, &mut loss)?;
+    residuals(y, &raw, &mut grad, &mut loss, objective)?;
     let mut scores = Vector::zeros(n_estimators);
     let mut oob =
         (subsample < 1.).then(|| (Vector::zeros(n_estimators), Vector::zeros(n_estimators)));
@@ -423,12 +513,14 @@ fn train(
                 split::grow(&training, Target::Numbers(&gradient), &inbag, config, false)?;
             if let Target::Classes(_, k, _) = y {
                 newton_leaves(&mut tree, x, &gradient, &inbag, k);
+            } else if let (Target::Numbers(values), Some(q)) = (y, quantile) {
+                quantile_leaves(&mut tree, x, values, &raw, &inbag, q)?;
             }
             importance.scaled_add(tree.impurity_decrease(), tree.feature_importances());
             trees.push(tree);
         }
         update(x, &mut raw, &trees[start..], rate);
-        residuals(y, &raw, &mut grad, &mut loss)?;
+        residuals(y, &raw, &mut grad, &mut loss, objective)?;
         scores[stage] = mean_loss(&loss, &inbag);
         if let Some((history, improvement)) = &mut oob {
             history[stage] = mean_loss(&loss, &held);
@@ -534,7 +626,13 @@ impl GradientBoostingClassifier {
             classes.len(),
             super::ClassificationCriterion::LogLoss,
         );
-        let model = train(x.into(), target, w, self.options)?;
+        let model = train(
+            x.into(),
+            target,
+            Some(w),
+            self.options,
+            BoostingRegressionLoss::SquaredError,
+        )?;
         Ok(FittedGradientBoostingClassifier { model, classes })
     }
 }
@@ -545,6 +643,20 @@ impl GradientBoostingRegressor {
         y: &Vector,
         w: &Vector,
     ) -> Result<FittedGradientBoostingRegressor> {
-        train(x.into(), Target::Numbers(y), w, self.options).map(FittedGradientBoostingRegressor)
+        self.fit_with_loss(x, y, Some(w), BoostingRegressionLoss::SquaredError)
+    }
+
+    /// Fit on dense or finite CSR rows. Without explicit weights the initial
+    /// quantile interpolates; weighted baselines and all leaf updates take
+    /// the first residual reaching the requested cumulative mass.
+    pub fn fit_with_loss<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Vector,
+        weights: Option<&Vector>,
+        loss: BoostingRegressionLoss,
+    ) -> Result<FittedGradientBoostingRegressor> {
+        train(x.into(), Target::Numbers(y), weights, self.options, loss)
+            .map(FittedGradientBoostingRegressor)
     }
 }

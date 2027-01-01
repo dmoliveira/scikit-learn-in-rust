@@ -35,8 +35,9 @@ use crate::parallel::try_map_bounded;
 pub use crate::tree::{
     ClassificationCriterion, MaxFeatures,
     boosting::{
-        BoostedTrees, BoostingOptions, BoostingStages, FittedGradientBoostingClassifier,
-        FittedGradientBoostingRegressor, GradientBoostingClassifier, GradientBoostingRegressor,
+        BoostedTrees, BoostingOptions, BoostingRegressionLoss, BoostingStages,
+        FittedGradientBoostingClassifier, FittedGradientBoostingRegressor,
+        GradientBoostingClassifier, GradientBoostingRegressor,
     },
     forest::{
         ExtraTreesClassifier, ExtraTreesRegressor, FittedForestClassifier, FittedForestRegressor,

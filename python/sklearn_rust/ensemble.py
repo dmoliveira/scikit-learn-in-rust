@@ -192,7 +192,7 @@ class _Boosting(_TreeSettings):
                  min_weight_fraction_leaf: float = 0., max_depth: _Count | None = 3,
                  min_impurity_decrease: float = 0.0,
                  init: str | None = None, random_state: _Seed = None, max_features: _Features = None,
-                 max_leaf_nodes: _Count | None = None, ccp_alpha: float = 0.) -> None:
+                 max_leaf_nodes: _Count | None = None, ccp_alpha: float = 0., alpha: float = .9) -> None:
         super().__init__(max_depth=max_depth, min_samples_split=min_samples_split,
                          min_samples_leaf=min_samples_leaf, min_impurity_decrease=min_impurity_decrease,
                          min_weight_fraction_leaf=min_weight_fraction_leaf,
@@ -203,12 +203,18 @@ class _Boosting(_TreeSettings):
         self.n_estimators = n_estimators
         self.subsample = subsample
         self.init = init
+        if isinstance(self, GradientBoostingRegressor):
+            self.alpha = alpha
 
     def fit(self: _BoostT, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> _BoostT:
-        if self.loss != self._loss or self.init not in (None, "zero"):
-            raise ValueError(f"Expected loss='{self._loss}' and init=None or 'zero'")
+        regression = isinstance(self, GradientBoostingRegressor)
+        losses = ("squared_error", "absolute_error", "quantile") if regression else ("log_loss",)
+        if self.loss not in losses or self.init not in (None, "zero"):
+            raise ValueError(f"Expected loss in {losses} and init=None or 'zero'")
+        if isinstance(self, GradientBoostingRegressor) and not 0 < self.alpha < 1:
+            raise ValueError("alpha must be strictly between zero and one")
         x = self._training_matrix(X)
-        w = _weight_vector(sample_weight, x.shape[0])
+        w = _weight_vector(sample_weight, x.shape[0], preserve_unit=regression)
         base = self._settings(x)
         settings = (base, _integer(self.n_estimators, "n_estimators", 1), self.learning_rate,
                     self.subsample, self.init == "zero")
@@ -217,7 +223,7 @@ class _Boosting(_TreeSettings):
             model = _native.Boost.classifier(x, codes, settings, w)
             self.classes_, self.n_classes_ = classes, len(classes)
         else:
-            model = _native.Boost.regressor(x, _array(y), settings, w)
+            model = _native.Boost.regressor(x, _array(y), settings, w, self.loss, getattr(self, "alpha", .9))
         self.n_trees_per_iteration_, importance, train, oob = model.stats()
         self.n_estimators_ = len(train)
         self.max_features_ = base[4]
@@ -232,8 +238,13 @@ class _Boosting(_TreeSettings):
 
 
 class GradientBoostingRegressor(_Regressor, _Boosting):
-    """Fit shallow trees to successive residuals on dense or finite sparse features."""
+    """Fit squared, absolute or quantile loss on dense or finite sparse features.
+
+    For ``loss="quantile"``, ``alpha`` selects the target quantile.
+    """
     _loss = "squared_error"
+    alpha = .9
+    _params = _Boosting._params + ("alpha",)
 
     if TYPE_CHECKING:
         def score(self, X: _Rows, y: ArrayLike, sample_weight: ArrayLike | None = None) -> float: ...
