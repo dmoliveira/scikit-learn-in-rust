@@ -18,6 +18,7 @@ mod decision_cost;
 pub(crate) mod deviance;
 mod error_tail;
 mod group_auc;
+mod group_reweighting;
 mod grouped_shares;
 mod kappa;
 mod log_error;
@@ -78,6 +79,7 @@ pub mod native {
         AucComparison, AucOmission, GroupAuc, LeaveOneGroupOutAuc, WithinGroupAuc,
         leave_one_group_out_roc_auc, within_group_roc_auc,
     };
+    pub use super::group_reweighting::{GroupMeanBounds, GroupMeanEndpoint, group_mean_bounds};
     pub use super::grouped_shares::{
         GroupedPredictionShares, PredictionShares, grouped_prediction_shares,
     };

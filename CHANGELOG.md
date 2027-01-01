@@ -13,6 +13,10 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Bound paired group score changes with `metrics::group_mean_bounds` and
+  inspect the group weights that attain each endpoint
+  ([#1117](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1117)).
+
 - Match rows and columns one-to-one in a rectangular score matrix with
   `metrics::pairwise::linear_sum_assignment`. Minimize costs or maximize
   similarity without padding to a square
