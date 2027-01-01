@@ -14,7 +14,10 @@ pub use power::{PowerMap, PowerMethod, PowerTransformer};
 mod bins;
 pub use bins::{BinMap, BinStrategy, KBinsDiscretizer, QuantileMethod};
 mod splines;
-pub use splines::{SplineExtrapolation, SplineKnots, SplineMap, SplineTransformer};
+pub use splines::{
+    SplineExtrapolation, SplineInteractions, SplineKnots, SplineMap, SplineTransformer,
+    row_tensor_product,
+};
 mod labels;
 pub(crate) use labels::indicators;
 pub use labels::{LabelBinarizer, LabelEncoder};

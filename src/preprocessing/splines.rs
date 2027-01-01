@@ -9,6 +9,9 @@ use crate::{
 use ndarray::ArrayView1;
 use rayon::prelude::*;
 
+mod products;
+pub use products::{SplineInteractions, row_tensor_product};
+
 #[derive(Clone, Debug, Default)]
 pub enum SplineKnots {
     #[default]
@@ -95,17 +98,9 @@ impl SplineTransformer {
         self.learn(x, Some(w))
     }
 
-    fn learn(&self, x: &Matrix, weights: Option<&Vector>) -> Result<SplineMap> {
-        if x.nrows() < 2
-            || x.ncols() == 0
-            || x.iter()
-                .any(|v| v.is_infinite() || (!self.missing_zeros && v.is_nan()))
-        {
-            return Err("expected at least two rows and valid spline features");
-        }
-        sample_weight::check(weights, x.nrows(), Rules::FINITE_MASS)?;
+    fn dimensions(&self, features: usize) -> Result<(usize, usize)> {
         let m = if let SplineKnots::Explicit(t) = &self.knots {
-            check(t, x.ncols())?;
+            check(t, features)?;
             if t.columns()
                 .into_iter()
                 .any(|col| !col.iter().is_sorted_by(|a, b| a < b))
@@ -118,7 +113,7 @@ impl SplineTransformer {
         };
         let d = self.degree;
         let periodic = self.extrapolation == SplineExtrapolation::Periodic;
-        let limit = isize::MAX as usize / size_of::<f64>() / x.ncols();
+        let limit = isize::MAX as usize / size_of::<f64>() / features;
         if m < 2 || m > limit || d > (limit - m) / 2 || (periodic && d >= m) {
             return Err("invalid knot count or spline degree");
         }
@@ -126,6 +121,21 @@ impl SplineTransformer {
         if width == 0 {
             return Err("dropping the bias would remove every spline");
         }
+        Ok((m, width))
+    }
+
+    fn learn(&self, x: &Matrix, weights: Option<&Vector>) -> Result<SplineMap> {
+        if x.nrows() < 2
+            || x.ncols() == 0
+            || x.iter()
+                .any(|v| v.is_infinite() || (!self.missing_zeros && v.is_nan()))
+        {
+            return Err("expected at least two rows and valid spline features");
+        }
+        sample_weight::check(weights, x.nrows(), Rules::FINITE_MASS)?;
+        let (m, width) = self.dimensions(x.ncols())?;
+        let d = self.degree;
+        let periodic = self.extrapolation == SplineExtrapolation::Periodic;
         let knots = x
             .axis_iter(Axis(1))
             .into_par_iter()
