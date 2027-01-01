@@ -7,8 +7,36 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from scipy.sparse import csr_matrix
 from sklearn import decomposition, kernel_approximation
+from sklearn.base import clone
 
 import sklearn_rust as rust
+
+
+@pytest.mark.parametrize("ridge", [0., .01, .7])
+@pytest.mark.parametrize("alpha", [.01, 1e6])
+def test_minibatch_ridge_uses_fitted_encoder_after_restore(restore, ridge, alpha):
+    rng = np.random.default_rng(23)
+    x = rng.normal(size=(44, 8)) + np.arange(8)
+    q = rng.normal(size=(7, 8))
+    q[::2] = 0.
+    opts = dict(n_components=3, alpha=alpha, random_state=4, max_iter=3)
+    model = rust.MiniBatchSparsePCA(ridge_alpha=ridge, **opts).fit(x)
+    assert clone(model).ridge_alpha == ridge
+    basis = model.components_
+    assert_array_equal(basis, rust.MiniBatchSparsePCA(**opts).fit(x).components_)
+    if ridge:
+        encoder = np.linalg.solve(basis @ basis.T + ridge * np.eye(3), basis)
+    else:
+        encoder = np.linalg.pinv(basis.T)
+    expected = (q - x.mean(axis=0)) @ encoder.T
+    saved = restore(model.set_params(ridge_alpha=10.))
+    assert_allclose(saved.transform(q), expected, atol=1e-10)
+    assert_allclose(saved.transform(csr_matrix(q)), expected, atol=1e-10)
+    assert_allclose(saved.inverse_transform(expected), expected @ basis + x.mean(axis=0), atol=1e-10)
+    for bad in (-1., np.nan, np.inf):
+        with pytest.raises(ValueError, match="ridge"):
+            saved.set_params(ridge_alpha=bad).fit(x)
+        assert_array_equal(saved.transform(q), model.transform(q))
 
 
 @pytest.mark.parametrize("drop", [False, True])

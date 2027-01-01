@@ -3,8 +3,7 @@ use numpy::{IntoPyArray, PyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::decomposition::{
     CodingAlgorithm, DictionaryLearning, DictionaryMethod, MiniBatchDictionaryLearning,
-    MiniBatchSparsePCA, SparseAxes as CoreSparseAxes, SparseCoder, SparseCoding, SparsePCA,
-    SparseProjection,
+    MiniBatchSparsePCA, SparseCoder, SparseCoding, SparsePCA, SparseProjection,
 };
 
 type Settings<'a> = (Option<usize>, f64, usize, f64, &'a str, u32);
@@ -204,12 +203,23 @@ impl MiniBatchDict {
     }
 }
 
-#[pyclass(frozen)]
-pub struct MiniBatchSparseAxes(CoreSparseAxes);
+#[pyclass(frozen, module = "sklearn_rust._native")]
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct MiniBatchSparseAxes(SparseProjection);
 
 #[pymethods]
 impl MiniBatchSparseAxes {
+    fn __deepcopy__(&self, py: Python<'_>, _memo: &Bound<'_, PyAny>) -> Self {
+        py.detach(|| Self(self.0.clone()))
+    }
+
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<state::Reduction<'py>> {
+        state::reduce(py, self)
+    }
+
     #[new]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, ridge_alpha=0.01))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -218,6 +228,7 @@ impl MiniBatchSparseAxes {
         batch_size: usize,
         epochs: usize,
         seed: u64,
+        ridge_alpha: f64,
     ) -> PyResult<Self> {
         let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
             n_components,
@@ -227,11 +238,13 @@ impl MiniBatchSparseAxes {
             seed,
         });
         let x = x.as_array().to_owned();
-        py.detach(|| cfg.fit(&x)).map(Self).map_err(invalid)
+        py.detach(|| cfg.fit_with_ridge(&x, ridge_alpha))
+            .map(Self)
+            .map_err(invalid)
     }
 
     fn components<'py>(&self, py: Python<'py>) -> Array<'py> {
-        self.0.components.to_pyarray(py)
+        self.0.components().to_pyarray(py)
     }
 
     fn mean<'py>(&self, py: Python<'py>) -> Bound<'py, numpy::PyArray1<f64>> {
