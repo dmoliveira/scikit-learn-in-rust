@@ -306,6 +306,10 @@ Builders and `..Default::default()` keep the existing behavior.
 - Fitted Rust threshold classifiers can [report score intervals that span
   both decisions](docs/model_selection.md#is-a-decision-stable-within-the-supplied-score-bounds)
   ([#1016](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1016)).
+- Compare the development winner against a shared reference on disjoint
+  [confirmation groups](docs/model_selection.md#does-the-development-gain-hold-up)
+  with `model_selection::selection_optimism`
+  ([#1057](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1057)).
 - Rust metrics add MSLE and RMSLE with mergeable log-error summaries,
   within-group binary AUC and leave-one-group-out AUC comparisons
   (#757, #759, #760).

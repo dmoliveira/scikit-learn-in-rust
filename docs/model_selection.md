@@ -822,6 +822,27 @@ predict with a rectangular matrix that compares each new row to all
 training rows. [The nested search example](../tests/test_native_cv.py)
 checks that the outer and inner folds both respect those columns.
 
+## Does the development gain hold up?
+
+Suppose the reference loss is 5 on development data. Two alternatives
+score 3 and 4, and a negative control scores 2. The first alternative
+wins among production candidates, with a gain of 2. The control beat it,
+so record that result alongside the win. On separate subjects the same
+winner scores 7 against a reference loss of 6. Its gain is now −1 and
+the selection gap is 2 − (−1) = 3.
+
+Use `model_selection::selection_optimism` once per outer split. Give each
+candidate a stable ID, score each block on the same rows for every
+candidate, and pass the reference ID and `Direction` explicitly. In
+`SelectionMode::Production`, controls are excluded from selection.
+`SelectionMode::ControlsOnly` is for simulations with a reference and
+only noise alternatives. Keep each split's gains before averaging.
+
+Reshuffling the same subjects cannot provide independent confirmation.
+Keep subjects together with `group_k_fold` and reserve the confirmation
+block before tuning. The gap describes the observed split and supplies
+no significance test. `GridSearchCV` selection and refitting are unchanged.
+
 ## Can a weight change the winner?
 
 Each test fold contains two zeros and a one. The one has weight five.
