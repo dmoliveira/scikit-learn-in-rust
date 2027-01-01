@@ -13,6 +13,10 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Compare multiclass prediction shares by row and by group with
+  `metrics::grouped_prediction_shares`. Count repeated groups whose
+  predictions disagree without supplying labels
+  ([#1046](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1046)).
 - Apply [shrinkage and class priors](docs/fitted-state.md#how-do-priors-and-shrinkage-move-a-decision-boundary)
   to dense or sparse `NearestCentroid` fits with `fit_with_options`
   in Rust or `shrink_threshold` and `priors` in Python

@@ -16,6 +16,7 @@ mod cluster_bootstrap;
 mod decision_cost;
 pub(crate) mod deviance;
 mod group_auc;
+mod grouped_shares;
 mod kappa;
 mod log_error;
 mod matthews;
@@ -70,6 +71,9 @@ pub mod native {
     pub use super::group_auc::{
         AucComparison, AucOmission, GroupAuc, LeaveOneGroupOutAuc, WithinGroupAuc,
         leave_one_group_out_roc_auc, within_group_roc_auc,
+    };
+    pub use super::grouped_shares::{
+        GroupedPredictionShares, PredictionShares, grouped_prediction_shares,
     };
     pub use super::kappa::{KappaWeight, cohen_kappa_score};
     pub use super::log_error::{
