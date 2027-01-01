@@ -13,6 +13,11 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Build selected spline interactions in Rust with `SplineTransformer::fit_interactions`.
+  Optionally center marginal bases using training means. `row_tensor_product`
+  also accepts two existing basis blocks of different widths
+  ([#1076](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1076)).
+
 - Compare multiclass prediction shares by row and by group with
   `metrics::grouped_prediction_shares`. Count repeated groups whose
   predictions disagree without supplying labels
