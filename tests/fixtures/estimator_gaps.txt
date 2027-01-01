@@ -83,7 +83,7 @@ linear_model.SGDOneClassSVM verbose warm_start
 linear_model.SGDRegressor early_stopping validation_fraction verbose warm_start
 linear_model.TheilSenRegressor n_jobs verbose
 linear_model.TweedieRegressor verbose
-manifold.Isomap eigen_solver max_iter n_jobs neighbors_algorithm path_method tol
+manifold.Isomap eigen_solver max_iter n_jobs neighbors_algorithm tol
 manifold.LocallyLinearEmbedding eigen_solver max_iter n_jobs neighbors_algorithm random_state tol
 manifold.MDS n_jobs verbose
 manifold.SpectralEmbedding eigen_solver eigen_tol n_jobs

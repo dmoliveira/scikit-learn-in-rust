@@ -15,6 +15,22 @@ def gram(x):
     return x @ x.T
 
 
+@pytest.mark.parametrize("method", ["auto", "D", "FW"])
+@pytest.mark.parametrize("neighbors", [4, 18])
+def test_isomap_path_solver_and_failed_refit(method, neighbors):
+    x = np.random.default_rng(167).normal(size=(36, 4))
+    x[1] = x[0]
+    opts = dict(n_neighbors=neighbors, path_method=method)
+    fit = clone(rust.Isomap(**opts)).fit(csr_matrix(x))
+    ref = manifold.Isomap(**opts, eigen_solver="dense").fit(x)
+    assert fit.get_params()["path_method"] == method
+    assert_allclose(fit.dist_matrix_, ref.dist_matrix_, atol=1e-12)
+    before = fit.transform(x[:4])
+    with pytest.raises(ValueError, match="path_method"):
+        fit.set_params(path_method="unknown").fit(x)
+    assert_allclose(fit.transform(x[:4]), before, rtol=0, atol=0)
+
+
 @pytest.mark.parametrize("storage", ["dense", "sparse", "precomputed"])
 def test_isomap_rounded_paths_and_mixed_queries(storage):
     rng = np.random.default_rng(162)
