@@ -6,9 +6,15 @@ pub type ProbabilityPredictor = Box<dyn Fn(&Matrix) -> Result<Matrix> + Send + S
 /// Fit a probability predictor using the original labels, without recoding.
 pub type ProbabilityTrainer = Box<dyn Fn(&Matrix, &Labels) -> Result<ProbabilityPredictor>>;
 
+#[derive(Clone, Copy)]
+enum Pool {
+    Arithmetic,
+    Hellinger,
+}
+
 enum Voters<H, S> {
     Hard(Vec<H>),
-    Soft(Vec<S>),
+    Soft(Vec<S>, Pool),
 }
 
 /// Weighted hard or soft voting on dense finite rows × features and one
@@ -41,13 +47,23 @@ impl VotingClassifier {
     pub fn soft(base: Vec<ProbabilityTrainer>) -> Self {
         Self {
             weights: vec![1.; base.len()],
-            base: Voters::Soft(base),
+            base: Voters::Soft(base, Pool::Arithmetic),
         }
     }
 
-    /// One finite, possibly signed weight per trainer. Hard votes need no
-    /// normalization. Soft prediction requires a nonzero total; signed weights
-    /// can extrapolate outside the probability interval.
+    /// Combine predictions using [`hellinger_pool`] in sorted training-label
+    /// order. Weights must be nonnegative, with at least one positive weight.
+    pub fn hellinger(base: Vec<ProbabilityTrainer>) -> Self {
+        Self {
+            weights: vec![1.; base.len()],
+            base: Voters::Soft(base, Pool::Hellinger),
+        }
+    }
+
+    /// One finite weight per trainer. Hard and arithmetic votes accept signed
+    /// weights. Arithmetic prediction requires a nonzero total and can
+    /// extrapolate outside the probability interval. Hellinger weights must
+    /// be nonnegative with a positive total.
     pub fn with_weights(mut self, weights: Vec<f64>) -> Self {
         self.weights = weights;
         self
@@ -55,17 +71,22 @@ impl VotingClassifier {
 
     pub fn fit(&self, x: &Matrix, y: &Labels) -> Result<FittedVotingClassifier> {
         let classes = classes(x, y)?;
-        let count = match &self.base {
-            Voters::Hard(base) => base.len(),
-            Voters::Soft(base) => base.len(),
-        };
-        validate_weights(count, &self.weights)?;
         let models = match &self.base {
             Voters::Hard(base) => {
+                validate_weights(base.len(), &self.weights)?;
                 Voters::Hard(base.iter().map(|fit| fit(x, y)).collect::<Result<_>>()?)
             }
-            Voters::Soft(base) => {
-                Voters::Soft(base.iter().map(|fit| fit(x, y)).collect::<Result<_>>()?)
+            Voters::Soft(base, pool) => {
+                match pool {
+                    Pool::Arithmetic => validate_weights(base.len(), &self.weights)?,
+                    Pool::Hellinger => {
+                        weight_scale(base.len(), &self.weights)?;
+                    }
+                }
+                Voters::Soft(
+                    base.iter().map(|fit| fit(x, y)).collect::<Result<_>>()?,
+                    *pool,
+                )
             }
         };
         Ok(FittedVotingClassifier {
@@ -75,6 +96,70 @@ impl VotingClassifier {
             width: x.ncols(),
         })
     }
+}
+
+fn weight_scale(count: usize, weights: &[f64]) -> Result<f64> {
+    let scale = weights.iter().copied().fold(0., f64::max);
+    if weights.len() != count || scale == 0. || weights.iter().any(|&w| !w.is_finite() || w < 0.) {
+        return Err("expected one finite nonnegative weight per member and a positive total");
+    }
+    Ok(scale)
+}
+
+fn validate_distribution(p: &Matrix, shape: (usize, usize)) -> Result<()> {
+    if p.dim() != shape
+        || p.iter().any(|v| !(0.0..=1.0).contains(v))
+        || p.rows()
+            .into_iter()
+            .any(|row| (row.sum() - 1.).abs() > 1e-8)
+    {
+        return Err("expected one probability distribution per query over all classes");
+    }
+    Ok(())
+}
+
+fn add_roots(out: &mut Matrix, p: &Matrix, weight: f64) {
+    out.zip_mut_with(p, |sum, &v| *sum += weight * v.sqrt());
+}
+
+fn normalize_roots(mut out: Matrix) -> Matrix {
+    // Dividing each root sum by the same total weight cancels when
+    // normalizing the squares. A maximum-weight member has scaled weight 1.
+    for mut row in out.rows_mut() {
+        row.mapv_inplace(|v| v * v);
+        let total = row.sum();
+        row /= total;
+    }
+    out
+}
+
+/// Pool aligned samples × classes matrices by squaring weighted means of
+/// square roots and normalizing each row. Align class columns and rows before
+/// calling. All members, including zero-weight ones, must have entries in
+/// `[0, 1]` and row sums within `1e-8` of one. Weights must be finite,
+/// nonnegative and not all zero. Only the output matrix is allocated.
+///
+/// Unlike arithmetic voting, this can change the ranking of observations.
+/// ```
+/// use sklearn_rust::{array, ensemble::hellinger_pool};
+/// let a = array![[0.99, 0.01], [0.62, 0.38]];
+/// let b = array![[0.21, 0.79], [0.62, 0.38]];
+/// let p = hellinger_pool(&[&a, &b], &[1., 1.])?;
+/// assert!(p[[0, 1]] < p[[1, 1]]);
+/// # Ok::<_, sklearn_rust::Error>(())
+/// ```
+pub fn hellinger_pool(members: &[&Matrix], weights: &[f64]) -> Result<Matrix> {
+    let scale = weight_scale(members.len(), weights)?;
+    let shape = members[0].dim();
+    if members[0].is_empty() {
+        return Err("expected nonempty probability matrices");
+    }
+    let mut out = Matrix::zeros(shape);
+    for (&p, &w) in members.iter().zip(weights) {
+        validate_distribution(p, shape)?;
+        add_roots(&mut out, p, w / scale);
+    }
+    Ok(normalize_roots(out))
 }
 
 fn validate_weights(count: usize, weights: &[f64]) -> Result<()> {
@@ -158,7 +243,7 @@ impl FittedVotingClassifier {
 
     /// Unweighted probabilities, one block per voter in sorted class order.
     pub fn transform_soft(&self, x: &Matrix) -> Result<Matrix> {
-        let Voters::Soft(models) = &self.models else {
+        let Voters::Soft(models, _) = &self.models else {
             return Err("transform_soft requires soft voting");
         };
         check(x, self.width)?;
@@ -199,30 +284,31 @@ impl FittedVotingClassifier {
                 }
                 votes
             }
-            Voters::Soft(_) => self.predict_proba(x)?,
+            Voters::Soft(..) => self.predict_proba(x)?,
         };
         Ok(scores.map_axis(Axis(1), |row| self.classes[argmax(row)]))
     }
 
     fn probabilities(&self, model: &ProbabilityPredictor, x: &Matrix) -> Result<Matrix> {
         let p = model(x)?;
-        if p.dim() != (x.nrows(), self.classes.len())
-            || p.iter().any(|v| !(0.0..=1.0).contains(v))
-            || p.rows()
-                .into_iter()
-                .any(|row| (row.sum() - 1.).abs() > 1e-8)
-        {
-            return Err("expected one probability distribution per query over all classes");
-        }
+        validate_distribution(&p, (x.nrows(), self.classes.len()))?;
         Ok(p)
     }
 
     /// Weighted probabilities in sorted class order. Hard voting returns an error.
     pub fn predict_proba(&self, x: &Matrix) -> Result<Matrix> {
-        let Voters::Soft(models) = &self.models else {
+        let Voters::Soft(models, pool) = &self.models else {
             return Err("predict_proba requires soft voting");
         };
         check(x, self.width)?;
+        if matches!(pool, Pool::Hellinger) {
+            let scale = weight_scale(models.len(), &self.weights)?;
+            let mut out = Matrix::zeros((x.nrows(), self.classes.len()));
+            for (model, &weight) in models.iter().zip(&self.weights) {
+                add_roots(&mut out, &self.probabilities(model, x)?, weight / scale);
+            }
+            return Ok(normalize_roots(out));
+        }
         let total = self.weights.iter().sum::<f64>();
         if total == 0. {
             return Err("soft voting requires a nonzero weight sum");
