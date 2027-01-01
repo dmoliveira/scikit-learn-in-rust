@@ -389,6 +389,38 @@ fn recover_blocks_and_pairwise_distances() -> Result<()> {
 }
 
 #[test]
+fn mini_batch_ridge_changes_scores_but_keeps_loadings() -> Result<()> {
+    let x = array![[2., 0.], [0., 1.], [-2., 0.], [0., -1.]];
+    let q = array![[0., 3.], [-1., 0.], [0., 0.]];
+    let sparse = csr::Features::from(&q).to_csr()?;
+    let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
+        n_components: 2,
+        alpha: 0.1,
+        epochs: 3,
+        seed: 1,
+        batch_size: 2,
+    });
+    let axes = cfg.fit(&x)?;
+    assert_eq!(
+        cfg.fit_with_ridge(&x, 0.01)?.transform(&q)?,
+        axes.transform(&q)?
+    );
+    for ridge in [0., 0.01, 2.] {
+        let fit = cfg.fit_with_ridge(&x, ridge)?;
+        assert_eq!(fit.components(), &axes.components);
+        let scores = fit.transform(&sparse)?;
+        let residual = fit.inverse_transform(&scores)? - &q;
+        let gradient = residual.dot(&axes.components.t()) + ridge * &scores;
+        assert!(gradient.iter().all(|v| v.abs() < 1e-12));
+        assert!(fit.errors.is_empty());
+    }
+    for bad in [-1., f64::NAN, f64::INFINITY] {
+        assert!(cfg.fit_with_ridge(&x, bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn sparse_codes_shrink_and_learn() -> Result<()> {
     let x = array![[2., 0.], [0., 1.], [-2., 0.], [0., -1.]];
     let sparse = SparseCoder {

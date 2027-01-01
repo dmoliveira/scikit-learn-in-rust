@@ -351,8 +351,11 @@ class MiniBatchDictionaryLearning(_ComponentNames):
 
 
 class MiniBatchSparsePCA(_Components):
-    """Mini-batch sparse principal components analysis."""
-    _params = ("n_components", "alpha", "batch_size", "max_iter", "random_state")
+    """Learn sparse loadings in batches and cache a ridge encoder for new rows.
+
+    ``ridge_alpha`` regularizes scores only. Set it to zero for minimum-norm scores.
+    """
+    _params = ("n_components", "alpha", "ridge_alpha", "batch_size", "max_iter", "random_state")
     mean_: NDArray[np.float64]
     n_components_: int
 
@@ -361,10 +364,12 @@ class MiniBatchSparsePCA(_Components):
         def fit_transform(self, X: ArrayLike, y: object = None) -> NDArray[np.float64]: ...  # type: ignore[override]
 
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
+                 ridge_alpha: float = .01,
                  batch_size: int | np.integer[Any] = 3, max_iter: int | np.integer[Any] = 1000,
                  random_state: _RandomState = None) -> None:
         self.n_components = n_components
         self.alpha = alpha
+        self.ridge_alpha = ridge_alpha
         self.batch_size = batch_size
         self.max_iter = max_iter
         self.random_state = random_state
@@ -374,7 +379,7 @@ class MiniBatchSparsePCA(_Components):
         k = x.shape[1] if self.n_components is None else _integer(self.n_components, "n_components", 1)
         model = _native.MiniBatchSparseAxes(
             x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
-            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state)
+            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), self.ridge_alpha
         )
         self.components_ = model.components()
         self.mean_ = model.mean()

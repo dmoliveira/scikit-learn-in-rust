@@ -365,6 +365,10 @@ Builders and `..Default::default()` keep the existing behavior.
   and full-data refit errors still raise (#167).
 - Python `SparseCoder`, `DictionaryLearning` and `MiniBatchDictionaryLearning`
   expose typed constructors, fitted state and transforms (#166).
+- `MiniBatchSparsePCA` caches a ridge encoder with Rust `fit_with_ridge`
+  or Python `ridge_alpha`. Saved Python models retain the fitted encoder
+  for dense and CSR queries
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Python `SparsePCA` and `MiniBatchSparsePCA` expose typed constructors,
   fitted arrays and transforms; `fit` preserves subclasses (#166).
 - Python `FastICA` and `FactorAnalysis` expose typed constructors, fitted

@@ -55,7 +55,8 @@ pub struct SparseProjection {
     axes: SparseAxes,
     #[cfg_attr(feature = "serde", serde(with = "crate::matrix_state::layout"))]
     encoder: Matrix,
-    /// Joint dictionary objective after each update.
+    /// Joint dictionary objective after each update. Empty for mini-batch fits,
+    /// which do not record a full-data objective.
     pub errors: Vec<f64>,
 }
 
@@ -240,6 +241,23 @@ impl SparseProjection {
 }
 
 impl MiniBatchSparsePCA {
+    /// Fit the sparse loadings and cache a ridge encoder for repeated queries.
+    /// The penalty affects scores only. Zero uses the minimum-norm solution;
+    /// `0.01` matches [`SparseAxes::transform`]. Mini-batch fits do not record
+    /// an objective history, so [`SparseProjection::n_iter`] returns zero.
+    pub fn fit_with_ridge(&self, x: &Matrix, ridge_alpha: f64) -> Result<SparseProjection> {
+        if !ridge_alpha.is_finite() || ridge_alpha < 0. {
+            return Err("expected a finite nonnegative ridge penalty");
+        }
+        let axes = self.fit(x)?;
+        let encoder = axes.encoder(ridge_alpha)?;
+        Ok(SparseProjection {
+            axes,
+            encoder,
+            errors: Vec::new(),
+        })
+    }
+
     pub fn fit(&self, x: &Matrix) -> Result<SparseAxes> {
         let mean = latent::mean(x)?;
         let data = (x - &mean).reversed_axes();
