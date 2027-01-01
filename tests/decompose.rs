@@ -33,9 +33,9 @@ fn dictionary_stopping_counts_updates_and_resets_patience() -> Result<()> {
         cfg.fit_with_init(&x, &initial, false)?.dictionary
     );
     assert_eq!(train(1e-8, None)?.steps, 5);
-    // Step six improves on step five; the next two costs exceed that minimum.
+    // Smoothed costs at steps 5..=9: 1.375, 1.175, 1.115, 1.167, 1.2086.
     let fit = train(0., Some(2))?;
-    assert_eq!((fit.steps, fit.epochs), (8, 2));
+    assert_eq!((fit.steps, fit.epochs), (9, 3));
     assert!(train(f64::NAN, None).is_err());
     Ok(())
 }
