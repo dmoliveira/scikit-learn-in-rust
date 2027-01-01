@@ -11,6 +11,7 @@ use crate::{
 
 mod circular_blocks;
 mod classification;
+mod confirmation;
 mod endpoint_groups;
 pub mod panel;
 mod randomized;
@@ -20,6 +21,9 @@ pub mod support;
 mod thresholds;
 pub use circular_blocks::StratifiedCircularBlocks;
 pub(crate) use classification::cross_fit;
+pub use confirmation::{
+    ScoredCandidate, SelectionBlock, SelectionMode, SelectionReport, selection_optimism,
+};
 pub use endpoint_groups::endpoint_groups;
 pub use randomized::{RandomizedSearchCV, RandomizedSearchResult, sample_parameter_indices};
 pub use stratified_groups::{
