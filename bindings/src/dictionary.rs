@@ -196,18 +196,33 @@ impl MiniBatchDict {
         self.0.dictionary.to_pyarray(py)
     }
 
-    fn transform<'py>(&self, py: Python<'py>, x: X<'_>) -> PyResult<Array<'py>> {
+    #[pyo3(signature = (x, options=None))]
+    fn transform<'py>(
+        &self,
+        py: Python<'py>,
+        x: X<'_>,
+        options: Option<Encoding<'_>>,
+    ) -> PyResult<Array<'py>> {
         let x = x.as_array().to_owned();
+        let opts = options.map(coding).transpose()?;
         Ok(py
-            .detach(|| self.0.transform(&x))
+            .detach(|| match opts {
+                Some(settings) => self.0.transform_with(&x, settings),
+                None => self.0.transform(&x),
+            })
             .map_err(invalid)?
             .into_pyarray(py))
     }
 
-    fn inverse<'py>(&self, py: Python<'py>, z: X<'_>) -> PyResult<Array<'py>> {
+    #[pyo3(signature = (z, split_sign=false))]
+    fn inverse<'py>(&self, py: Python<'py>, z: X<'_>, split_sign: bool) -> PyResult<Array<'py>> {
         let z = z.as_array().to_owned();
+        let settings = SparseCoding {
+            split_sign,
+            ..Default::default()
+        };
         Ok(py
-            .detach(|| self.0.inverse_transform(&z))
+            .detach(|| settings.inverse_transform(&z, &self.0.dictionary))
             .map_err(invalid)?
             .into_pyarray(py))
     }

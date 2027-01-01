@@ -389,6 +389,31 @@ fn recover_blocks_and_pairwise_distances() -> Result<()> {
 }
 
 #[test]
+fn coding_settings_reuse_the_trained_penalty_and_atoms() -> Result<()> {
+    let coder = SparseCoder {
+        dictionary: Matrix::eye(2),
+        alpha: 0.5,
+    };
+    let x = array![[-2., 0.25], [1., -3.]];
+    let mut opts = SparseCoding {
+        algorithm: CodingAlgorithm::Threshold,
+        split_sign: true,
+        ..Default::default()
+    };
+    let codes = coder.transform_with(&x, opts)?;
+    assert_eq!(codes, array![[0., 0., 1.5, 0.], [0.5, 0., 0., 2.5]]);
+    let original = coder.transform(&x)?;
+    assert_eq!(opts.inverse_transform(&codes, &coder.dictionary)?, original);
+    opts.alpha = Some(0.);
+    assert_eq!(
+        opts.inverse_transform(&coder.transform_with(&x, opts)?, &coder.dictionary)?,
+        x
+    );
+    assert_eq!(coder.transform(&x)?, original);
+    Ok(())
+}
+
+#[test]
 fn supplied_atoms_are_copied_before_the_first_batch() -> Result<()> {
     let x = array![[1., 2.], [3., 4.], [1., 1.], [2., 2.]];
     let cfg = MiniBatchDictionaryLearning {

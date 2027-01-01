@@ -328,10 +328,22 @@ class MiniBatchDictionaryLearning(_ComponentNames):
 
     Set ``shuffle=False`` for input order. Extra initial atoms are ignored;
     missing atoms start at zero and unused atoms are resampled from the batch.
+
+    Coding new rows defaults to orthogonal matching pursuit. Select
+    ``transform_algorithm="lasso_cd"`` to use the previous coordinate descent
+    behavior with the fitted penalty.
+    ``split_sign`` returns the positive part followed by the negative magnitude.
     """
-    _params = ("n_components", "alpha", "batch_size", "max_iter", "shuffle", "dict_init", "random_state")
+    _params = ("n_components", "alpha", "batch_size", "max_iter", "shuffle", "dict_init", "random_state",
+               "transform_algorithm", "transform_n_nonzero_coefs", "transform_alpha",
+               "transform_max_iter", "split_sign")
     shuffle = True
     dict_init: ArrayLike | None = None
+    transform_algorithm: _CodingAlgorithm = "lasso_cd"  # Instances predating this option.
+    transform_n_nonzero_coefs: int | np.integer[Any] | None = None
+    transform_alpha: float | None = None
+    transform_max_iter: int | np.integer[Any] = 1000
+    split_sign = False
     n_components_: int
 
     if TYPE_CHECKING:
@@ -341,6 +353,10 @@ class MiniBatchDictionaryLearning(_ComponentNames):
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
                  batch_size: int | np.integer[Any] = 256, max_iter: int | np.integer[Any] = 1000,
                  shuffle: bool = True, dict_init: ArrayLike | None = None,
+                 transform_algorithm: _CodingAlgorithm = "omp",
+                 transform_n_nonzero_coefs: int | np.integer[Any] | None = None,
+                 transform_alpha: float | None = None, split_sign: bool = False,
+                 transform_max_iter: int | np.integer[Any] = 1000,
                  random_state: _RandomState = None) -> None:
         self.n_components = n_components
         self.alpha = alpha
@@ -348,6 +364,11 @@ class MiniBatchDictionaryLearning(_ComponentNames):
         self.max_iter = max_iter
         self.shuffle = shuffle
         self.dict_init = dict_init
+        self.transform_algorithm = transform_algorithm
+        self.transform_n_nonzero_coefs = transform_n_nonzero_coefs
+        self.transform_alpha = transform_alpha
+        self.transform_max_iter = transform_max_iter
+        self.split_sign = split_sign
         self.random_state = random_state
 
     def fit(self: _MiniDict, X: ArrayLike, y: object = None) -> _MiniDict:
@@ -366,8 +387,21 @@ class MiniBatchDictionaryLearning(_ComponentNames):
         self.n_components_ = len(self.components_)
         return self._store(model, x)
 
+    def transform(self, X: ArrayLike) -> NDArray[np.float64]:
+        model = self._fitted()
+        budget = self.transform_n_nonzero_coefs
+        if budget is not None:
+            budget = _integer(budget, "transform_n_nonzero_coefs", 1)
+        options = (self.transform_algorithm, budget, self.transform_alpha, self.split_sign, False,
+                   _integer(self.transform_max_iter, "transform_max_iter", 1))
+        return model.transform(_array(X), options)
+
+    def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
+        self._fitted()
+        return self._prefixed_names(input_features, self.n_components_ * (2 if self.split_sign else 1))
+
     def inverse_transform(self, X: ArrayLike) -> NDArray[np.float64]:
-        return self._fitted().inverse(_array(X))
+        return self._fitted().inverse(_array(X), self.split_sign)
 
 
 class MiniBatchSparsePCA(_Components):

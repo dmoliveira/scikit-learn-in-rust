@@ -10,6 +10,39 @@ from sklearn.datasets import load_digits
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("algorithm", ["omp", "lars", "lasso_lars", "lasso_cd", "threshold"])
+def test_minibatch_coding_after_fit(algorithm):
+    rng = np.random.default_rng(167)
+    x, q = rng.normal(size=(33, 9)), rng.normal(size=(6, 9))
+    model = rust.MiniBatchDictionaryLearning(4, alpha=.23, max_iter=2, random_state=42).fit(x)
+    atoms = model.components_.copy()
+    assert_array_equal(model.transform(q), rust.SparseCoder(atoms).transform(q))
+    del model.transform_algorithm
+    assert model.transform_algorithm == "lasso_cd"
+    original = model.transform(q)
+    opts = dict(transform_algorithm=algorithm, transform_alpha=.15,
+                transform_n_nonzero_coefs=2, transform_max_iter=50)
+    model.set_params(**opts)
+    expected = rust.SparseCoder(atoms, **opts).transform(q)
+    assert_array_equal(model.transform(q), expected)
+    model.set_params(split_sign=True)
+    split = model.transform(q)
+    assert_array_equal(split, np.hstack([expected.clip(min=0), (-expected).clip(min=0)]))
+    assert_allclose(model.inverse_transform(split), expected @ atoms, atol=1e-12)
+    assert len(model.get_feature_names_out()) == 8
+    assert_array_equal(clone(model).fit(x).transform(q), split)
+    with pytest.raises(ValueError):
+        model.inverse_transform(expected)
+    for bad in (dict(transform_algorithm="bad"), dict(transform_max_iter=0),
+                dict(transform_alpha=np.nan), dict(transform_n_nonzero_coefs=0)):
+        with pytest.raises(ValueError):
+            model.set_params(**(opts | bad)).transform(q)
+    model.set_params(transform_algorithm="lasso_cd", transform_alpha=None, split_sign=False,
+                     transform_n_nonzero_coefs=None, transform_max_iter=1000, alpha=5.)
+    assert_array_equal(model.transform(q), original)
+    assert_array_equal(model.components_, atoms)
+
+
 @pytest.mark.parametrize("k", [1, 2, 3])
 def test_minibatch_initial_atoms(k):
     x = np.array([[1., 2.], [3., 4.], [1., 1.], [2., 2.]])
@@ -46,7 +79,8 @@ def test_minibatch_order_and_failed_refit(cls):
     assert_array_equal(original, x)
     if cls is rust.MiniBatchSparsePCA:
         data = (x - ordered.mean_).T
-        dictionary = rust.MiniBatchDictionaryLearning(shuffle=False, **opts).fit(data)
+        dictionary = rust.MiniBatchDictionaryLearning(
+            shuffle=False, transform_algorithm="lasso_cd", **opts).fit(data)
         components = dictionary.transform(data).T
         peaks = components[np.arange(3), np.argmax(abs(components), axis=1)]
         scale = np.copysign(np.linalg.norm(components, axis=1), peaks)
