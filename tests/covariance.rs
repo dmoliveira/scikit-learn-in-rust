@@ -18,6 +18,25 @@ fn robust_half_interval_and_reweighted_distance() -> Result<()> {
 }
 
 #[test]
+fn graphical_eps_preserves_legacy_fits_and_validates_before_selection() -> Result<()> {
+    let x = array![[1., 2.], [3., 4.], [2., 1.], [4., 0.], [0., 2.], [3., 2.]];
+    let s = array![[1., 0.5], [0.5, 1.]];
+    let cfg = GraphicalLasso::new(0.1);
+    let cv = GraphicalLassoCV::default();
+    assert_eq!(cfg.fit(&x)?.costs, cfg.fit_with_eps(&x, 0.)?.costs);
+    assert_eq!(
+        cfg.fit_covariance(&s)?.costs,
+        cfg.fit_covariance_with_eps(&s, 0.)?.costs
+    );
+    for bad in [-1., f64::NAN, f64::INFINITY] {
+        assert!(cfg.fit_with_eps(&x, bad).is_err());
+        assert!(cfg.fit_covariance_with_eps(&s, bad).is_err());
+        assert!(cv.fit_with_eps(&x, bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn graphical_lasso_satisfies_stationarity_and_keeps_diagonal() -> Result<()> {
     let s = array![[1., 0.8, 0.1], [0.8, 1., -0.05], [0.1, -0.05, 2.]];
     let fit = GraphicalLasso::new(0.2).fit_covariance(&s)?;

@@ -111,21 +111,47 @@ impl GraphicalLasso {
     }
 
     pub fn fit(&self, x: &Matrix) -> Result<GraphicalFit> {
+        self.fit_with_eps(x, 0.)
+    }
+
+    /// Add `1000 * eps` to the precision diagonal when initializing each
+    /// coordinate descent subproblem. This changes the starting coefficients,
+    /// leaving the objective unchanged. `fit` uses zero for compatibility.
+    pub fn fit_with_eps(&self, x: &Matrix, eps: f64) -> Result<GraphicalFit> {
         check(x, x.ncols())?;
         let (location, cov) = empirical(&[x.view()], self.assume_centered);
-        self.solve(location, &cov, None)
+        self.solve(location, &cov, None, eps)
     }
 
     /// Estimate a precision matrix from a precomputed covariance with zero location.
     pub fn fit_covariance(&self, cov: &Matrix) -> Result<GraphicalFit> {
-        self.solve(Vector::zeros(cov.ncols()), cov, None)
+        self.fit_covariance_with_eps(cov, 0.)
+    }
+
+    /// Apply [`Self::fit_with_eps`] to a precomputed covariance.
+    pub fn fit_covariance_with_eps(&self, cov: &Matrix, eps: f64) -> Result<GraphicalFit> {
+        self.solve(Vector::zeros(cov.ncols()), cov, None, eps)
     }
 
     // Solve one lasso with Gram matrix W[-i,-i]. Keeping beta[i] zero
     // avoids constructing p submatrices per outer sweep.
-    fn column(&self, i: usize, s: &Matrix, w: &mut Matrix, theta: &mut Matrix) -> Result<()> {
+    fn column(
+        &self,
+        i: usize,
+        s: &Matrix,
+        w: &mut Matrix,
+        theta: &mut Matrix,
+        eps: f64,
+    ) -> Result<()> {
         let p = s.nrows();
-        let mut beta = &theta.row(i) / -theta[[i, i]];
+        let denom = theta[[i, i]] + 1000. * eps;
+        let mut beta = if denom.is_finite() {
+            &theta.row(i) / -denom
+        } else {
+            // Scale both numerator and denominator for large finite settings.
+            let scaled = theta[[i, i]] / 1024. + (1000. / 1024.) * eps;
+            theta.row(i).mapv(|v| -(v / 1024.) / scaled)
+        };
         beta[i] = 0.;
         let mut product = w.dot(&beta);
         for _ in 0..self.max_iter.max(20) {
@@ -165,7 +191,14 @@ impl GraphicalLasso {
         Ok(())
     }
 
-    fn solve(&self, location: Vector, s: &Matrix, warm: Option<&Matrix>) -> Result<GraphicalFit> {
+    fn solve(
+        &self,
+        location: Vector,
+        s: &Matrix,
+        warm: Option<&Matrix>,
+        eps: f64,
+    ) -> Result<GraphicalFit> {
+        validate_eps(eps)?;
         let p = s.nrows();
         check(s, p)?;
         if p < 2
@@ -196,7 +229,7 @@ impl GraphicalLasso {
         for _ in 0..self.max_iter {
             if self.alpha > 0. {
                 for i in 0..p {
-                    self.column(i, s, &mut w, &mut precision.matrix)?;
+                    self.column(i, s, &mut w, &mut precision.matrix, eps)?;
                 }
                 precision.logdet = logdet(&precision.matrix).unwrap_or(f64::NEG_INFINITY);
             }
@@ -300,17 +333,62 @@ fn grid(hi: f64, lo: f64, count: usize, interior: bool) -> Vec<f64> {
         .collect()
 }
 
+fn validate_eps(eps: f64) -> Result<()> {
+    if !eps.is_finite() || eps < 0. {
+        return Err("expected finite nonnegative eps");
+    }
+    Ok(())
+}
+
+#[test]
+fn graphical_eps_initializes_each_column_before_descent() -> Result<()> {
+    use crate::array;
+    let cfg = GraphicalLasso {
+        alpha: 0.1,
+        enet_tol: 2.,
+        ..Default::default()
+    };
+    let s = array![[1., 0.5, 0.25], [0.5, 1., 0.5], [0.25, 0.5, 1.]];
+    for eps in [0., 0.001, 0.01, f64::MAX] {
+        let mut w = s.clone();
+        let mut theta = array![[2., 0., -0.5], [0., 1., 0.], [-0.5, 0., 1.]];
+        cfg.column(0, &s, &mut w, &mut theta, eps)?;
+        // First update subtracts the contribution of the warm second
+        // coefficient, then soft-thresholds by 0.1. Stop after one pass.
+        let expected = 0.4 - 0.25 / (2. + 1000. * eps);
+        assert!((-theta[[0, 1]] / theta[[0, 0]] - expected).abs() < 1e-14);
+    }
+    Ok(())
+}
+
 impl GraphicalLassoCV {
     pub fn fit(&self, x: &Matrix) -> Result<GraphicalSelection> {
-        self.select(x, None)
+        self.fit_with_eps(x, 0.)
+    }
+
+    /// Use the same [`GraphicalLasso::fit_with_eps`] setting for every
+    /// training fold and the final refit.
+    pub fn fit_with_eps(&self, x: &Matrix, eps: f64) -> Result<GraphicalSelection> {
+        self.select(x, None, eps)
     }
 
     /// Reuse the same training and validation windows at every refinement.
     pub fn fit_with_splits(&self, x: &Matrix, splits: &[Split]) -> Result<GraphicalSelection> {
-        self.select(x, Some(splits))
+        self.fit_with_splits_and_eps(x, splits, 0.)
     }
 
-    fn select(&self, x: &Matrix, splits: Option<&[Split]>) -> Result<GraphicalSelection> {
+    /// Apply [`Self::fit_with_eps`] to fixed training and validation windows.
+    pub fn fit_with_splits_and_eps(
+        &self,
+        x: &Matrix,
+        splits: &[Split],
+        eps: f64,
+    ) -> Result<GraphicalSelection> {
+        self.select(x, Some(splits), eps)
+    }
+
+    fn select(&self, x: &Matrix, splits: Option<&[Split]>, eps: f64) -> Result<GraphicalSelection> {
+        validate_eps(eps)?;
         let (n, p) = x.dim();
         check(x, p)?;
         if p < 2 {
@@ -369,7 +447,7 @@ impl GraphicalLassoCV {
                         .iter()
                         .map(|&alpha| {
                             let solver = GraphicalLasso { alpha, ..cfg };
-                            match solver.solve(Vector::zeros(p), train, warm.as_ref()) {
+                            match solver.solve(Vector::zeros(p), train, warm.as_ref(), eps) {
                                 Ok(fit) => {
                                     let score =
                                         likelihood(test, fit.model.precision.as_ref().unwrap());
@@ -421,7 +499,7 @@ impl GraphicalLassoCV {
             alpha,
             ..self.solver
         }
-        .solve(location, &s, None)?;
+        .solve(location, &s, None, eps)?;
         Ok(GraphicalSelection {
             fit,
             alpha,
