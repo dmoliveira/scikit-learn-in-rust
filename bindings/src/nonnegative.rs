@@ -40,6 +40,8 @@ impl Nonnegative {
     }
 
     #[staticmethod]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (x, settings, solver, mini, init, partial, single=false))]
     fn fit<'py>(
         py: Python<'py>,
         x: &Input,
@@ -48,6 +50,7 @@ impl Nonnegative {
         mini: Option<Mini>,
         init: Option<(X<'_>, X<'_>)>,
         partial: bool,
+        single: bool,
     ) -> PyResult<(Self, Option<Codes<'py>>)> {
         let (n_components, method, beta_loss, max_iter, tol, alpha_w, alpha_h, l1_ratio, seed) =
             settings;
@@ -93,9 +96,19 @@ impl Nonnegative {
                     };
                     if partial {
                         let model = cfg.partial_fit_with_init(x.view(), init)?;
+                        let model = if single {
+                            model.into_f32_components()?
+                        } else {
+                            model
+                        };
                         Ok((Model::Online(Box::new(model)), None))
                     } else {
                         let (model, w) = cfg.fit_transform_with_init(x.view(), init)?;
+                        let model = if single {
+                            model.into_f32_components()?
+                        } else {
+                            model
+                        };
                         Ok((Model::Online(Box::new(model)), Some(w)))
                     }
                 } else {
@@ -107,6 +120,11 @@ impl Nonnegative {
                     };
                     let (model, w) =
                         NMF { options, solver }.fit_transform_with_init(x.view(), init)?;
+                    let model = if single {
+                        model.into_f32_components()?
+                    } else {
+                        model
+                    };
                     Ok((Model::Batch(model), Some(w)))
                 }
             })
@@ -114,11 +132,13 @@ impl Nonnegative {
         Ok((Self(model), codes.map(|w| w.into_pyarray(py))))
     }
 
+    #[pyo3(signature = (x, settings, single=false))]
     fn update(
         &mut self,
         py: Python<'_>,
         x: &Input,
         settings: (f64, f64, Option<f64>, f64, usize),
+        single: bool,
     ) -> PyResult<()> {
         let Model::Online(fit) = &mut self.0 else {
             return Err(invalid("expected MiniBatchNMF"));
@@ -131,8 +151,14 @@ impl Nonnegative {
             cfg.options.l1_ratio,
             cfg.fresh_restarts_max_iter,
         ) = settings;
-        py.detach(|| fit.partial_fit_with_config(x.view(), cfg))
-            .map_err(invalid)
+        py.detach(|| {
+            if single {
+                fit.partial_fit_f32_with_config(x.view(), cfg)
+            } else {
+                fit.partial_fit_with_config(x.view(), cfg)
+            }
+        })
+        .map_err(invalid)
     }
 
     fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {

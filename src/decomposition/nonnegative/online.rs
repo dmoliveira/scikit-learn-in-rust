@@ -195,7 +195,7 @@ impl MiniBatchNMF {
         init: Option<(&Matrix, &Matrix)>,
     ) -> Result<OnlineNmf> {
         let (mut model, data, _) = self.start(x.into(), init)?;
-        model.append(data, self)?;
+        model.append(data, self, false)?;
         Ok(model)
     }
 
@@ -246,7 +246,7 @@ impl MiniBatchNMF {
             } else {
                 None
             };
-            let change = model.update(batch, codes, cfg.tol > 0. && i > 0, cfg)?;
+            let change = model.update(batch, codes, cfg.tol > 0. && i > 0, cfg, false)?;
             if let Some(cost) = cost {
                 let rate = len as f64 / (data.len as f64 + 1.);
                 let avg = average.unwrap_or(cost) * (1. - rate) + cost * rate;
@@ -274,6 +274,14 @@ impl MiniBatchNMF {
 }
 
 impl OnlineNmf {
+    /// Round the current dictionary to float32. Discounted statistics retain
+    /// float64 precision. Use [`Self::partial_fit_f32_with_config`] to keep
+    /// rounding the dictionary after each subsequent batch.
+    pub fn into_f32_components(mut self) -> Result<Self> {
+        super::round_components(&mut self.components)?;
+        Ok(self)
+    }
+
     pub fn components(&self) -> &Matrix {
         &self.components
     }
@@ -312,6 +320,7 @@ impl OnlineNmf {
         w: View<'_>,
         monitor: bool,
         cfg: &NmfOptions,
+        single: bool,
     ) -> Result<f64> {
         let gamma = cfg.gamma();
         let ht = self.components.t();
@@ -338,7 +347,11 @@ impl OnlineNmf {
                 value
             }
         });
-        finite(next.view())?;
+        if single {
+            super::round_components(&mut next)?;
+        } else {
+            finite(next.view())?;
+        }
         let change = if monitor {
             relative_change(ht, next.view())
         } else {
@@ -351,9 +364,9 @@ impl OnlineNmf {
         Ok(change)
     }
 
-    fn append(&mut self, data: Batch<'_>, config: &MiniBatchNMF) -> Result<()> {
+    fn append(&mut self, data: Batch<'_>, config: &MiniBatchNMF, single: bool) -> Result<()> {
         let w = self.encode(data, config.fresh_restarts_max_iter, &config.options)?;
-        self.update(data, w.view(), false, &config.options)?;
+        self.update(data, w.view(), false, &config.options, single)?;
         self.config = *config;
         self.n_iter = None;
         self.reconstruction_err = None;
@@ -363,7 +376,7 @@ impl OnlineNmf {
 
     pub fn partial_fit<'a>(&mut self, x: impl Into<Features<'a>>) -> Result<()> {
         let config = self.config;
-        self.append(self.batch(x.into())?, &config)
+        self.append(self.batch(x.into())?, &config, false)
     }
 
     /// Current settings, including the loss and transform limit fixed on
@@ -380,6 +393,25 @@ impl OnlineNmf {
         x: impl Into<Features<'a>>,
         config: MiniBatchNMF,
     ) -> Result<()> {
+        self.append_configured(x.into(), config, false)
+    }
+
+    /// Like [`Self::partial_fit_with_config`], rounding the next dictionary
+    /// to float32 before committing the batch. Overflow leaves the fit intact.
+    pub fn partial_fit_f32_with_config<'a>(
+        &mut self,
+        x: impl Into<Features<'a>>,
+        config: MiniBatchNMF,
+    ) -> Result<()> {
+        self.append_configured(x.into(), config, true)
+    }
+
+    fn append_configured(
+        &mut self,
+        x: Features<'_>,
+        config: MiniBatchNMF,
+        single: bool,
+    ) -> Result<()> {
         config.options.validate()?;
         if config.fresh_restarts_max_iter == 0 {
             return Err("expected a positive iteration limit for fresh codes");
@@ -390,7 +422,7 @@ impl OnlineNmf {
         next.options.l1_ratio = config.options.l1_ratio;
         next.options.tol = config.options.tol;
         next.fresh_restarts_max_iter = config.fresh_restarts_max_iter;
-        self.append(self.batch(x.into())?, &next)
+        self.append(self.batch(x)?, &next, single)
     }
 
     pub fn transform<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
