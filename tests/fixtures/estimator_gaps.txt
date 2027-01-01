@@ -18,7 +18,7 @@ decomposition.FactorAnalysis copy
 decomposition.IncrementalPCA copy
 decomposition.KernelPCA copy_X iterated_power kernel_params max_iter n_jobs random_state tol
 decomposition.LatentDirichletAllocation n_jobs verbose
-decomposition.MiniBatchDictionaryLearning callback fit_algorithm max_no_improvement n_jobs positive_code positive_dict tol verbose
+decomposition.MiniBatchDictionaryLearning callback max_no_improvement n_jobs tol verbose
 decomposition.MiniBatchNMF verbose
 decomposition.MiniBatchSparsePCA callback max_no_improvement method n_jobs tol verbose
 decomposition.NMF verbose

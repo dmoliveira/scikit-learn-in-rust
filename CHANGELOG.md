@@ -414,6 +414,11 @@ Builders and `..Default::default()` keep the existing behavior.
   estimators default to `omp`; set `transform_algorithm="lasso_cd"` for
   previous results. Rust callers can use `SparseCoder::transform_with`
   ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- Choose LARS or coordinate descent and constrain mini-batch dictionary atoms
+  or coefficients with `MiniBatchTraining` and `fit_with_options`. Python
+  exposes `fit_algorithm`, `positive_dict` and `positive_code`. New Python
+  estimators default to LARS; set `fit_algorithm="cd"` for prior training behavior
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Python `SparsePCA` and `MiniBatchSparsePCA` expose typed constructors,
   fitted arrays and transforms; `fit` preserves subclasses (#166).
 - Python `FastICA` and `FactorAnalysis` expose typed constructors, fitted

@@ -329,6 +329,10 @@ class MiniBatchDictionaryLearning(_ComponentNames):
     Set ``shuffle=False`` for input order. Extra initial atoms are ignored;
     missing atoms start at zero and unused atoms are resampled from the batch.
 
+    Training defaults to LARS. ``positive_dict`` restricts atoms, and
+    ``positive_code`` restricts training and query codes. Positive codes
+    require ``fit_algorithm="cd"`` and a compatible transform such as
+    ``transform_algorithm="lasso_cd"``.
     Coding new rows defaults to orthogonal matching pursuit. Select
     ``transform_algorithm="lasso_cd"`` to use the previous coordinate descent
     behavior with the fitted penalty.
@@ -336,7 +340,10 @@ class MiniBatchDictionaryLearning(_ComponentNames):
     """
     _params = ("n_components", "alpha", "batch_size", "max_iter", "shuffle", "dict_init", "random_state",
                "transform_algorithm", "transform_n_nonzero_coefs", "transform_alpha",
-               "transform_max_iter", "split_sign")
+               "transform_max_iter", "split_sign", "fit_algorithm", "positive_dict", "positive_code")
+    fit_algorithm: Literal["cd", "lars"] = "cd"
+    positive_dict = False
+    positive_code = False
     shuffle = True
     dict_init: ArrayLike | None = None
     transform_algorithm: _CodingAlgorithm = "lasso_cd"  # Instances predating this option.
@@ -353,6 +360,8 @@ class MiniBatchDictionaryLearning(_ComponentNames):
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
                  batch_size: int | np.integer[Any] = 256, max_iter: int | np.integer[Any] = 1000,
                  shuffle: bool = True, dict_init: ArrayLike | None = None,
+                 fit_algorithm: Literal["cd", "lars"] = "lars", positive_dict: bool = False,
+                 positive_code: bool = False,
                  transform_algorithm: _CodingAlgorithm = "omp",
                  transform_n_nonzero_coefs: int | np.integer[Any] | None = None,
                  transform_alpha: float | None = None, split_sign: bool = False,
@@ -364,6 +373,9 @@ class MiniBatchDictionaryLearning(_ComponentNames):
         self.max_iter = max_iter
         self.shuffle = shuffle
         self.dict_init = dict_init
+        self.fit_algorithm = fit_algorithm
+        self.positive_dict = positive_dict
+        self.positive_code = positive_code
         self.transform_algorithm = transform_algorithm
         self.transform_n_nonzero_coefs = transform_n_nonzero_coefs
         self.transform_alpha = transform_alpha
@@ -381,7 +393,8 @@ class MiniBatchDictionaryLearning(_ComponentNames):
             raise ValueError("dict_init must contain finite rows matching the feature count")
         model = _native.MiniBatchDict(
             x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
-            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), shuffle, initial
+            _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), shuffle, initial,
+            (self.fit_algorithm, self.positive_code, self.positive_dict)
         )
         self.components_ = model.components()
         self.n_components_ = len(self.components_)
@@ -392,7 +405,7 @@ class MiniBatchDictionaryLearning(_ComponentNames):
         budget = self.transform_n_nonzero_coefs
         if budget is not None:
             budget = _integer(budget, "transform_n_nonzero_coefs", 1)
-        options = (self.transform_algorithm, budget, self.transform_alpha, self.split_sign, False,
+        options = (self.transform_algorithm, budget, self.transform_alpha, self.split_sign, self.positive_code,
                    _integer(self.transform_max_iter, "transform_max_iter", 1))
         return model.transform(_array(X), options)
 
