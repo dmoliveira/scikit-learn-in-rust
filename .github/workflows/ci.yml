@@ -200,11 +200,13 @@ jobs:
             uv run --no-project python -I -m mypy --strict --follow-imports=silent \
               --python-version "$version" benchmarks/ridge_types.py benchmarks/linear_regressor_types.py \
               benchmarks/stochastic_types.py benchmarks/linear_classifier_types.py \
+              benchmarks/random_projection_types.py \
               benchmarks/meta_estimator_types.py benchmarks/tree_types.py benchmarks/latent_types.py \
               benchmarks/sparse_pca_types.py benchmarks/dictionary_types.py benchmarks/isotonic_types.py \
               benchmarks/discriminant_types.py benchmarks/cluster_types.py
           done
           uv run --no-project python -I benchmarks/linear_regressor_types.py
+          uv run --no-project python -I benchmarks/random_projection_types.py
           uv run --no-project python -I benchmarks/linear_classifier_types.py
           uv run --no-project python -I benchmarks/stochastic_types.py
           uv run --no-project python -I benchmarks/meta_estimator_types.py
@@ -222,11 +224,13 @@ jobs:
           uv run --no-project pytest -q tests
           uv run --no-project python -I -m mypy --strict --follow-imports=silent \
             benchmarks/stochastic_types.py benchmarks/linear_classifier_types.py \
+            benchmarks/random_projection_types.py \
             benchmarks/ridge_types.py benchmarks/linear_regressor_types.py benchmarks/meta_estimator_types.py \
             benchmarks/tree_types.py benchmarks/latent_types.py benchmarks/sparse_pca_types.py \
             benchmarks/dictionary_types.py benchmarks/isotonic_types.py benchmarks/discriminant_types.py \
             benchmarks/cluster_types.py
           uv run --no-project python -I benchmarks/latent_types.py
+          uv run --no-project python -I benchmarks/random_projection_types.py
           uv run --no-project python -I benchmarks/linear_classifier_types.py
           uv run --no-project python -I benchmarks/stochastic_types.py
           uv run --no-project python -I benchmarks/sparse_pca_types.py
