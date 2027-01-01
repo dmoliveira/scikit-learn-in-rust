@@ -204,13 +204,13 @@ impl LatentDirichletAllocation {
         Ok(())
     }
 
-    fn start(&self, x: Features<'_>) -> Result<TopicModel> {
+    fn start(&self, x: Features<'_>, single: bool) -> Result<TopicModel> {
         let p = x.shape().1;
         counts(x, p)?;
         self.validate(p)?;
         let k = self.n_components;
         let mut rng = Mt19937::new(self.seed);
-        let topics = Topics::new(Matrix::from_shape_fn((k, p), |_| initial(&mut rng)))?;
+        let topics = posterior(Matrix::from_shape_fn((k, p), |_| initial(&mut rng)), single)?;
         Ok(TopicModel {
             cfg: *self,
             topics,
@@ -223,12 +223,21 @@ impl LatentDirichletAllocation {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<TopicModel> {
-        let x = x.into();
-        let mut model = self.start(x)?;
+        self.fit_epochs(x.into(), false)
+    }
+
+    /// Round the initial topic-word posterior and each updated posterior to
+    /// float32. Rebuild expectations in float64, as on checkpoint recovery.
+    pub fn fit_f32_posterior<'a>(&self, x: impl Into<Features<'a>>) -> Result<TopicModel> {
+        self.fit_epochs(x.into(), true)
+    }
+
+    fn fit_epochs(&self, x: Features<'_>, single: bool) -> Result<TopicModel> {
+        let mut model = self.start(x, single)?;
         let online = self.learning_method == TopicLearning::Online;
         let mut last = None;
         for epoch in 1..=self.max_iter {
-            model.pass(x, online, x.shape().0 as f64, self)?;
+            model.pass(x, online, x.shape().0 as f64, self, single)?;
             model.epochs = epoch;
             if self.evaluate_every.is_some_and(|n| epoch % n == 0) {
                 let value = model.perplexity(x)?;
@@ -248,11 +257,30 @@ impl LatentDirichletAllocation {
 
     /// Start an online fit. Each call may contain several mini-batches.
     pub fn partial_fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<TopicModel> {
-        let x = x.into();
-        let mut model = self.start(x)?;
-        model.pass(x, true, self.total_samples, self)?;
+        self.start_online(x.into(), false)
+    }
+
+    /// Start an online fit with float32 posteriors. Continue with
+    /// [`TopicModel::partial_fit_f32_with_config`] to retain this precision.
+    pub fn partial_fit_f32_posterior<'a>(&self, x: impl Into<Features<'a>>) -> Result<TopicModel> {
+        self.start_online(x.into(), true)
+    }
+
+    fn start_online(&self, x: Features<'_>, single: bool) -> Result<TopicModel> {
+        let mut model = self.start(x, single)?;
+        model.pass(x, true, self.total_samples, self, single)?;
         Ok(model)
     }
+}
+
+fn posterior(mut components: Matrix, single: bool) -> Result<Topics> {
+    if single {
+        components.mapv_inplace(|v| f64::from(v as f32));
+        if components.iter().any(|&v| !v.is_finite() || v <= 0.) {
+            return Err("topic posterior outside positive float32 range");
+        }
+    }
+    Topics::new(components)
 }
 
 impl TopicModel {
@@ -290,6 +318,7 @@ impl TopicModel {
         online: bool,
         total: f64,
         cfg: &LatentDirichletAllocation,
+        single: bool,
     ) -> Result<()> {
         let (n, p) = x.shape();
         let size = if online { cfg.batch_size.min(n) } else { n };
@@ -321,7 +350,7 @@ impl TopicModel {
             } else {
                 components += cfg.eta();
             }
-            next = Some(Topics::new(components)?);
+            next = Some(posterior(components, single)?);
         }
         // Only publish a complete pass, including the new random stream.
         self.topics = next.ok_or("empty topic batch")?;
@@ -344,7 +373,25 @@ impl TopicModel {
         x: impl Into<Features<'a>>,
         config: LatentDirichletAllocation,
     ) -> Result<()> {
-        let x = x.into();
+        self.update_configured(x.into(), config, false)
+    }
+
+    /// Apply an online pass, rounding each mini-batch posterior to float32.
+    /// A failed conversion leaves the previous posterior and sampler intact.
+    pub fn partial_fit_f32_with_config<'a>(
+        &mut self,
+        x: impl Into<Features<'a>>,
+        config: LatentDirichletAllocation,
+    ) -> Result<()> {
+        self.update_configured(x.into(), config, true)
+    }
+
+    fn update_configured(
+        &mut self,
+        x: Features<'_>,
+        config: LatentDirichletAllocation,
+        single: bool,
+    ) -> Result<()> {
         counts(x, self.components().ncols())?;
         config.validate(x.shape().1)?;
         if config.n_components != self.cfg.n_components {
@@ -356,7 +403,7 @@ impl TopicModel {
             seed: self.cfg.seed,
             ..config
         };
-        self.pass(x, true, cfg.total_samples, &cfg)
+        self.pass(x, true, cfg.total_samples, &cfg, single)
     }
 
     /// Per-document Dirichlet parameters, including prior mass.

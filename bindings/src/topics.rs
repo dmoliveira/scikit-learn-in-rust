@@ -52,6 +52,7 @@ impl Topics {
     }
 
     #[new]
+    #[pyo3(signature = (x, priors, schedule, stopping, partial, single=false))]
     fn new(
         py: Python<'_>,
         x: &Input,
@@ -59,19 +60,20 @@ impl Topics {
         schedule: Schedule<'_>,
         stopping: Stopping,
         partial: bool,
+        single: bool,
     ) -> PyResult<Self> {
         let cfg = settings(priors, schedule, stopping)?;
-        py.detach(|| {
-            if partial {
-                cfg.partial_fit(x.view())
-            } else {
-                cfg.fit(x.view())
-            }
+        py.detach(|| match (partial, single) {
+            (true, true) => cfg.partial_fit_f32_posterior(x.view()),
+            (true, false) => cfg.partial_fit(x.view()),
+            (false, true) => cfg.fit_f32_posterior(x.view()),
+            (false, false) => cfg.fit(x.view()),
         })
         .map(Self)
         .map_err(invalid)
     }
 
+    #[pyo3(signature = (x, priors, schedule, stopping, single=false))]
     fn update(
         &mut self,
         py: Python<'_>,
@@ -79,10 +81,17 @@ impl Topics {
         priors: Priors,
         schedule: Schedule<'_>,
         stopping: Stopping,
+        single: bool,
     ) -> PyResult<()> {
         let cfg = settings(priors, schedule, stopping)?;
-        py.detach(|| self.0.partial_fit_with_config(x.view(), cfg))
-            .map_err(invalid)
+        py.detach(|| {
+            if single {
+                self.0.partial_fit_f32_with_config(x.view(), cfg)
+            } else {
+                self.0.partial_fit_with_config(x.view(), cfg)
+            }
+        })
+        .map_err(invalid)
     }
 
     fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {

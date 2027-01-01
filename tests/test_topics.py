@@ -18,6 +18,33 @@ def corpus():
     return x[:, ::-1]
 
 
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_matrix])
+@pytest.mark.parametrize("partial", [True, False])
+def test_topic_posterior_precision_and_continuation(make, partial, restore):
+    from scipy.special import digamma
+    x = corpus().astype(np.float32)
+    fit = Topics(3, batch_size=17, max_iter=3, random_state=12)
+    if partial:
+        fit.partial_fit(make(x[:80]))
+    else:
+        assert fit.fit_transform(make(x[:80])).dtype == np.float32
+    saved = restore(fit)
+    assert saved.components_.dtype == saved.exp_dirichlet_component_.dtype == np.float32
+    h = saved.components_.astype(float)
+    expected = np.exp(digamma(h) - digamma(h.sum(axis=1, keepdims=True)))
+    assert_allclose(saved.exp_dirichlet_component_, expected, rtol=2e-6, atol=1e-10)
+    for normalize in (False, True):
+        z = saved.transform(make(x[80:].astype(float)), normalize=normalize)
+        assert z.dtype == np.float32
+        np.testing.assert_array_equal(z, fit.transform(x[80:], normalize=normalize))
+    fit.partial_fit(make(x[80:120].astype(float)))
+    if saved is not fit:
+        saved.partial_fit(make(x[80:120].astype(float)))
+    np.testing.assert_array_equal(fit.components_, saved.components_)
+    assert fit.components_.dtype == np.float32
+    assert fit.fit(x[:80].astype(float)).transform(x).dtype == np.float64
+
+
 def check(model, expected, query):
     assert model.n_iter_ == expected.n_iter_
     assert model.n_batch_iter_ == expected.n_batch_iter_
