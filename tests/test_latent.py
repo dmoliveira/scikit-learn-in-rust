@@ -17,6 +17,34 @@ def sensors():
     return (x + np.arange(6))[:, ::-1]
 
 
+@pytest.mark.parametrize("whiten", ["unit-variance", "arbitrary-variance", False])
+def test_ica_fitted_precision_and_reconstruction(restore, whiten):
+    x = sensors().astype(np.float32)
+    if not whiten:
+        x = rust.PCA(3, whiten=True).fit_transform(x)
+    model = rust.FastICA(3, whiten=whiten, random_state=7)
+    assert model.fit_transform(x).dtype == np.float32
+    saved = restore(model)
+    assert saved.components_.dtype == saved.mixing_.dtype == np.float32
+    if whiten:
+        assert saved.mean_.dtype == saved.whitening_.dtype == np.float32
+    center = getattr(saved, "mean_", 0.)
+    for dtype in (np.float32, np.float64):
+        q = x[:11].astype(dtype)
+        expected = (q.astype(float) - center) @ saved.components_.T
+        for rows in (q, sparse.csr_matrix(q)):
+            z = saved.transform(rows)
+            assert z.dtype == dtype
+            assert_allclose(z, expected, atol=1e-12)
+            reconstructed = saved.inverse_transform(z)
+            assert reconstructed.dtype == dtype
+            assert_allclose(reconstructed, z.astype(float) @ saved.mixing_.T + center, atol=1e-12)
+    with pytest.raises(ValueError):
+        model.fit(np.full(x.shape, np.nan))
+    np.testing.assert_array_equal(model.transform(x), saved.transform(x))
+    assert model.fit(x.astype(float)).transform(x).dtype == np.float64
+
+
 @pytest.mark.parametrize("algorithm", ["parallel", "deflation"])
 @pytest.mark.parametrize("solver", ["svd", "eigh"])
 @pytest.mark.parametrize("whiten", ["unit-variance", "arbitrary-variance"])

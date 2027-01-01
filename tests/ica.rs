@@ -27,6 +27,30 @@ fn close(a: &Matrix, b: &Matrix, tol: f64) {
 }
 
 #[test]
+fn rounded_maps_drive_dense_and_sparse_source_recovery() -> Result<()> {
+    let (x, _) = mixture();
+    let original = FastICA::new(2).fit(&x)?;
+    let round = |v: f64| f64::from(v as f32);
+    let center = original.mean().mapv(round);
+    let components = original.components().mapv(round);
+    let mixing = original.mixing().mapv(round);
+    let expected = (&x - &center).dot(&components.t());
+    let fit = original.into_f32_maps()?;
+    close(&fit.transform(&x)?, &expected, 1e-12);
+    close(
+        &fit.transform(&Features::from(&x).to_csr()?)?,
+        &expected,
+        1e-12,
+    );
+    close(
+        &fit.inverse_transform(&expected)?,
+        &(expected.dot(&mixing.t()) + &center),
+        1e-12,
+    );
+    Ok(())
+}
+
+#[test]
 fn independent_sources_recovered_up_to_permutation_and_sign() -> Result<()> {
     let (x, truth) = mixture();
     for algorithm in [IcaAlgorithm::Parallel, IcaAlgorithm::Deflation] {

@@ -27,26 +27,36 @@ _Contrast = Callable[..., tuple[ArrayLike, ArrayLike]]
 _CodingAlgorithm = Literal["omp", "lars", "lasso_lars", "lasso_cd", "threshold"]
 
 
-class _ComponentNames(_Transformer):
-    components_: NDArray[np.float64]
+_SparseOutput = NDArray[np.float32] | NDArray[np.float64]
+_Coordinates = TypeVar("_Coordinates", bound=_SparseOutput)
+
+
+class _ComponentNames(_Transformer, Generic[_Coordinates]):
+    components_: _Coordinates
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         self._fitted()
         return self._prefixed_names(input_features, len(self.components_))
 
 
-class _Components(_ComponentNames):
-    def transform(self, X: _Rows) -> NDArray[np.float64]:
-        return self._fitted().transform(_features(X))
+class _Latent(_ComponentNames[_Coordinates]):
+    _single = False
 
-    def inverse_transform(self, X: ArrayLike) -> NDArray[np.float64]:
-        return self._fitted().inverse(_array(X))
+    def transform(self, X: _Rows) -> _Coordinates:  # type: ignore[override]
+        model = self._fitted()
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
+        result = model.transform(_features(rows))
+        return result.astype(np.float32) if self._single and rows.dtype == np.float32 else result
 
+    def inverse_transform(self, X: ArrayLike) -> _Coordinates:
+        model = self._fitted()
+        rows = np.asarray(X)
+        result = model.inverse(_array(rows))
+        return result.astype(np.float32) if self._single and rows.dtype == np.float32 else result
 
-class _Latent(_Components):
     if TYPE_CHECKING:
         # Latent fits accept dense inputs and no additional fit parameters.
-        def fit_transform(self, X: ArrayLike, y: object = None) -> NDArray[np.float64]: ...  # type: ignore[override]
+        def fit_transform(self, X: ArrayLike, y: object = None) -> _Coordinates: ...  # type: ignore[override]
 
     def _training_data(self, X):
         if hasattr(X, "tocsr"):
@@ -56,10 +66,15 @@ class _Latent(_Components):
             raise ValueError("Expected a nonempty matrix")
         return x
 
-    def _finish(self, model, x):
+    def _finish(self, model, x, single=False):
         attrs = model.attributes()
         if not attrs["converged_"]:
             warnings.warn(f"{type(self).__name__} did not converge", RuntimeWarning)
+        if single:
+            for key in ("components_", "mixing_", "mean_", "whitening_"):
+                if key in attrs:
+                    attrs[key] = attrs[key].astype(np.float32)
+        self._single = single
         for name in ("mean_", "whitening_"):
             self.__dict__.pop(name, None)
         self.__dict__.update(attrs)
@@ -90,7 +105,7 @@ def _ica_contrast(fun, args, algorithm):
     return evaluate
 
 
-class FastICA(_Latent):
+class FastICA(_Latent[_SparseOutput]):
     """Separate independent sources by symmetric or deflationary fixed-point updates.
 
     A callable ``fun(x, **fun_args)`` returns the contrast values and the
@@ -99,9 +114,9 @@ class FastICA(_Latent):
     """
     _params = ("n_components", "algorithm", "whiten", "fun", "fun_args", "max_iter",
                "tol", "w_init", "whiten_solver", "random_state")
-    mixing_: NDArray[np.float64]
-    mean_: NDArray[np.float64]
-    whitening_: NDArray[np.float64]
+    mixing_: _SparseOutput
+    mean_: _SparseOutput
+    whitening_: _SparseOutput
     n_iter_: int
     converged_: bool
 
@@ -117,8 +132,15 @@ class FastICA(_Latent):
         self.max_iter, self.tol, self.w_init = max_iter, tol, w_init
         self.whiten_solver, self.random_state = whiten_solver, random_state
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
     def fit(self: _FastICA, X: ArrayLike, y: object = None) -> _FastICA:
-        x = self._training_data(X)
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
+        single = rows.dtype == np.float32
+        x = self._training_data(rows)
         k = None if self.n_components is None else _integer(self.n_components, "n_components", 1)
         if self.whiten is False:
             k = None
@@ -131,10 +153,10 @@ class FastICA(_Latent):
         init = None if self.w_init is None else _array(self.w_init)
         settings = (k, _integer(self.max_iter, "max_iter", 1), self.tol, _seed(self.random_state))
         opts = (self.algorithm, self.whiten or None, fun, args.get("alpha", 1.), self.whiten_solver)
-        return self._finish(_native.Latent.ica(x, settings, opts, init), x)
+        return self._finish(_native.Latent.ica(x, settings, opts, init, single), x, single)
 
 
-class FactorAnalysis(_Latent):
+class FactorAnalysis(_Latent[NDArray[np.float64]]):
     """Gaussian latent variables, feature-specific noise and optional orthogonal rotation."""
     _params = ("n_components", "tol", "max_iter", "noise_variance_init", "svd_method",
                "iterated_power", "rotation", "random_state")
@@ -182,9 +204,6 @@ def _dictionary_options(model, method, left, right):
     if (left is None) != (right is None):
         raise ValueError("Supply both initial factors together")
     return settings, None if left is None else (_array(left), _array(right))
-
-
-_SparseOutput = NDArray[np.float32] | NDArray[np.float64]
 
 
 class _DictionaryOutput(_Transformer):
@@ -539,7 +558,7 @@ class MiniBatchSparsePCA(_SparseScores):
         return self._store_axes(model, x, attrs, single)
 
 
-class LatentDirichletAllocation(_ComponentNames):
+class LatentDirichletAllocation(_ComponentNames[NDArray[np.float64]]):
     """Variational Bayes topics for dense and sparse document counts."""
     _positive_input = True
     _sparse_input = True
@@ -736,9 +755,6 @@ class MiniBatchNMF(_Nmf):
                     _integer(self.fresh_restarts_max_iter, "fresh_restarts_max_iter", 1))
         self._model.update(x, settings, self._single)
         return self._finish(self._model, x, self._single)
-
-
-_Coordinates = TypeVar("_Coordinates", bound=_SparseOutput)
 
 
 class _Projection(_Transformer, Generic[_Coordinates]):
