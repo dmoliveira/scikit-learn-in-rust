@@ -25,8 +25,10 @@ def r_regression(X, y):
     return _native.regression_scores(_features(X), _array(y), True)
 
 
-def _matrix(X):
-    x = X.tocsr() if hasattr(X, "tocsr") else _array(X)
+def _matrix(X, *, preserve=False):
+    x = X.tocsr() if hasattr(X, "tocsr") else np.asarray(X)
+    if not hasattr(x, "tocsr") and (not preserve or x.dtype.kind not in "biuf"):
+        x = _array(x)
     if x.ndim != 2:
         raise ValueError("Expected a feature matrix")
     return x
@@ -87,6 +89,12 @@ class GenericUnivariateSelect(_Selector):
     _params: tuple[str, ...] = ("score_func", "mode", "param")
     _parameter = "param"
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        if self._parameter == "param":
+            tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
     def __init__(self, score_func=f_classif, *, mode="percentile", param=1e-5):
         self.score_func = score_func
         self.mode = mode
@@ -122,14 +130,14 @@ class GenericUnivariateSelect(_Selector):
 
     def transform(self, X):
         columns = self._fitted()
-        x = _matrix(X)
+        x = _matrix(X, preserve=True)
         if x.shape[1] != self.n_features_in_:
             raise ValueError("Feature count changed")
         return x[:, columns]
 
     def inverse_transform(self, X):
         columns = self._fitted()
-        x = _matrix(X)
+        x = _matrix(X, preserve=True)
         if x.shape[1] != len(columns):
             raise ValueError("Expected one column per selected feature")
         shape = x.shape[0], self.n_features_in_
@@ -137,7 +145,7 @@ class GenericUnivariateSelect(_Selector):
             from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
             z = x.tocoo()
             return csr_matrix((z.data, (z.row, columns[z.col])), shape=shape)
-        result = np.zeros(shape)
+        result = np.zeros(shape, dtype=x.dtype)
         result[:, columns] = x
         return result
 

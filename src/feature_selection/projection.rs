@@ -1,9 +1,9 @@
 //! Apply fitted selections in feature order, including public, editable masks.
 use crate::{Axis, Matrix, Result, array_all, check_shape, finite_matrix};
-use ndarray::{ArrayView2, ArrayViewMut2};
+use ndarray::{Array2, ArrayView2, ArrayViewMut2};
 use rayon::prelude::*;
 
-fn check_indices(width: usize, indices: &[usize]) -> Result<()> {
+pub(super) fn check_indices(width: usize, indices: &[usize]) -> Result<()> {
     if indices.iter().any(|&j| j >= width) {
         return Err("selected column outside the training width");
     }
@@ -65,8 +65,16 @@ pub(super) fn restore(z: &Matrix, width: usize, indices: &[usize]) -> Result<Mat
     if z.nrows() == 0 || z.ncols() != indices.len() || !finite_matrix(z.view()) {
         return Err("expected a finite matrix with one column per selected feature");
     }
+    restore_values(z, width, indices)
+}
+
+pub(super) fn restore_values<T: Copy + Default>(
+    z: &Array2<T>,
+    width: usize,
+    indices: &[usize],
+) -> Result<Array2<T>> {
     check_indices(width, indices)?;
-    let mut x = Matrix::zeros((z.nrows(), width));
+    let mut x = Array2::default((z.nrows(), width));
     for (mut row, values) in x.outer_iter_mut().zip(z.outer_iter()) {
         for (&col, &value) in indices.iter().zip(values) {
             row[col] = value;

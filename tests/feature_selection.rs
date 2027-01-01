@@ -2,6 +2,36 @@ use ndarray::s;
 use sklearn_rust::{Axis, Matrix, Result, Vector, array, csr::Features, feature_selection::*};
 
 #[test]
+fn single_precision_selection_preserves_bits_and_checks_discarded_entries() -> Result<()> {
+    let mut selected =
+        GenericUnivariateSelect::KBest(2).select(array![2., 0., 1.], Vector::ones(3))?;
+    let mut x = array![[-0.0_f32, 3., f32::from_bits(1)], [f32::MAX, 0., 1.]];
+    let z = selected.transform_f32(&x)?;
+    assert_eq!(
+        z.mapv(f32::to_bits),
+        x.select(Axis(1), &[0, 2]).mapv(f32::to_bits)
+    );
+    let restored = selected.inverse_transform_f32(&z)?;
+    assert_eq!(restored[[0, 0]].to_bits(), (-0.0_f32).to_bits());
+    assert_eq!(restored[[0, 1]], 0.);
+    assert_eq!(restored[[0, 2]].to_bits(), 1);
+    x[[1, 1]] = f32::NAN;
+    assert!(selected.transform_f32(&x).is_err());
+    x[[1, 1]] = 0.;
+    selected.indices[0] = 3;
+    assert!(selected.transform_f32(&x).is_err());
+    assert!(selected.inverse_transform_f32(&z).is_err());
+    selected.indices.clear();
+    let empty = selected.transform_f32(&x)?;
+    assert_eq!(empty.dim(), (2, 0));
+    assert_eq!(
+        selected.inverse_transform_f32(&empty)?,
+        sklearn_rust::Array2::<f32>::zeros((2, 3))
+    );
+    Ok(())
+}
+
+#[test]
 fn dense_masks_preserve_order_across_layouts_and_a_short_last_block() -> Result<()> {
     let padded = Matrix::from_shape_fn((8195, 18), |(i, j)| match j {
         17 => f64::NAN,
