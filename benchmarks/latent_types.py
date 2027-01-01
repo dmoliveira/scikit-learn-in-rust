@@ -11,6 +11,9 @@ from sklearn_rust import (
 )
 
 
+Coordinates = NDArray[np.float32] | NDArray[np.float64]
+
+
 class Sources(FastICA):
     pass
 
@@ -55,14 +58,15 @@ def check() -> None:
         Sources(2, fun=contrast, fun_args={"alpha": 1.2}, random_state=np.random.RandomState(4)).fit(rows),
         Sources,
     )
-    assert_type(ica.components_, NDArray[np.float64])
-    assert_type(ica.mixing_, NDArray[np.float64])
+    assert_type(ica.components_, Coordinates)
+    assert_type(ica.mixing_, Coordinates)
     assert_type(ica.n_iter_, int)
     assert_type(ica.converged_, bool)
     assert_type(ica.get_feature_names_out(names), NDArray[np.object_])
-    values = assert_type(ica.transform(sparse), NDArray[np.float64])
-    assert_type(ica.inverse_transform(values), NDArray[np.float64])
-    assert_type(Sources(2, random_state=7).fit_transform(rows), NDArray[np.float64])
+    values = assert_type(ica.transform(sparse), Coordinates)
+    assert_type(ica.inverse_transform(values), Coordinates)
+    single = assert_type(Sources(2, random_state=7).fit_transform(rows.astype(np.float32)), Coordinates)
+    assert single.dtype == np.float32
 
     model = assert_type(
         Factors(np.int64(2), svd_method="lapack", rotation="varimax",

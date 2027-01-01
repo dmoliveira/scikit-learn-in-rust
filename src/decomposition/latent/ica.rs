@@ -142,6 +142,32 @@ impl<'de> serde::Deserialize<'de> for IndependentSources {
 }
 
 impl IndependentSources {
+    /// Round the center, whitening, separation and mixing maps to float32.
+    /// Keep float64 accumulation for subsequent projections and reconstructions.
+    pub fn into_f32_maps(mut self) -> Result<Self> {
+        for value in self
+            .components
+            .iter_mut()
+            .chain(&mut self.mixing)
+            .chain(&mut self.mean)
+            .chain(self.whitening.iter_mut().flatten())
+        {
+            *value = f64::from(*value as f32);
+            if !value.is_finite() {
+                return Err("ICA parameters exceed float32 range");
+            }
+        }
+        if self.whitening.as_ref().is_some_and(|white| {
+            white
+                .rows()
+                .into_iter()
+                .any(|row| row.iter().all(|&v| v == 0.))
+        }) {
+            return Err("ICA whitening direction vanished in float32");
+        }
+        Ok(self)
+    }
+
     pub fn components(&self) -> &Matrix {
         &self.components
     }

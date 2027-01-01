@@ -39,12 +39,14 @@ impl Latent {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (x, settings, options, init, single=false))]
     fn ica(
         py: Python<'_>,
         x: X<'_>,
         settings: Settings,
         options: IcaOptions<'_>,
         init: Option<X<'_>>,
+        single: bool,
     ) -> PyResult<Self> {
         let (n_components, max_iter, tol, seed) = settings;
         let (algorithm, whitening, fun, alpha, solver) = options;
@@ -101,6 +103,11 @@ impl Latent {
                 invalid,
             )
         })?;
+        let model = if single {
+            py.detach(|| model.into_f32_maps()).map_err(invalid)?
+        } else {
+            model
+        };
         Ok(Self(Model::Independent(model)))
     }
 
