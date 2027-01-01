@@ -12,6 +12,38 @@ from sklearn.base import clone
 import sklearn_rust as rust
 
 
+@pytest.mark.parametrize("cls", [rust.SparsePCA, rust.MiniBatchSparsePCA])
+@pytest.mark.parametrize("ridge", [0., .25])
+def test_sparse_projection_precision(restore, cls, ridge):
+    rng = np.random.default_rng(162)
+    x = rng.normal(size=(40, 9)).astype(np.float32)
+    opts = dict(n_components=3, method="cd", alpha=.1, max_iter=3, random_state=12,
+                ridge_alpha=ridge)
+    model = cls(**opts).fit(x)
+    ref = getattr(decomposition, cls.__name__)(**opts).fit(x)
+    assert model.components_.dtype == model.mean_.dtype == ref.components_.dtype == np.float32
+    saved = restore(model)
+    d = model.components_.astype(np.float64)
+    a = np.vstack([d.T, np.sqrt(ridge) * np.eye(3)])
+    for dtype in (np.float32, np.float64):
+        q = rng.normal(size=(7, 9)).astype(dtype)
+        b = np.vstack([(q.astype(np.float64) - model.mean_).T, np.zeros((3, 7))])
+        expected = np.linalg.lstsq(a, b, rcond=None)[0].T
+        for query in (q, csr_matrix(q)):
+            actual = saved.transform(query)
+            assert actual.dtype == ref.transform(q).dtype == np.float32
+            assert_allclose(actual, expected, rtol=1e-6, atol=1e-7)
+        z = q[:, :3]
+        inverse = saved.inverse_transform(z)
+        assert inverse.dtype == ref.inverse_transform(z).dtype == dtype
+        assert_allclose(inverse, z @ d + model.mean_, atol=1e-7)
+    with pytest.raises(ValueError):
+        model.fit(np.full(x.shape, np.nan))
+    assert_array_equal(model.transform(x), saved.transform(x))
+    model.fit(x.astype(np.float64))
+    assert model.components_.dtype == model.transform(x).dtype == np.float64
+
+
 @pytest.mark.parametrize("method", ["cd", "lars"])
 @pytest.mark.parametrize("ridge", [0., .01, .7])
 @pytest.mark.parametrize("alpha", [.01, 1e6])

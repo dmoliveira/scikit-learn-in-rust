@@ -8,6 +8,8 @@ from typing_extensions import assert_type
 
 from sklearn_rust import MiniBatchSparsePCA, SparsePCA
 
+Output = NDArray[np.float32] | NDArray[np.float64]
+
 
 class Axes(SparsePCA):
     pass
@@ -26,28 +28,29 @@ def check() -> None:
              random_state=np.random.RandomState(7)).fit(rows),
         Axes,
     )
-    assert_type(model.components_, NDArray[np.float64])
-    assert_type(model.mean_, NDArray[np.float64])
+    assert_type(model.components_, Output)
+    assert_type(model.mean_, Output)
     assert_type(model.error_, list[float])
     assert isinstance(model.error_, list)
     assert_type(model.n_components_, int)
     assert_type(model.n_iter_, int)
     assert_type(model.n_features_in_, int)
     assert_type(model.get_feature_names_out(names), NDArray[np.object_])
-    codes = assert_type(model.transform(sparse), NDArray[np.float64])
-    assert_type(model.inverse_transform(codes), NDArray[np.float64])
-    assert_type(Axes(2, max_iter=2, random_state=7).fit_transform(rows), NDArray[np.float64])
+    codes = assert_type(model.transform(sparse), Output)
+    assert_type(model.inverse_transform(codes), Output)
+    assert_type(Axes(2, max_iter=2, random_state=7).fit_transform(rows), Output)
 
     batch = assert_type(
         BatchAxes(np.int64(2), batch_size=np.int64(8), max_iter=3, random_state=7).fit(rows),
         BatchAxes,
     )
-    assert_type(batch.components_, NDArray[np.float64])
-    assert_type(batch.mean_, NDArray[np.float64])
+    assert_type(batch.components_, Output)
+    assert_type(batch.mean_, Output)
     assert_type(batch.n_components_, int)
-    assert_type(batch.transform(sparse), NDArray[np.float64])
-    assert_type(batch.inverse_transform(batch.transform(rows[:3])), NDArray[np.float64])
-    assert_type(batch.fit_transform(rows), NDArray[np.float64])
+    assert_type(batch.transform(sparse), Output)
+    assert_type(batch.inverse_transform(batch.transform(rows[:3])), Output)
+    assert_type(batch.fit_transform(rows), Output)
+    assert batch.fit_transform(rows.astype(np.float32)).dtype == np.float32
     assert_type(batch.get_feature_names_out(names), NDArray[np.object_])
 
     if TYPE_CHECKING:

@@ -223,6 +223,22 @@ impl SparsePCA {
 }
 
 impl SparseProjection {
+    /// Round the center and loadings to float32 and rebuild the cached
+    /// encoder with the specified ridge penalty. The encoder and projection
+    /// arithmetic remain float64. Training errors describe the original fit.
+    pub fn into_f32_basis(mut self, ridge_alpha: f64) -> Result<Self> {
+        if !ridge_alpha.is_finite() || ridge_alpha < 0. {
+            return Err("expected a finite nonnegative ridge penalty");
+        }
+        self.axes.components.mapv_inplace(|v| f64::from(v as f32));
+        self.axes.mean.mapv_inplace(|v| f64::from(v as f32));
+        if self.axes.mean.iter().any(|v| !v.is_finite()) {
+            return Err("sparse projection center exceeds float32 range");
+        }
+        self.encoder = self.axes.encoder(ridge_alpha)?;
+        Ok(self)
+    }
+
     pub fn n_iter(&self) -> usize {
         self.errors.len()
     }

@@ -558,6 +558,31 @@ fn ordered_batches_repeat_input_order_after_seeded_initialization() -> Result<()
 }
 
 #[test]
+fn rounded_sparse_basis_rebuilds_the_ridge_encoder() -> Result<()> {
+    let x = array![[1., 2., 3.], [3., -1., 1.], [0., 1., -3.]];
+    let cfg = MiniBatchSparsePCA(MiniBatchDictionaryLearning {
+        n_components: 2,
+        alpha: 0.1,
+        epochs: 2,
+        seed: 7,
+        batch_size: 2,
+    });
+    let original = cfg.fit_with_ridge(&x, 0.25)?;
+    assert!(original.clone().into_f32_basis(f64::NAN).is_err());
+    let fit = original.clone().into_f32_basis(0.25)?;
+    assert_eq!(
+        fit.components(),
+        &original.components().mapv(|v| f64::from(v as f32))
+    );
+    assert_eq!(fit.mean(), &original.mean().mapv(|v| f64::from(v as f32)));
+    let scores = fit.transform(&x)?;
+    let residual = fit.inverse_transform(&scores)? - &x;
+    let gradient = residual.dot(&fit.components().t()) + 0.25 * &scores;
+    assert!(gradient.iter().all(|v| v.abs() < 1e-12));
+    Ok(())
+}
+
+#[test]
 fn mini_batch_ridge_changes_scores_but_keeps_loadings() -> Result<()> {
     let x = array![[2., 0.], [0., 1.], [-2., 0.], [0., -1.]];
     let q = array![[0., 3.], [-1., 0.], [0., 0.]];
