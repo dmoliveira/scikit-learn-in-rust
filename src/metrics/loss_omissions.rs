@@ -43,12 +43,16 @@ impl Totals {
         let mean =
             |sum| rounded_ratio(sum, BigInt::from(self.rows), unit).ok_or("mean loss overflow");
         let difference = &self.reference - &self.candidate;
+        // A ratio just beyond MAX can still round to MAX. Compare exact
+        // totals first, skipping the large product for ordinary ratios.
+        let outside_range = difference.bits() >= self.reference.bits() + 1023
+            && difference.magnitude() > (&self.reference * integer(f64::MAX, 0)).magnitude();
         Ok(MeanLossComparison {
             rows: self.rows,
             reference_mean: mean(self.reference.clone())?,
             candidate_mean: mean(self.candidate.clone())?,
             gain: mean(difference.clone())?,
-            relative_gain: if self.reference.sign() == Sign::NoSign {
+            relative_gain: if self.reference.sign() == Sign::NoSign || outside_range {
                 None
             } else {
                 rounded_ratio(difference, self.reference.clone(), 0)

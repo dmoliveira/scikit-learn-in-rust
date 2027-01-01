@@ -67,6 +67,24 @@ fn large_group_cannot_erase_tiny_retained_losses() -> Result<()> {
 }
 
 #[test]
+fn relative_gain_checks_the_exact_boundary_before_rounding() -> Result<()> {
+    for extra in [0., 1., 2.] {
+        // The exact ratios are -MAX + 1, -MAX and -MAX - 1. All round to -MAX.
+        let expected = (extra <= 1.).then_some(-f64::MAX);
+        let full = leave_one_group_out_loss(&array![1., 0.], &array![f64::MAX, extra], &[0, 1])?;
+        let grouped = leave_one_group_out_loss(
+            &array![1., 0., 3.],
+            &array![f64::MAX, extra, 3.],
+            &[0, 1, 2],
+        )?;
+        assert_eq!(full.full.relative_gain, expected);
+        assert_eq!(full.full.gain, -f64::MAX / 2.);
+        assert_eq!(grouped.omissions[2].retained, full.full);
+    }
+    Ok(())
+}
+
+#[test]
 fn rejects_invalid_pairs_and_missing_groups() {
     let a = array![1., 2.];
     for ids in [&[0][..], &[0, 0], &[0, 1, 2]] {
