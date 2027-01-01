@@ -206,6 +206,45 @@ feed permitted history explicitly for returning entities. Repeated or late
 times within an entity and nonfinite values leave state unchanged.
 [Interleaved panel example](../tests/time_decay.rs).
 
+## How far is the nearest validation location?
+
+Two observations on opposite sides of a grid boundary can be metres
+apart. To measure how a model behaves farther from known locations,
+choose the fold first, then build `SpatialBuffer::new(&xy, &fold)?`.
+The two columns of `xy` must be finite Cartesian coordinates. Degrees
+are not metres: project geographic coordinates before choosing a physical
+radius.
+
+`buffer.filter(radius)?` returns a `BufferedSplit`. Its `split.test`
+keeps the validation rows in their original order. A training row goes
+into `excluded` if any validation point is **at most** the radius away.
+The other training rows stay in `split.train`. Both lists preserve the
+original training order. Zero removes coincident locations, so use the
+original split for an unfiltered baseline. An empty retained set is an
+error.
+
+Reuse the same index for several radii. Fit preprocessing and the model
+again on each retained set, then compare predictions for the same
+validation rows. This measures sensitivity to distance and the reduction
+in training data. Proximity alone does not establish leakage.
+
+The index borrows the coordinates and stores a KD-tree permutation of
+validation IDs. A query stops at the first match. To measure construction
+and filtering separately on 100,000 training and 40,000 validation points:
+
+```sh
+cargo build --locked --release --example spatial_buffer_profile
+RAYON_NUM_THREADS=1 target/release/examples/spatial_buffer_profile uniform
+RAYON_NUM_THREADS=1 target/release/examples/spatial_buffer_profile clustered
+```
+
+Each run uses seed 1061 and radius 0.001 in a unit square. The clustered
+case distributes points across 16 squares of side 0.1. After one warmup,
+each of seven lines reports build nanoseconds, filter nanoseconds and
+retained rows. The last line reports removals. Add `--indices` to inspect
+the excluded IDs. For peak process memory, run the binary under
+`/usr/bin/time -l` on macOS or `/usr/bin/time -v` on Linux.
+
 ## How many indices does a fold need?
 
 Split 11 rows three ways, without shuffling. The first two tests get

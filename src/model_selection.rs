@@ -15,6 +15,7 @@ mod confirmation;
 mod endpoint_groups;
 pub mod panel;
 mod randomized;
+mod spatial_buffer;
 mod stratified_groups;
 pub mod support;
 #[path = "model_selection/threshold.rs"]
@@ -26,6 +27,7 @@ pub use confirmation::{
 };
 pub use endpoint_groups::endpoint_groups;
 pub use randomized::{RandomizedSearchCV, RandomizedSearchResult, sample_parameter_indices};
+pub use spatial_buffer::{BufferedSplit, SpatialBuffer};
 pub use stratified_groups::{
     FoldCoverage, GroupCoverageError, StratifiedGroupFolds, stratified_group_k_fold,
     stratified_group_k_fold_with_coverage,

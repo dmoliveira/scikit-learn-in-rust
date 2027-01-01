@@ -26,6 +26,7 @@ pub use exact::{
     RadiusNeighborsRegressor, Weights,
 };
 pub use outlier::{FittedLocalOutlierFactor, LocalOutlierFactor};
+pub(crate) use search::partition;
 pub use search::{Index, NearestNeighbors, SearchAlgorithm, SparseIndex};
 #[cfg(feature = "serde")]
 use search::{Metric, ResponseIndex};

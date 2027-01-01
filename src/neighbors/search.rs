@@ -247,7 +247,7 @@ impl<'de> serde::Deserialize<'de> for Index {
 
 // Store only a permutation of row IDs. The midpoint of each slice is
 // the pivot, and its two subslices are the children, with logarithmic depth.
-fn partition(x: &Matrix, ids: &mut [usize], axis: usize, leaf_size: usize) {
+pub(crate) fn partition(x: &Matrix, ids: &mut [usize], axis: usize, leaf_size: usize) {
     if ids.len() <= leaf_size {
         return;
     }
