@@ -440,6 +440,10 @@ Builders and `..Default::default()` keep the existing behavior.
   require an unrepresentable dense workspace. Python raises `ValueError`
   and preserves the previous model
   ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
+- `RBFSampler` and `SkewedChi2Sampler` preserve float32 sampled weights,
+  offsets and query outputs. Rust callers can round a sampled map with
+  `RandomFeatures::into_f32_basis`
+  ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Lasso, ElasticNet and their multitask variants reject CSR widths and
   validation paths that overflow the solver's array sizes. In Python,
   `alphas=sys.maxsize` now raises `ValueError`

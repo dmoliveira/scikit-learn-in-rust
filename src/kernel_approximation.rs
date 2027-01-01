@@ -213,6 +213,21 @@ pub struct RandomFeatures {
 }
 
 impl RandomFeatures {
+    /// Round the sampled basis to single precision. Products and cosine
+    /// evaluation still use `f64`. Offsets remain in `[0, 2π)` even when
+    /// rounding to the nearest `f32` would reach the upper endpoint.
+    pub fn into_f32_basis(mut self) -> Result<Self> {
+        if self.offsets.iter().any(|v| !(0.0..TAU).contains(v)) {
+            return Err("invalid random feature offsets");
+        }
+        self.weights.mapv_inplace(|v| f64::from(v as f32));
+        check(&self.weights, self.offsets.len())?;
+        let last = std::f32::consts::TAU.next_down();
+        self.offsets
+            .mapv_inplace(|v| f64::from((v as f32).min(last)));
+        Ok(self)
+    }
+
     fn sample(
         p: usize,
         m: usize,
