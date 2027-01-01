@@ -321,6 +321,9 @@ Builders and `..Default::default()` keep the existing behavior.
   [out-of-fold binary probabilities](docs/research/voting-weights.md).
   Penalize departures from equal weighting and reuse the fitted blend on
   held-out rows ([#994](https://github.com/dmoliveira/scikit-learn-in-rust/issues/994)).
+- Pool aligned class probabilities with `ensemble::hellinger_pool` or
+  `VotingClassifier::hellinger`. Arithmetic soft voting stays the default
+  ([#1074](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1074)).
 - Rust histogram classifiers can select a fitted prefix by validation ROC
   AUC on an explicit split. The default loss monitor is unchanged (#754).
 - Rust model selection adds seeded stratified group folds with coverage

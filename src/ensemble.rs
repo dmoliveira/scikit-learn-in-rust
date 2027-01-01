@@ -18,7 +18,7 @@ pub use soft_vote_weights::SoftVotingWeights;
 pub use stacking::{Stack, StackingClassifier, StackingRegressor};
 pub use voting_classifier::{
     FittedVotingClassifier, ProbabilityPredictor, ProbabilityTrainer, VotingClassifier,
-    hard_vote_indices,
+    hard_vote_indices, hellinger_pool,
 };
 
 mod histogram;
