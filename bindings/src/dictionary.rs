@@ -163,7 +163,7 @@ pub struct MiniBatchDict(SparseCoder);
 impl MiniBatchDict {
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, shuffle=true))]
+    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, shuffle=true, initial=None))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -173,6 +173,7 @@ impl MiniBatchDict {
         epochs: usize,
         seed: u64,
         shuffle: bool,
+        initial: Option<X<'_>>,
     ) -> PyResult<Self> {
         let cfg = MiniBatchDictionaryLearning {
             n_components,
@@ -182,9 +183,13 @@ impl MiniBatchDict {
             seed,
         };
         let x = x.as_array().to_owned();
-        py.detach(|| cfg.fit_with_shuffle(&x, shuffle))
-            .map(Self)
-            .map_err(invalid)
+        let initial = initial.map(|d| d.as_array().to_owned());
+        py.detach(|| match initial {
+            Some(d) => cfg.fit_with_init(&x, &d, shuffle),
+            None => cfg.fit_with_shuffle(&x, shuffle),
+        })
+        .map(Self)
+        .map_err(invalid)
     }
 
     fn components<'py>(&self, py: Python<'py>) -> Array<'py> {

@@ -68,10 +68,31 @@ impl MiniBatchDictionaryLearning {
     /// Choose whether to shuffle training rows before each epoch. When
     /// disabled, batches follow input order. Initialization still uses `seed`.
     pub fn fit_with_shuffle(&self, x: &Matrix, shuffle: bool) -> Result<SparseCoder> {
+        self.train(x, shuffle, None)
+    }
+
+    /// Start from a borrowed dictionary with one column per input feature.
+    /// Extra atoms are ignored, missing atoms start at zero, and unused
+    /// atoms are resampled from the batch. The initial values are copied
+    /// without normalization before the first sparse coding step. Training
+    /// statistics start empty; this does not resume a previous optimizer.
+    pub fn fit_with_init(
+        &self,
+        x: &Matrix,
+        initial: &Matrix,
+        shuffle: bool,
+    ) -> Result<SparseCoder> {
+        check(initial, x.ncols())?;
+        self.train(x, shuffle, Some(initial))
+    }
+
+    fn train(&self, x: &Matrix, shuffle: bool, initial: Option<&Matrix>) -> Result<SparseCoder> {
         check(x, x.ncols())?;
         let k = self.n_components;
         if k == 0
-            || k > x.nrows()
+            || (initial.is_none() && k > x.nrows())
+            || k > isize::MAX as usize / size_of::<f64>() / k
+            || k > isize::MAX as usize / size_of::<f64>() / x.ncols()
             || self.batch_size == 0
             || self.epochs == 0
             || self.alpha < 0.
@@ -81,19 +102,32 @@ impl MiniBatchDictionaryLearning {
         }
         let mut rng = StdRng::seed_from_u64(self.seed);
         let mut order: Vec<_> = (0..x.nrows()).collect();
-        order.shuffle(&mut rng);
-        let mut dictionary = x.select(Axis(0), &order[..k]);
-        if !shuffle {
-            for (i, row) in order.iter_mut().enumerate() {
-                *row = i;
+        let mut restart = initial.map(|_| crate::mt19937::Mt19937::new(self.seed as u32));
+        let dictionary = if let Some(atoms) = initial {
+            let mut d = Matrix::zeros((k, x.ncols()));
+            for (mut to, from) in d.rows_mut().into_iter().zip(atoms.rows()) {
+                if !from.dot(&from).is_finite() {
+                    return Err("initial dictionary norm overflow");
+                }
+                to.assign(&from);
             }
-        }
-        for mut atom in dictionary.rows_mut() {
-            let norm = atom.dot(&atom).sqrt();
-            if norm > 0. {
-                atom /= norm;
+            d
+        } else {
+            order.shuffle(&mut rng);
+            let mut d = x.select(Axis(0), &order[..k]);
+            if !shuffle {
+                for (i, row) in order.iter_mut().enumerate() {
+                    *row = i;
+                }
             }
-        }
+            for mut atom in d.rows_mut() {
+                let norm = atom.dot(&atom).sqrt();
+                if norm > 0. {
+                    atom /= norm;
+                }
+            }
+            d
+        };
         let mut coder = SparseCoder {
             dictionary,
             alpha: self.alpha,
@@ -111,14 +145,23 @@ impl MiniBatchDictionaryLearning {
                 rhs += &codes.t().dot(&batch);
                 for j in 0..k {
                     let den = gram[[j, j]];
-                    if den < 1e-12 {
+                    if den <= 1e-6
+                        && let Some(random) = &mut restart
+                    {
+                        dictionary::resample_atom(&batch, &mut coder.dictionary, j, random);
+                    } else if den < 1e-12 {
                         continue;
+                    } else {
+                        let update = (&rhs.row(j) - &gram.row(j).dot(&coder.dictionary)) / den;
+                        let mut atom = coder.dictionary.row_mut(j);
+                        atom += &update;
                     }
-                    let update = (&rhs.row(j) - &gram.row(j).dot(&coder.dictionary)) / den;
                     let mut atom = coder.dictionary.row_mut(j);
-                    atom += &update;
-                    let norm = atom.dot(&atom).sqrt().max(1.);
-                    atom /= norm;
+                    let norm = atom.dot(&atom).sqrt();
+                    if !norm.is_finite() {
+                        return Err("nonfinite dictionary update");
+                    }
+                    atom /= norm.max(1.);
                 }
             }
         }
