@@ -15,6 +15,27 @@ import sklearn_rust as rust
 from sklearn_rust import cluster as native
 
 
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_matrix])
+@pytest.mark.parametrize("k", [1, 4])
+def test_bisecting_single_precision_routing_and_distances(make, k, restore):
+    rng = np.random.default_rng(162)
+    x = rng.normal(size=(51, 7)).astype(np.float32)
+    w = rng.uniform(.1, 2., size=len(x))
+    model = rust.BisectingKMeans(k, random_state=7, n_init=2)
+    assert model.fit_transform(make(x), sample_weight=w).dtype == np.float32
+    fit = restore(model)
+    assert fit.cluster_centers_.dtype == np.float32
+    assert_array_equal(fit.labels_, fit.predict(make(x)))
+    centers = fit.cluster_centers_.astype(float)
+    assert_allclose(fit.inertia_, w @ ((x - centers[fit.labels_])**2).sum(axis=1), rtol=1e-12)
+    for dtype in (np.float32, np.float64):
+        q = rng.normal(size=(8, 7)).astype(dtype)
+        actual = fit.transform(make(q))
+        assert actual.dtype == dtype
+        assert_allclose(actual, np.linalg.norm(q[:, None] - centers, axis=2), rtol=1e-7)
+    assert model.fit(x.astype(float)).transform(x).dtype == np.float64
+
+
 def test_coincident_modes_at_zero_automatic_bandwidth():
     x = np.array([[.1], [.1], [.1], [2.]])
     model = rust.MeanShift().fit(x)

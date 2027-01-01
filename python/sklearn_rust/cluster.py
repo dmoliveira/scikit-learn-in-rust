@@ -45,12 +45,16 @@ class _Centroids(_Estimator):
 
     def _train(self, X, sample_weight, online):
         weights = None if sample_weight is None else _array(sample_weight)
+        single = False
         if online and hasattr(self, "_model"):
             x = _features(X)
             model = self._model
             model.update(x, weights)
         else:
             options = self._options(online)
+            if options[1] is not None:
+                X = X if hasattr(X, "dtype") else np.asarray(X)
+                single = X.dtype == np.float32
             # Dense Lloyd fits can strip zero padding while taking ownership.
             dense = (options == (None, None) and isinstance(X, np.ndarray) and X.ndim == 2
                      and X.shape[0] >= 1024 and X.shape[1] >= 256 and X.flags.c_contiguous)
@@ -59,8 +63,9 @@ class _Centroids(_Estimator):
             initial = (self.init, None) if isinstance(self.init, str) else ("centers", _array(self.init))
             settings = (_integer(self.n_clusters, "n_clusters", 1),
                         _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), runs, self.tol)
-            model = _native.Centroids(x, settings, initial, weights, *options)
-        self.cluster_centers_ = model.centers()
+            model = _native.Centroids(x, settings, initial, weights, *options, single)
+        centers = model.centers()
+        self.cluster_centers_ = centers.astype(np.float32) if single else centers
         inertia, iterations, steps = model.diagnostics()
         labels = model.labels()
         if labels is not None:
@@ -132,6 +137,7 @@ class KMeans(_Centroids):
 
 class BisectingKMeans(KMeans):
     """Split one group at a time. Predict along the fitted binary tree."""
+    cluster_centers_: _Distances  # type: ignore[assignment]
     _sparse_input = True
     _params = KMeans._params + ("bisecting_strategy",)
 
@@ -141,6 +147,22 @@ class BisectingKMeans(KMeans):
         super().__init__(n_clusters, max_iter, random_state, init=init, n_init=n_init,
                          tol=tol, algorithm=algorithm)
         self.bisecting_strategy = bisecting_strategy
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
+    def transform(self, X: _Rows) -> _Distances:  # type: ignore[override]
+        model = self._fitted()
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
+        result = model.transform(_features(rows))
+        single = self.cluster_centers_.dtype == rows.dtype == np.float32
+        return result.astype(np.float32) if single else result
+
+    def fit_transform(self, X: _Rows, y: object = None,  # type: ignore[override]
+                      sample_weight: ArrayLike | None = None) -> _Distances:
+        return self.fit(X, sample_weight=sample_weight).transform(X)
 
     def _options(self, online):
         super()._options(online)

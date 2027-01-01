@@ -52,7 +52,9 @@ def check_clusters() -> None:
     split = BisectingKMeans(2, random_state=5).fit(rows, sample_weight=weights)
     assert_type(split, BisectingKMeans)
     assert_type(split.predict(sparse), NDArray[np.intp])
-    assert_type(split.fit_transform(sparse, sample_weight=weights), NDArray[np.float64])
+    assert_type(split.cluster_centers_, NDArray[np.float32] | NDArray[np.float64])
+    assert_type(split.fit_transform(sparse, sample_weight=weights), NDArray[np.float32] | NDArray[np.float64])
+    assert split.fit_transform(rows.astype(np.float32)).dtype == np.float32
     assert_type(split.score(rows, sample_weight=weights), float)
 
     stream = Stream(2, init=initial, compute_labels=False, random_state=42).set_params(reassignment_ratio=0.)
