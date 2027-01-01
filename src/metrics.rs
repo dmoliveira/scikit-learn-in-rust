@@ -15,6 +15,7 @@ mod classification_stats;
 mod cluster_bootstrap;
 mod decision_cost;
 pub(crate) mod deviance;
+mod error_tail;
 mod group_auc;
 mod grouped_shares;
 mod kappa;
@@ -70,6 +71,7 @@ pub mod native {
         d2_tweedie_score, d2_tweedie_score_with_sample_weight, mean_gamma_deviance,
         mean_poisson_deviance, mean_tweedie_deviance, mean_tweedie_deviance_with_sample_weight,
     };
+    pub use super::error_tail::{ErrorTail, TailComparison, squared_error_tail};
     pub use super::group_auc::{
         AucComparison, AucOmission, GroupAuc, LeaveOneGroupOutAuc, WithinGroupAuc,
         leave_one_group_out_roc_auc, within_group_roc_auc,
