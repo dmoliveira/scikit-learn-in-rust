@@ -4,6 +4,34 @@ use sklearn_rust::{
 };
 
 #[test]
+fn rounded_atoms_are_used_for_reconstruction() -> Result<()> {
+    use sklearn_rust::decomposition::SparseCoder;
+    let x = array![[1., 2.], [3., 5.], [1., -1.]];
+    let learned = DictionaryLearning::new(2).fit(&x)?;
+    let rounded = learned.components().mapv(|v| f64::from(v as f32));
+    let coder = SparseCoder {
+        dictionary: learned.components().clone(),
+        alpha: 0.1,
+    }
+    .into_f32_atoms()?;
+    let model = learned.into_f32_atoms()?;
+    assert_eq!(model.components(), &rounded);
+    assert_eq!(coder.dictionary, rounded);
+    let codes = array![[0.5, -2.]];
+    assert_eq!(model.inverse_transform(&codes)?, codes.dot(&rounded));
+    assert_eq!(coder.inverse_transform(&codes)?, codes.dot(&rounded));
+    assert!(
+        SparseCoder {
+            dictionary: array![[f64::MAX]],
+            alpha: 1.
+        }
+        .into_f32_atoms()
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn orthogonal_atoms_distinguish_budget_and_penalty() -> Result<()> {
     use CodingAlgorithm::*;
     let x = array![[-3., 2., 1., -0.1]];

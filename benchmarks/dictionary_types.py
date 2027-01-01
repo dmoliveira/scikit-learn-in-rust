@@ -7,6 +7,8 @@ from typing_extensions import assert_type
 
 from sklearn_rust import DictionaryLearning, MiniBatchDictionaryLearning, SparseCoder
 
+Output = NDArray[np.float32] | NDArray[np.float64]
+
 
 class Codes(SparseCoder):
     pass
@@ -25,12 +27,12 @@ def check() -> None:
     dictionary = np.eye(4, dtype=np.float64)
     names = ["a", "b", "c", "d"]
     fixed = Codes(dictionary, transform_algorithm="threshold", transform_alpha=.2, split_sign=True)
-    assert_type(fixed.transform(rows), NDArray[np.float64])  # No fit needed for fixed atoms.
+    assert_type(fixed.transform(rows), Output)  # No fit needed for fixed atoms.
     assert_type(fixed.fit(rows), Codes)
     assert_type(fixed.n_components_, int)
-    codes = assert_type(fixed.transform(rows[:3]), NDArray[np.float64])
-    assert_type(fixed.inverse_transform(codes), NDArray[np.float64])
-    assert_type(fixed.fit_transform(rows), NDArray[np.float64])
+    codes = assert_type(fixed.transform(rows[:3]), Output)
+    assert_type(fixed.inverse_transform(codes), Output)
+    assert_type(fixed.fit_transform(rows), Output)
     assert_type(fixed.get_feature_names_out(names), NDArray[np.object_])
 
     model = assert_type(
@@ -38,24 +40,25 @@ def check() -> None:
               transform_n_nonzero_coefs=1, random_state=np.random.RandomState(7)).fit(rows),
         Atoms,
     )
-    assert_type(model.components_, NDArray[np.float64])
+    assert_type(model.components_, Output)
     assert_type(model.error_, list[float])
     assert isinstance(model.error_, list)
     assert_type(model.n_iter_, int)
-    assert_type(model.transform(rows[:3]), NDArray[np.float64])
-    assert_type(model.inverse_transform(model.transform(rows[:3])), NDArray[np.float64])
-    assert_type(model.fit_transform(rows), NDArray[np.float64])
+    assert_type(model.transform(rows[:3]), Output)
+    assert_type(model.inverse_transform(model.transform(rows[:3])), Output)
+    assert_type(model.fit_transform(rows), Output)
     assert_type(model.get_feature_names_out(names), NDArray[np.object_])
 
     batch = assert_type(
         BatchAtoms(np.int64(2), batch_size=np.int64(8), max_iter=3, random_state=7).fit(rows),
         BatchAtoms,
     )
-    assert_type(batch.components_, NDArray[np.float64])
+    assert_type(batch.components_, Output)
     assert_type(batch.n_components_, int)
-    assert_type(batch.transform(rows[:3]), NDArray[np.float64])
-    assert_type(batch.inverse_transform(batch.transform(rows[:3])), NDArray[np.float64])
-    assert_type(batch.fit_transform(rows), NDArray[np.float64])
+    assert_type(batch.transform(rows[:3]), Output)
+    assert_type(batch.inverse_transform(batch.transform(rows[:3])), Output)
+    assert_type(batch.fit_transform(rows), Output)
+    assert batch.fit_transform(rows.astype(np.float32)).dtype == np.float32
     assert_type(batch.get_feature_names_out(names), NDArray[np.object_])
 
     if TYPE_CHECKING:

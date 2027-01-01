@@ -61,6 +61,7 @@ pub fn sparse_code<'py>(
 }
 
 #[pyfunction]
+#[pyo3(signature = (x, settings, options, positive_dict, init, single=false))]
 pub fn learn_dictionary<'py>(
     py: Python<'py>,
     x: X<'_>,
@@ -68,6 +69,7 @@ pub fn learn_dictionary<'py>(
     options: Encoding<'_>,
     positive_dict: bool,
     init: Option<(X<'_>, X<'_>)>,
+    single: bool,
 ) -> PyResult<(Array<'py>, Array<'py>, Vec<f64>)> {
     let (n_components, alpha, max_iter, tol, name, seed) = settings;
     let cfg = DictionaryLearning {
@@ -83,7 +85,11 @@ pub fn learn_dictionary<'py>(
     let x = x.as_array().to_owned();
     let pair = init.map(|(z, d)| (z.as_array().to_owned(), d.as_array().to_owned()));
     let (fit, z) = py
-        .detach(|| cfg.fit_transform_with_init(&x, pair.as_ref().map(|(z, d)| (z, d))))
+        .detach(|| {
+            let (fit, z) = cfg.fit_transform_with_init(&x, pair.as_ref().map(|(z, d)| (z, d)))?;
+            let fit = if single { fit.into_f32_atoms()? } else { fit };
+            Ok::<_, &'static str>((fit, z))
+        })
         .map_err(invalid)?;
     Ok((
         fit.components().to_pyarray(py),
@@ -172,7 +178,7 @@ pub struct MiniBatchDict(SparseCoder);
 impl MiniBatchDict {
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, shuffle=true, initial=None, training=None))]
+    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, shuffle=true, initial=None, training=None, single=false))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -184,6 +190,7 @@ impl MiniBatchDict {
         shuffle: bool,
         initial: Option<X<'_>>,
         training: Option<(&str, bool, bool)>,
+        single: bool,
     ) -> PyResult<Self> {
         let cfg = MiniBatchDictionaryLearning {
             n_components,
@@ -201,9 +208,16 @@ impl MiniBatchDict {
             positive_dict,
             shuffle,
         };
-        py.detach(|| cfg.fit_with_options(&x, initial.as_ref(), options))
-            .map(Self)
-            .map_err(invalid)
+        py.detach(|| {
+            let coder = cfg.fit_with_options(&x, initial.as_ref(), options)?;
+            if single {
+                coder.into_f32_atoms()
+            } else {
+                Ok(coder)
+            }
+        })
+        .map(Self)
+        .map_err(invalid)
     }
 
     fn components<'py>(&self, py: Python<'py>) -> Array<'py> {
