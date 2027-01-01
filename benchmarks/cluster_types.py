@@ -129,7 +129,9 @@ def check_density_and_linkage() -> None:
     assert_type(online.subcluster_sizes_, NDArray[np.intp])
     assert_type(online.n_samples_seen_, int)
     assert_type(online.predict(sparse), NDArray[np.intp])
-    assert_type(online.transform(rows), NDArray[np.float64])
+    assert_type(online.transform(rows), NDArray[np.float32] | NDArray[np.float64])
+    assert_type(online.subcluster_centers_, NDArray[np.float32] | NDArray[np.float64])
+    assert online.fit_transform(rows.astype(np.float32)).dtype == np.float32
     assert_type(online.get_feature_names_out(), NDArray[np.object_])
 
 

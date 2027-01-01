@@ -240,6 +240,25 @@ fn single_linkage_connects_nonconsecutive_rows_and_handles_duplicate_ties() -> R
 }
 
 #[test]
+fn birch_rounds_leaf_centers_without_rounding_the_running_mean() -> Result<()> {
+    let cfg = Birch {
+        n_clusters: None,
+        ..Birch::new(1.)
+    };
+    let x = array![[1.], [1. + 1e-7]];
+    let mut fit = cfg.fit_f32_centers(&x)?;
+    assert_eq!(fit.subcluster_centers(), &array![[1.]]);
+    fit.partial_fit(&array![[1. + 1e-7]])?;
+    let center = f64::from(1.0_f32 + f32::EPSILON);
+    assert_eq!(fit.subcluster_centers(), &array![[center]]);
+    assert_eq!(fit.transform(&array![[center]])?, array![[0.]]);
+    assert!(fit.partial_fit(&array![[1e40]]).is_err());
+    assert_eq!(fit.count(), 3);
+    assert_eq!(fit.subcluster_centers(), &array![[center]]);
+    Ok(())
+}
+
+#[test]
 fn birch_leaf_splits_and_delayed_ward_match_one_pass_training() -> Result<()> {
     let x = Matrix::from_shape_fn((240, 2), |(i, j)| {
         let t = (i * 17 % 40) as f64;

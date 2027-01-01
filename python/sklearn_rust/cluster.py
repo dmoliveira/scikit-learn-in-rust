@@ -29,6 +29,7 @@ _Number = float | np.floating[Any] | np.integer[Any]
 _Seed = _Count | np.random.RandomState | None
 _Labels = NDArray[np.intp]
 _Values = NDArray[np.float64]
+_Distances = NDArray[np.float32] | _Values
 _Matrix = np.ndarray[tuple[int, int], np.dtype[np.float64]]
 
 
@@ -537,7 +538,8 @@ class Birch(_Estimator):
     _sparse_input = True
     _params = ("threshold", "branching_factor", "n_clusters", "compute_labels")
 
-    subcluster_centers_: _Values
+    _single = False
+    subcluster_centers_: _Distances
     subcluster_labels_: _Labels
     subcluster_sizes_: _Labels
     subcluster_radii_: _Values
@@ -549,18 +551,29 @@ class Birch(_Estimator):
         self.threshold, self.branching_factor = threshold, branching_factor
         self.n_clusters, self.compute_labels = n_clusters, compute_labels
 
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
+
     def _train(self, X, online):
         k = _clusters(self.n_clusters)
         limit = _integer(self.branching_factor, "branching_factor", 2)
-        x = None if X is None else _features(X)
+        rows = X if X is None or hasattr(X, "dtype") else np.asarray(X)
+        x = None if rows is None else _features(rows)
         if online and hasattr(self, "_model"):
             model = self._model
+            single = self._single
             model.update(x, self.threshold, limit, k, self.compute_labels)
         else:
             if x is None:
                 raise ValueError("An initial batch is required")
-            model = _native.SummaryTree(x, self.threshold, limit, k, self.compute_labels)
+            single = rows.dtype == np.float32
+            model = _native.SummaryTree(x, self.threshold, limit, k, self.compute_labels, single)
         attrs = model.attributes()
+        if single:
+            attrs["subcluster_centers_"] = attrs["subcluster_centers_"].astype(np.float32)
+        self._single = single
         self.__dict__.pop("labels_", None)
         for attr in ("labels_", "subcluster_labels_", "subcluster_sizes_"):
             if attr in attrs:
@@ -578,14 +591,17 @@ class Birch(_Estimator):
     def predict(self, X: _Rows) -> _Labels:
         return self._fitted().predict(_features(X)).view(np.intp)
 
-    def transform(self, X: _Rows) -> _Values:
-        return self._fitted().transform(_features(X))
+    def transform(self, X: _Rows) -> _Distances:
+        model = self._fitted()
+        rows: Any = X if hasattr(X, "dtype") else np.asarray(X)
+        result = model.transform(_features(rows))
+        return result.astype(np.float32) if self._single and rows.dtype == np.float32 else result
 
     def fit_predict(self, X: _Rows, y: object = None) -> _Labels:
         self.fit(X)
         return self.labels_ if self.compute_labels else self.predict(X)
 
-    def fit_transform(self, X: _Rows, y: object = None) -> _Values:
+    def fit_transform(self, X: _Rows, y: object = None) -> _Distances:
         return self.fit(X).transform(X)
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:

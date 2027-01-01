@@ -251,7 +251,7 @@ impl Tree {
         std::iter::successors(Some(0), |&i| self.nodes[i].next_leaf)
             .flat_map(|i| &self.nodes[i].entries)
     }
-    fn append(mut self, x: Features<'_>, cfg: Birch) -> Result<BirchClusters> {
+    fn append(mut self, x: Features<'_>, cfg: Birch, single: bool) -> Result<BirchClusters> {
         if cfg.threshold <= 0. || !cfg.threshold.is_finite() || cfg.branching_factor < 2 {
             return Err("expected positive threshold and branching_factor >= 2");
         }
@@ -277,6 +277,12 @@ impl Tree {
         for (mut row, entry) in centers.rows_mut().into_iter().zip(self.entries()) {
             row.assign(&entry.mean);
         }
+        if single {
+            centers.mapv_inplace(|v| f64::from(v as f32));
+            if centers.iter().any(|v| !v.is_finite()) {
+                return Err("Birch centers exceed float32 range");
+            }
+        }
         let latest = if cfg.compute_labels {
             Some(nearest_labels(x, &centers)?)
         } else {
@@ -284,6 +290,7 @@ impl Tree {
         };
         let mut fit = BirchClusters {
             tree: self,
+            single,
             config: cfg,
             centers,
             latest,
@@ -299,6 +306,7 @@ impl Tree {
 /// summaries depends on the radius and can grow to the number of rows.
 pub struct BirchClusters {
     tree: Tree,
+    single: bool,
     config: Birch,
     centers: Matrix,
     groups: Labels,
@@ -315,14 +323,21 @@ impl Birch {
         }
     }
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<BirchClusters> {
-        let x = x.into();
+        self.fit_tree(x.into(), false)
+    }
+    /// Round leaf centers to float32 before labeling, grouping and prediction,
+    /// including after future updates. Running tree statistics retain float64.
+    pub fn fit_f32_centers<'a>(&self, x: impl Into<Features<'a>>) -> Result<BirchClusters> {
+        self.fit_tree(x.into(), true)
+    }
+    fn fit_tree(&self, x: Features<'_>, single: bool) -> Result<BirchClusters> {
         let tree = Tree {
             nodes: vec![Arc::new(Node::new((*self).into()))],
             root: 0,
             count: 0,
             width: x.shape().1,
         };
-        tree.append(x, *self)
+        tree.append(x, *self, single)
     }
     pub fn partial_fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<BirchClusters> {
         self.fit(x)
@@ -371,7 +386,7 @@ impl BirchClusters {
         x: impl Into<Features<'a>>,
         cfg: Birch,
     ) -> Result<()> {
-        *self = self.tree.clone().append(x.into(), cfg)?;
+        *self = self.tree.clone().append(x.into(), cfg, self.single)?;
         Ok(())
     }
     /// Recluster just the leaf summaries. Use `None` while streaming to
