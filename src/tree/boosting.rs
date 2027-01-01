@@ -509,8 +509,21 @@ fn train(
                 random_state: rng.random(),
                 ..options.tree
             };
-            let mut tree =
-                split::grow(&training, Target::Numbers(&gradient), &inbag, config, false)?;
+            let mut tree = if let Some(q) = quantile {
+                let span = if objective == BoostingRegressionLoss::AbsoluteError {
+                    2.
+                } else {
+                    1.
+                };
+                let target = split::PinballGradient {
+                    values: &gradient,
+                    high: q * span,
+                    span,
+                };
+                split::grow(&training, target, &inbag, config, false)?
+            } else {
+                split::grow(&training, Target::Numbers(&gradient), &inbag, config, false)?
+            };
             if let Target::Classes(_, k, _) = y {
                 newton_leaves(&mut tree, x, &gradient, &inbag, k);
             } else if let (Target::Numbers(values), Some(q)) = (y, quantile) {
