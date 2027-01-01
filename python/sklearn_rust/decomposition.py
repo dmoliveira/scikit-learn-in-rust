@@ -558,8 +558,10 @@ class MiniBatchSparsePCA(_SparseScores):
         return self._store_axes(model, x, attrs, single)
 
 
-class LatentDirichletAllocation(_ComponentNames[NDArray[np.float64]]):
+class LatentDirichletAllocation(_ComponentNames[_SparseOutput]):
     """Variational Bayes topics for dense and sparse document counts."""
+    _single = False
+    exp_dirichlet_component_: _SparseOutput
     _positive_input = True
     _sparse_input = True
     _params = ("n_components", "doc_topic_prior", "topic_word_prior", "learning_method",
@@ -578,7 +580,14 @@ class LatentDirichletAllocation(_ComponentNames[NDArray[np.float64]]):
         self.perp_tol, self.mean_change_tol = perp_tol, mean_change_tol
         self.max_doc_update_iter, self.random_state = max_doc_update_iter, random_state
 
-    def _train(self, x, partial):
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float32", "float64"]
+        return tags
+
+    def _train(self, X, partial):
+        rows = X if hasattr(X, "dtype") else np.asarray(X)
+        x = _features(rows)
         model = getattr(self, "_model", None) if partial else None
         # Initialization is the only draw from a supplied RandomState.
         seed = 0 if model is not None and (
@@ -593,25 +602,39 @@ class LatentDirichletAllocation(_ComponentNames[NDArray[np.float64]]):
                     self.perp_tol, self.mean_change_tol,
                     _integer(self.max_doc_update_iter, "max_doc_update_iter", 0))
         if model is not None:
-            model.update(x, priors, schedule, stopping)
+            single = self._single
+            model.update(x, priors, schedule, stopping, single)
         else:
-            model = _native.Topics(x, priors, schedule, stopping, partial)
+            single = rows.dtype == np.float32
+            model = _native.Topics(x, priors, schedule, stopping, partial, single)
+        attrs = model.attributes()
+        if single:
+            for key in ("components_", "exp_dirichlet_component_"):
+                attrs[key] = attrs[key].astype(np.float32)
+        self._single = single
         self.__dict__.pop("bound_", None)
-        self.__dict__.update(model.attributes())
-        return self._store(model, x)
+        self.__dict__.update(attrs)
+        self._store(model, x)
+        return x
 
     def fit(self, X, y=None):
-        return self._train(_features(X), False)
+        self._train(X, False)
+        return self
 
     def partial_fit(self, X, y=None):
-        return self._train(_features(X), True)
+        self._train(X, True)
+        return self
+
+    def _documents(self, model, x, normalize):
+        result = model.transform(x, normalize)
+        return result.astype(np.float32) if self._single else result
 
     def transform(self, X, *, normalize=True):
-        return self._fitted().transform(_features(X), normalize)
+        return self._documents(self._fitted(), _features(X), normalize)
 
     def fit_transform(self, X, y=None, *, normalize=True):
-        x = _features(X)
-        return self._train(x, False)._model.transform(x, normalize)
+        x = self._train(X, False)
+        return self._documents(self._model, x, normalize)
 
     def score(self, X, y=None):
         return self._fitted().score(_features(X))

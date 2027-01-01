@@ -504,6 +504,8 @@ Builders and `..Default::default()` keep the existing behavior.
   require an unrepresentable dense workspace. Python raises `ValueError`
   and preserves the previous model
   ([#1044](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1044)).
+- Retain float32 topic posteriors and document outputs across online updates
+  in `LatentDirichletAllocation` ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Preserve float32 `BisectingKMeans` split and leaf centers for routing,
   inertia and distances ([#162](https://github.com/dmoliveira/scikit-learn-in-rust/issues/162)).
 - Preserve the first batch's `Birch` center precision through updates and

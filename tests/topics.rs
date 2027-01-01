@@ -6,6 +6,27 @@ use sklearn_rust::{
 };
 
 #[test]
+fn single_precision_posterior_updates_are_atomic() -> Result<()> {
+    let x = array![[1., 0., 2.], [0., 3., 1.], [4., 2., 1.]];
+    let cfg = LatentDirichletAllocation {
+        batch_size: 1,
+        ..LatentDirichletAllocation::new(2)
+    };
+    let mut fit = cfg.partial_fit_f32_posterior(&x)?;
+    let mut control = fit.clone();
+    let mut bad = x.clone();
+    bad[[2, 0]] = 1e37;
+    assert!(fit.partial_fit_f32_with_config(&bad, cfg).is_err());
+    assert_eq!(fit.n_batch_iter(), control.n_batch_iter());
+    assert_eq!(fit.components(), control.components());
+    fit.partial_fit_f32_with_config(&x, cfg)?;
+    control.partial_fit_f32_with_config(&x, cfg)?;
+    assert_eq!(fit.components(), control.components());
+    assert!(fit.components().iter().all(|&a| a == f64::from(a as f32)));
+    Ok(())
+}
+
+#[test]
 fn one_topic_evidence_is_the_integrated_word_probability() -> Result<()> {
     let x = array![[2., 1., 0.], [0., 0., 0.], [0., 2., 1.]];
     let fit = LatentDirichletAllocation::new(1).fit(&x)?;
