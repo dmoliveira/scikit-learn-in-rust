@@ -7,6 +7,29 @@ use sklearn_rust::{
 };
 
 #[test]
+fn kernel_projection_builds_both_maps_from_rounded_axes() -> Result<()> {
+    let x = array![[1., 3.], [0., 2.], [1., 0.], [4., 1.]];
+    let kernel = Kernel::Rbf(0.2);
+    let cfg = KernelPCA::new(2).with_kernel(kernel).with_inverse(0.1);
+    let original = cfg.fit(&x)?;
+    let fit = cfg.fit_f32_axes(&x)?;
+    let round = |v: f64| f64::from(v as f32);
+    assert_eq!(fit.eigenvectors(), &original.eigenvectors().mapv(round));
+    assert_eq!(fit.eigenvalues(), &original.eigenvalues().mapv(round));
+    let z = fit.training_coordinates();
+    let dual = fit.inverse_coefficients().unwrap();
+    assert_eq!(dual, &dual.mapv(round));
+    let expected = kernel.matrix(&z, &z)?.dot(dual);
+    assert!(
+        (fit.inverse_transform(&z)? - expected)
+            .iter()
+            .all(|v| v.abs() < 1e-12)
+    );
+    assert!(KernelPCA::new(1).fit_f32_axes(&(&x * 1e25)).is_err());
+    Ok(())
+}
+
+#[test]
 fn sparse_distance_kernels_do_not_regroup_the_longer_rows_tail() -> Result<()> {
     for (kernel, tiny) in [
         (Kernel::Rbf(1.), 2_f64.powi(-27)),

@@ -117,6 +117,41 @@ def test_minibatch_ridge_uses_fitted_encoder_after_restore(restore, ridge, alpha
         assert_array_equal(saved.transform(q), model.transform(q))
 
 
+@pytest.mark.parametrize("kernel", ["linear", "rbf", "precomputed"])
+def test_kernel_pca_precision_and_centering(restore, kernel):
+    rng = np.random.default_rng(162)
+    x = rng.normal(size=(22, 6)).astype(np.float32)
+    q = rng.normal(size=(7, 6)).astype(np.float32)
+    if kernel == "precomputed":
+        q, x = q @ x.T, x @ x.T
+    model = rust.KernelPCA(3, kernel=kernel, gamma=.2, fit_inverse_transform=kernel != "precomputed")
+    z = model.fit_transform(x)
+    saved = restore(model)
+    assert z.dtype == saved.eigenvectors_.dtype == saved.eigenvalues_.dtype == saved.X_fit_.dtype == np.float32
+    def gram(a, b):
+        if kernel == "precomputed":
+            return a.astype(float)
+        if kernel == "linear":
+            return a.astype(float) @ b.T
+        return np.exp(-.2 * ((a.astype(float)[:, None] - b)**2).sum(axis=2))
+    block = gram(q, x) - gram(x, x).mean(axis=0)
+    axes = saved.eigenvectors_.astype(float)
+    roots = np.sqrt(saved.eigenvalues_.astype(float))
+    expected = (block - block.mean(axis=1, keepdims=True)) @ axes / roots
+    for dtype in (np.float32, np.float64):
+        actual = saved.transform(q.astype(dtype))
+        assert actual.dtype == dtype
+        assert_allclose(actual, expected, atol=1e-12)
+        if kernel != "precomputed":
+            assert saved.dual_coef_.dtype == saved.X_transformed_fit_.dtype == np.float32
+            restored = saved.inverse_transform(actual)
+            assert restored.dtype == dtype
+            assert_allclose(restored, gram(actual, axes * roots) @ saved.dual_coef_, atol=1e-12)
+            assert_allclose(saved.transform(csr_matrix(q.astype(dtype))), expected, atol=1e-12)
+    model.fit(x.astype(float))
+    assert model.transform(q).dtype == np.float64
+
+
 @pytest.mark.parametrize("drop", [False, True])
 def test_a_rank_two_kernel_can_have_three_named_coordinates(restore, drop):
     x = np.array([[1., 2.], [2., 5.], [3., 1.], [7., 4.], [9., 1.]])

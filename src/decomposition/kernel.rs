@@ -78,7 +78,17 @@ impl KernelPCA {
     }
 
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>) -> Result<KernelProjection> {
-        let x = x.into();
+        self.fit_axes(x.into(), false)
+    }
+
+    /// Round the eigensystem to float32 before computing centered projection
+    /// coefficients and fitting the optional inverse. Round inverse weights as
+    /// well. Kernel evaluation and matrix products retain float64 arithmetic.
+    pub fn fit_f32_axes<'a>(&self, x: impl Into<Features<'a>>) -> Result<KernelProjection> {
+        self.fit_axes(x.into(), true)
+    }
+
+    fn fit_axes(&self, x: Features<'_>, single: bool) -> Result<KernelProjection> {
         let n = x.shape().0;
         let mut k = self.n_components.unwrap_or(n).min(n);
         if k == 0 {
@@ -115,6 +125,12 @@ impl KernelPCA {
         let mut eigenvalues = values
             .slice(s![..k])
             .mapv(|v| if v < largest * 1e-12 { 0. } else { v });
+        if single {
+            eigenvalues.mapv_inplace(|v| f64::from(v as f32));
+            if eigenvalues.iter().any(|v| !v.is_finite()) {
+                return Err("kernel eigenvalues exceed float32 range");
+            }
+        }
         if self.remove_zero_eig || self.n_components.is_none() {
             k = eigenvalues.iter().take_while(|&&v| v > 0.).count();
             eigenvalues = eigenvalues.slice(s![..k]).to_owned();
@@ -130,6 +146,9 @@ impl KernelPCA {
                 col *= -1.;
             }
         }
+        if single {
+            eigenvectors.mapv_inplace(|v| f64::from(v as f32));
+        }
         let coef = coefficients(&eigenvectors, &eigenvalues);
         let offset = center.column_mean().dot(&coef);
         let basis = match shifted {
@@ -140,11 +159,16 @@ impl KernelPCA {
         let inverse = match (self.inverse_alpha, x) {
             (Some(alpha), Features::Dense(features)) => {
                 let z = &eigenvectors * &eigenvalues.mapv(f64::sqrt);
-                Some(
-                    KernelRidge::new(alpha)
-                        .with_kernel(self.kernel)
-                        .fit_targets(&z, features, None, None)?,
-                )
+                let mut fit = KernelRidge::new(alpha)
+                    .with_kernel(self.kernel)
+                    .fit_targets(&z, features, None, None)?;
+                if single {
+                    fit.dual_coef.mapv_inplace(|v| f64::from(v as f32));
+                    if fit.dual_coef.iter().any(|v| !v.is_finite()) {
+                        return Err("kernel inverse weights exceed float32 range");
+                    }
+                }
+                Some(fit)
             }
             _ => None,
         };

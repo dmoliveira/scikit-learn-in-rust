@@ -154,6 +154,7 @@ impl KernelAxes {
     }
 
     #[new]
+    #[pyo3(signature = (x, n_components, options, remove_zero_eig, inverse_alpha, single=false))]
     fn new(
         py: Python<'_>,
         x: &Input,
@@ -161,6 +162,7 @@ impl KernelAxes {
         options: Options,
         remove_zero_eig: bool,
         inverse_alpha: Option<f64>,
+        single: bool,
     ) -> PyResult<Self> {
         let cfg = KernelPCA {
             kernel: kernel(options, x.view().shape().1)?,
@@ -168,7 +170,15 @@ impl KernelAxes {
             remove_zero_eig,
             inverse_alpha,
         };
-        py.detach(|| cfg.fit(x.view())).map(Self).map_err(invalid)
+        py.detach(|| {
+            if single {
+                cfg.fit_f32_axes(x.view())
+            } else {
+                cfg.fit(x.view())
+            }
+        })
+        .map(Self)
+        .map_err(invalid)
     }
 
     fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
