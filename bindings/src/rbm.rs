@@ -9,11 +9,13 @@ pub struct Rbm(RbmFit);
 #[pymethods]
 impl Rbm {
     #[new]
+    #[pyo3(signature = (x, options, partial, single=false))]
     fn new(
         py: Python<'_>,
         x: &Input,
         options: (usize, f64, usize, usize, u32),
         partial: bool,
+        single: bool,
     ) -> PyResult<Self> {
         let (n_components, learning_rate, batch_size, n_iter, seed) = options;
         let cfg = BernoulliRBM {
@@ -33,7 +35,11 @@ impl Rbm {
                 // sklearn.fit uses a local RandomState. The first gibbs or
                 // partial_fit starts the persistent stream from the seed.
                 fit.restart_sampling(seed);
-                Ok(fit)
+                if single {
+                    fit.into_f32_parameters()
+                } else {
+                    Ok(fit)
+                }
             }
         })
         .map(Self)
