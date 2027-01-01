@@ -45,7 +45,18 @@ pub(crate) fn leading(
             apply(e.view(), row);
             e[i] = 0.;
         }
-        return symmetric_eigen(&((&projected + &projected.t()) * 0.5));
+        let (values, axes) = symmetric_eigen(&((&projected + &projected.t()) * 0.5))?;
+        // The direct solver has its own stopping criterion. Check the
+        // requested modes against the original operator before returning.
+        for (i, axis) in axes.columns().into_iter().take(k).enumerate() {
+            apply(axis, e.view_mut());
+            e.scaled_add(-values[i], &axis);
+            let norm = e.iter().copied().fold(0_f64, f64::hypot);
+            if !norm.is_finite() || norm > tolerance {
+                return Err("sparse spectral eigensolver did not converge");
+            }
+        }
+        return Ok((values, axes));
     }
     let keep = (k + 4).min(width / 2);
     let mut rng = Mt19937::new(seed);

@@ -172,7 +172,7 @@ impl<'a> Centered<'a> {
         out.scaled_add(-u.sum(), &self.mean);
     }
 
-    fn leading(&self, k: usize, seed: u32) -> Result<(Vector, Matrix)> {
+    fn leading(&self, k: usize, seed: u32, tolerance: f64) -> Result<(Vector, Matrix)> {
         let (n, p) = self.x.shape();
         if self.scatter == 0. {
             let mut components = Matrix::zeros((k, p));
@@ -182,7 +182,7 @@ impl<'a> Centered<'a> {
         let mut scratch = Vector::zeros(n.max(p));
         let norm = self.scatter.sqrt();
         // Normalizing both products makes the trace one in either space.
-        let (_, modes) = krylov::leading(n.min(p), k, seed, 1e-12, |v, mut out| {
+        let (_, modes) = krylov::leading(n.min(p), k, seed, tolerance, |v, mut out| {
             if p <= n {
                 self.apply(v, scratch.view_mut());
                 scratch /= norm;
@@ -242,7 +242,12 @@ impl PCA {
             return Err("CSR PCA workspace is too large");
         }
         let centered = Centered::new(x)?;
-        let (singular_values, components) = centered.leading(k, self.seed)?;
+        let tolerance = if self.tolerance == 0. {
+            1e-12
+        } else {
+            self.tolerance
+        };
+        let (singular_values, components) = centered.leading(k, self.seed, tolerance)?;
         let total = centered.scatter / (n - 1) as f64;
         let explained_variance = singular_values.mapv(|s| s.powi(2) / (n - 1) as f64);
         let residual = total - explained_variance.sum();

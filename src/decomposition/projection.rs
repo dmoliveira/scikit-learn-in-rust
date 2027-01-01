@@ -28,6 +28,7 @@ pub struct PCA {
     rank: Rank,
     whiten: bool,
     seed: u32,
+    tolerance: f64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -120,12 +121,25 @@ impl PCA {
         self
     }
 
+    /// Set the sparse eigensolver's residual norm tolerance for the
+    /// centered covariance operator scaled to unit trace.
+    ///
+    /// Zero selects the default `1e-12`. Dense full-SVD fits do not use
+    /// this setting. Fitting rejects negative or nonfinite tolerances.
+    pub fn with_tolerance(mut self, tolerance: f64) -> Self {
+        self.tolerance = tolerance;
+        self
+    }
+
     /// Accept a unit target for compatibility with the full catalog's unsupervised interface.
     pub fn fit<'a>(&self, x: impl Into<Features<'a>>, _: &()) -> Result<Projection> {
         self.fit_matrix(x)
     }
 
     pub fn fit_matrix<'a>(&self, x: impl Into<Features<'a>>) -> Result<Projection> {
+        if !self.tolerance.is_finite() || self.tolerance < 0. {
+            return Err("PCA tolerance must be finite and nonnegative");
+        }
         let x = match x.into() {
             Features::Dense(x) => x,
             Features::Sparse(x) => return self.fit_sparse(x),

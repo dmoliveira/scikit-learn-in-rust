@@ -22,7 +22,7 @@ decomposition.MiniBatchDictionaryLearning callback dict_init fit_algorithm max_n
 decomposition.MiniBatchNMF verbose
 decomposition.MiniBatchSparsePCA callback max_no_improvement method n_jobs ridge_alpha shuffle tol verbose
 decomposition.NMF verbose
-decomposition.PCA copy iterated_power n_oversamples power_iteration_normalizer svd_solver tol
+decomposition.PCA copy iterated_power n_oversamples power_iteration_normalizer svd_solver
 decomposition.SparseCoder n_jobs
 decomposition.SparsePCA n_jobs verbose
 decomposition.TruncatedSVD algorithm power_iteration_normalizer tol

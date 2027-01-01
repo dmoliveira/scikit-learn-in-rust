@@ -1,4 +1,6 @@
 """Linear and kernel projections fitted with Rust spectral solvers."""
+from numbers import Real
+from sys import float_info
 from typing import TYPE_CHECKING, Any, Callable, Literal, TypeVar
 import warnings
 
@@ -576,18 +578,24 @@ class PCA(_Projection):
 
     Dense fitting supports a count, a fraction or all axes. Sparse fitting
     requires a count below both dimensions and defaults to min(X.shape) - 1.
+    For sparse fits, tol controls the residual of the unit-trace covariance
+    operator. Zero uses the default 1e-12; dense fits use a full SVD.
     """
     mean_: NDArray[np.float64]
     noise_variance_: float
     n_samples_: int
+    tol: float | np.floating[Any] = 0.0
 
     _sparse_input = True
-    _params = ("n_components", "whiten", "random_state")
+    _params = ("n_components", "whiten", "random_state", "tol")
 
-    def __init__(self, n_components=None, *, whiten=False, random_state=None):
+    def __init__(self, n_components: int | float | np.integer[Any] | np.floating[Any] | None = None,
+                 *, whiten: bool = False, random_state: _RandomState = None,
+                 tol: float | np.floating[Any] = 0.0) -> None:
         self.n_components = n_components
         self.whiten = whiten
         self.random_state = random_state
+        self.tol = tol
 
     def fit(self: _PCA, X: _Rows, y: object = None) -> _PCA:
         x = _features(X)
@@ -597,8 +605,11 @@ class PCA(_Projection):
             fraction = float(k)
         elif k is not None:
             count = _integer(k, "n_components", 1)
+        tol = self.tol
+        if not isinstance(tol, Real) or not 0. <= tol <= float_info.max:
+            raise ValueError("PCA tolerance must be finite and nonnegative")
         seed = _seed(self.random_state) if self.random_state is not None or hasattr(X, "tocsr") else 0
-        model = _native.Axes.pca(x, count, fraction, self.whiten, seed)
+        model = _native.Axes.pca(x, count, fraction, self.whiten, seed, float(tol))
         self.mean_ = np.asarray(model.mean())
         self.noise_variance_ = model.noise()
         self.n_samples_ = x.shape[0]

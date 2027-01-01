@@ -160,6 +160,36 @@ def test_sparse_pca_component_boundary(shape):
                 cls(k).fit(x)
 
 
+def test_small_sparse_pca_rejects_unattained_tolerance_and_preserves_fit():
+    rows = sparse.csr_array([[1., 2.], [2., -1.], [3., 1.], [0., 4.]])
+    model = rust.PCA(1, random_state=11).fit(rows)
+    before = model.transform(rows)
+    with pytest.raises(ValueError, match="did not converge"):
+        model.set_params(tol=1e-20).fit(rows)
+    assert_array_equal(model.transform(rows), before)
+
+
+def test_sparse_pca_passes_tolerance_to_rust_and_keeps_earlier_fit():
+    axes = np.diag(np.sqrt(np.arange(128, 0, -1, dtype=float)))
+    rows = sparse.csr_array(np.stack((-axes, axes), axis=1).reshape(256, 128))
+    default = rust.PCA(1, random_state=11).fit(rows)
+    tolerance = np.float32(1e-4)
+    model = rust.PCA(1, random_state=11, tol=tolerance).fit(rows)
+    assert clone(model).get_params() == model.get_params()
+    before = model.components_.copy()
+    assert not np.array_equal(before, default.components_)
+    for tol in [-1., np.inf, np.nan, None, "1e-4", 10**400]:
+        with pytest.raises(ValueError, match="tolerance"):
+            model.set_params(tol=tol).fit(rows)
+        assert_array_equal(model.components_, before)
+    del default.tol
+    assert clone(default).get_params()["tol"] == 0.
+    assert_array_equal(default.fit(rows).components_, rust.PCA(1, random_state=11, tol=0.).fit(rows).components_)
+    dense = [[-1., 0.], [0., 1.], [1., -1.]]
+    assert_array_equal(rust.PCA(1, tol=tolerance).fit(dense).components_,
+                       rust.PCA(1).fit(dense).components_)
+
+
 def test_sparse_pca_requires_truncation_and_keeps_previous_fit_on_failure():
     x = sparse.csr_matrix([[1., 0., 5.], [1., 1., 0.], [1., 2., 3.], [1., 4., 0.]])
     model = rust.PCA(1).fit(x)

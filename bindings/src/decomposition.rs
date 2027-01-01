@@ -34,6 +34,7 @@ impl Axes {
     }
 
     #[staticmethod]
+    #[pyo3(signature = (x, count, fraction, whiten, seed, tol=0.0))]
     fn pca(
         py: Python<'_>,
         x: &Input,
@@ -41,6 +42,7 @@ impl Axes {
         fraction: Option<f64>,
         whiten: bool,
         seed: u32,
+        tol: f64,
     ) -> PyResult<Self> {
         let cfg = match (count, fraction) {
             (None, None) => PCA::auto(),
@@ -49,7 +51,8 @@ impl Axes {
             _ => return Err(invalid("choose a count or a variance fraction")),
         }
         .with_whiten(whiten)
-        .with_seed(seed);
+        .with_seed(seed)
+        .with_tolerance(tol);
         py.detach(|| cfg.fit_matrix(x.view()))
             .map(Model::Fixed)
             .map(Self)
