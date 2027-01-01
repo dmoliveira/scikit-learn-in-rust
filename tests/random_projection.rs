@@ -70,6 +70,34 @@ fn dense_sparse_and_reconstructed_coordinates_agree() -> Result<()> {
 }
 
 #[test]
+fn rounded_axes_replace_cached_columns_and_inverse() -> Result<()> {
+    let eye = Matrix::eye(17);
+    let csr = Features::from(&eye).to_csr()?;
+    for fit in [
+        GaussianRandomProjection::new(5).fit(&eye)?,
+        SparseRandomProjection::new(5).fit(&csr)?,
+    ] {
+        let original = fit.transform(&csr)?;
+        let old_inverse = fit.inverse_components()?.clone();
+        let rounded = fit.into_f32_components()?;
+        let expected = original.mapv(|v| f64::from(v as f32));
+        assert_ne!(expected, original);
+        assert_eq!(rounded.transform(&csr)?, expected);
+        assert_eq!(rounded.transform(&eye)?, expected);
+        if let Features::Sparse(_) = rounded.components() {
+            assert_eq!(rounded.transform_sparse(&csr)?.to_dense(), expected);
+        }
+        let inverse = rounded.inverse_components()?;
+        assert_ne!(inverse, &old_inverse);
+        assert!(inverse.iter().all(|&v| v == f64::from(v as f32)));
+        let reconstructed = rounded.inverse_transform(&expected)?;
+        let again = rounded.transform(&reconstructed)?;
+        assert!((&again - &expected).iter().all(|v| v.abs() < 1e-6));
+    }
+    Ok(())
+}
+
+#[test]
 fn sparse_index_scales_with_draws_even_for_a_billion_columns() -> Result<()> {
     let p = 1_000_000_000;
     let raw = CsrMatrix::new((2, p), vec![0, 0, 1], vec![100], vec![1.])?;

@@ -23,6 +23,8 @@ pub struct RandomAxes(RandomProjection);
 #[pymethods]
 impl RandomAxes {
     #[new]
+    #[pyo3(signature = (x, n_components, eps, seed, sparse, density, *, single_precision=false))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
         x: &Input,
@@ -31,9 +33,10 @@ impl RandomAxes {
         seed: u32,
         sparse: bool,
         density: Option<f64>,
+        single_precision: bool,
     ) -> PyResult<Self> {
         py.detach(|| {
-            if sparse {
+            let model = if sparse {
                 SparseRandomProjection {
                     n_components,
                     eps,
@@ -48,6 +51,11 @@ impl RandomAxes {
                     seed,
                 }
                 .fit(x.view())
+            }?;
+            if single_precision {
+                model.into_f32_components()
+            } else {
+                Ok(model)
             }
         })
         .map(Self)
