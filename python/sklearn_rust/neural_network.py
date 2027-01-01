@@ -231,10 +231,19 @@ class MLPRegressor(_Regressor, _MlpBase):
         return r2_score(y, self.predict(X), sample_weight=sample_weight)
 
 
+_RbmArray = NDArray[np.float32] | NDArray[np.float64]
+
+
 class BernoulliRBM(_Transformer):
     """Bernoulli restricted Boltzmann machine with a persistent sampling chain."""
     _sparse_input = True
     _params = ("n_components", "learning_rate", "batch_size", "n_iter", "random_state")
+    _single = False
+
+    def __sklearn_tags__(self):
+        tags = super().__sklearn_tags__()
+        tags.transformer_tags.preserves_dtype = ["float64", "float32"]
+        return tags
 
     def __init__(self, n_components=256, *, learning_rate=0.1, batch_size=10, n_iter=10, random_state=None):
         self.n_components = n_components
@@ -244,7 +253,8 @@ class BernoulliRBM(_Transformer):
         self.random_state = random_state
 
     def _train(self: _R, X: Any, partial: bool) -> _R:
-        x = _features(X)
+        rows = X if hasattr(X, "dtype") else np.asarray(X)
+        x = _features(rows)
         options = (
             _integer(self.n_components, "n_components", 1),
             float(self.learning_rate), _integer(self.batch_size, "batch_size", 1),
@@ -253,7 +263,11 @@ class BernoulliRBM(_Transformer):
         if partial and hasattr(self, "_model"):
             self._model.update(x, options[1])
             return self
-        return self._store(_native.Rbm(x, (*options, _seed(self.random_state)), partial), x)
+        # A fresh partial_fit initializes the persistent chain in float64.
+        single = not partial and rows.dtype == np.float32
+        model = _native.Rbm(x, (*options, _seed(self.random_state)), partial, single)
+        self._single = single
+        return self._store(model, x)
 
     def fit(self: _R, X: Any, y: Any = None) -> _R:
         return self._train(X, False)
@@ -262,14 +276,21 @@ class BernoulliRBM(_Transformer):
         """Process every supplied row in one update, keeping the original chain size."""
         return self._train(X, True)
 
-    def transform(self, X: Any) -> NDArray[np.float64]:
-        return self._fitted().transform(_features(X))
+    def transform(self, X: Any) -> _RbmArray:  # type: ignore[override]
+        model = self._fitted()
+        rows = X if hasattr(X, "dtype") else np.asarray(X)
+        result = model.transform(_features(rows))
+        return result.astype(np.float32) if self._single and rows.dtype == np.float32 else result
 
     def gibbs(self, v: Any) -> NDArray[np.bool_]:
         return self._fitted().gibbs(_features(v))
 
-    def score_samples(self, X: Any) -> NDArray[np.float64]:
-        return self._fitted().score_samples(_features(X), _seed(self.random_state))
+    def score_samples(self, X: Any) -> _RbmArray:
+        model = self._fitted()
+        rows = X if hasattr(X, "dtype") else np.asarray(X)
+        scores = model.score_samples(_features(rows), _seed(self.random_state))
+        single = self._single and rows.dtype == np.float32 and not hasattr(rows, "tocsr")
+        return scores.astype(np.float32) if single else scores
 
     def get_feature_names_out(self, input_features: ArrayLike | None = None) -> NDArray[np.object_]:
         width = self._fitted().width
@@ -278,17 +299,20 @@ class BernoulliRBM(_Transformer):
         return np.asarray([f"bernoullirbm{i}" for i in range(width)], dtype=object)
 
     @property
-    def components_(self) -> NDArray[np.float64]:
-        return self._fitted().components
+    def components_(self) -> _RbmArray:
+        return self._parameters(self._fitted().components)
 
     @property
-    def intercept_hidden_(self) -> NDArray[np.float64]:
-        return self._fitted().hidden
+    def intercept_hidden_(self) -> _RbmArray:
+        return self._parameters(self._fitted().hidden)
 
     @property
-    def intercept_visible_(self) -> NDArray[np.float64]:
-        return self._fitted().visible
+    def intercept_visible_(self) -> _RbmArray:
+        return self._parameters(self._fitted().visible)
 
     @property
-    def h_samples_(self) -> NDArray[np.float64]:
-        return self._fitted().chain
+    def h_samples_(self) -> _RbmArray:
+        return self._parameters(self._fitted().chain)
+
+    def _parameters(self, values: NDArray[np.float64]) -> _RbmArray:
+        return values.astype(np.float32) if self._single else values

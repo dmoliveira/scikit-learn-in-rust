@@ -258,6 +258,30 @@ def test_rbm_keeps_chain_and_has_independent_scores(initial, storage):
         assert_array_equal(draw, b.gibbs(q))
 
 
+@pytest.mark.parametrize("make", [np.asarray, sparse.csr_matrix])
+@pytest.mark.parametrize("initial", ["fit", "partial_fit"])
+def test_rbm_parameter_and_score_precision(make, initial):
+    rng = np.random.default_rng(162)
+    x = (rng.random((32, 8)) < .4).astype(np.float32)
+    options = dict(n_components=3, random_state=7, n_iter=2, batch_size=8)
+    fit = getattr(rust.BernoulliRBM(**options), initial)(make(x))
+    expected = getattr(ref.BernoulliRBM(**options), initial)(make(x))
+    for batch in (None, x[:8].astype(float)):
+        if batch is not None:
+            fit.partial_fit(batch)
+            expected.partial_fit(batch)
+        for name in ("components_", "intercept_hidden_", "intercept_visible_", "h_samples_"):
+            assert getattr(fit, name).dtype == getattr(expected, name).dtype
+        for q in (make(x), make(x.astype(float))):
+            assert fit.transform(q).dtype == expected.transform(q).dtype
+            assert fit.score_samples(q).dtype == expected.score_samples(q).dtype
+            logits = x.astype(float) @ fit.components_.T + fit.intercept_hidden_
+            assert_allclose(fit.transform(q), 1 / (1 + np.exp(-logits)), rtol=1e-7)
+            assert_allclose(fit.score_samples(q), expected.score_samples(q), atol=1e-5)
+    assert fit.gibbs(x).dtype == np.bool_
+    assert fit.fit_transform(x.astype(float)).dtype == np.float64
+
+
 def test_rbm_zero_epochs_initializes_even_single_bit_inputs():
     x = np.array([[0.], [1.], [0.]])
     kw = dict(n_components=3, n_iter=0, random_state=39)

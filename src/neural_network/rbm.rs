@@ -46,6 +46,7 @@ pub struct RbmFit {
     chain: Matrix,
     rng: Mt19937,
     learning_rate: f64,
+    single: bool,
 }
 
 fn sigmoid(x: f64) -> f64 {
@@ -104,6 +105,7 @@ impl BernoulliRBM {
             chain: Matrix::zeros((o.batch_size, o.n_components)),
             rng,
             learning_rate: o.learning_rate,
+            single: false,
         })
     }
 
@@ -134,6 +136,24 @@ impl BernoulliRBM {
 }
 
 impl RbmFit {
+    /// Round weights and biases to float32 now and after each further update.
+    /// Accumulation stays in float64. The binary chain and RNG are unchanged.
+    pub fn into_f32_parameters(mut self) -> Result<Self> {
+        for v in self
+            .components
+            .iter_mut()
+            .chain(&mut self.hidden_bias)
+            .chain(&mut self.visible_bias)
+        {
+            *v = f64::from(*v as f32);
+            if !v.is_finite() {
+                return Err("RBM parameters exceed float32 range");
+            }
+        }
+        self.single = true;
+        Ok(self)
+    }
+
     fn logits(&self, x: Features<'_>, rows: Range<usize>) -> Matrix {
         let mut h = match x {
             Features::Dense(x) => x.slice_axis(Axis(0), rows.into()).dot(&self.components.t()),
@@ -193,6 +213,11 @@ impl RbmFit {
         visible -= &vn.sum_axis(Axis(0));
         visible *= rate;
         visible += &self.visible_bias;
+        if self.single {
+            for v in weights.iter_mut().chain(&mut hidden).chain(&mut visible) {
+                *v = f64::from(*v as f32);
+            }
+        }
         if !finite_matrix(weights.view()) || hidden.iter().chain(&visible).any(|v| !v.is_finite()) {
             return Err("non-finite RBM parameters during training");
         }
@@ -303,6 +328,43 @@ impl RbmFit {
 mod tests {
     use super::*;
     use crate::array;
+
+    #[test]
+    fn rounded_update_overflow_preserves_the_chain_and_rng() -> Result<()> {
+        let x = array![[1., 0.], [0., 1.], [1., 1.]];
+        let mut model = BernoulliRBM {
+            options: RbmOptions {
+                n_components: 2,
+                n_iter: 1,
+                batch_size: 3,
+                ..Default::default()
+            },
+        }
+        .fit(&x)?
+        .into_f32_parameters()?;
+        let mut control = model.clone();
+        assert!(
+            model
+                .partial_fit_with_rate(&array![[10., 1.]], 1e40)
+                .is_err()
+        );
+        assert_eq!(model.chain(), control.chain());
+        assert_eq!(model.components(), control.components());
+        model.partial_fit(&x)?;
+        control.partial_fit(&x)?;
+        assert_eq!(model.components(), control.components());
+        assert_eq!(model.chain(), control.chain());
+        assert_eq!(model.gibbs(&x)?, control.gibbs(&x)?);
+        assert!(
+            model
+                .components()
+                .iter()
+                .chain(model.hidden_bias())
+                .chain(model.visible_bias())
+                .all(|&v| v == f64::from(v as f32))
+        );
+        Ok(())
+    }
 
     #[test]
     fn continuation_sampling_and_validation() {
