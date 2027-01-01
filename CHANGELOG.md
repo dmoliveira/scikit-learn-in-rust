@@ -409,6 +409,10 @@ Builders and `..Default::default()` keep the existing behavior.
 - Start mini-batch dictionary learning from supplied atoms with
   `MiniBatchDictionaryLearning::fit_with_init` in Rust or `dict_init`
   in Python ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
+- Choose the coding algorithm, sparsity budget, penalty, iteration limit and
+  sign splitting for new rows in `MiniBatchDictionaryLearning`. The default
+  remains `lasso_cd`. Rust callers can use `SparseCoder::transform_with`
+  ([#167](https://github.com/dmoliveira/scikit-learn-in-rust/issues/167)).
 - Python `SparsePCA` and `MiniBatchSparsePCA` expose typed constructors,
   fitted arrays and transforms; `fit` preserves subclasses (#166).
 - Python `FastICA` and `FactorAnalysis` expose typed constructors, fitted

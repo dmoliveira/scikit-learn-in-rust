@@ -37,13 +37,22 @@ pub struct SparseCoder {
 }
 
 impl SparseCoder {
+    /// Encode new rows with independent coding settings, using the training
+    /// penalty when no transform penalty is supplied. To decode split signs,
+    /// use [`SparseCoding::inverse_transform`] with the same settings.
+    pub fn transform_with(&self, x: &Matrix, mut coding: SparseCoding) -> Result<Matrix> {
+        coding.alpha.get_or_insert(self.alpha);
+        coding.transform(x, &self.dictionary)
+    }
+
     pub fn transform(&self, x: &Matrix) -> Result<Matrix> {
-        SparseCoding {
-            algorithm: CodingAlgorithm::LassoCd,
-            alpha: Some(self.alpha),
-            ..Default::default()
-        }
-        .transform(x, &self.dictionary)
+        self.transform_with(
+            x,
+            SparseCoding {
+                algorithm: CodingAlgorithm::LassoCd,
+                ..Default::default()
+            },
+        )
     }
 
     pub fn inverse_transform(&self, codes: &Matrix) -> Result<Matrix> {
