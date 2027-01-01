@@ -2,8 +2,9 @@ use super::{X, features::Input, invalid, state};
 use numpy::{IntoPyArray, PyArray2, ToPyArray};
 use pyo3::{prelude::*, types::PyDict};
 use sklearn_rust::decomposition::{
-    CodingAlgorithm, DictionaryLearning, DictionaryMethod, MiniBatchDictionaryLearning,
-    MiniBatchSparsePCA, MiniBatchTraining, SparseCoder, SparseCoding, SparsePCA, SparseProjection,
+    CodingAlgorithm, DictionaryLearning, DictionaryMethod, DictionaryStopping,
+    MiniBatchDictionaryLearning, MiniBatchSparsePCA, MiniBatchTraining, SparseCoder, SparseCoding,
+    SparsePCA, SparseProjection,
 };
 
 type Settings<'a> = (Option<usize>, f64, usize, f64, &'a str, u32);
@@ -172,13 +173,13 @@ impl SparseAxes {
 }
 
 #[pyclass(frozen)]
-pub struct MiniBatchDict(SparseCoder);
+pub struct MiniBatchDict(SparseCoder, usize, usize);
 
 #[pymethods]
 impl MiniBatchDict {
     #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, shuffle=true, initial=None, training=None, single=false))]
+    #[pyo3(signature = (x, n_components, alpha, batch_size, epochs, seed, shuffle=true, initial=None, training=None, single=false, stopping=None))]
     fn new(
         py: Python<'_>,
         x: X<'_>,
@@ -191,6 +192,7 @@ impl MiniBatchDict {
         initial: Option<X<'_>>,
         training: Option<(&str, bool, bool)>,
         single: bool,
+        stopping: Option<(f64, Option<usize>)>,
     ) -> PyResult<Self> {
         let cfg = MiniBatchDictionaryLearning {
             n_components,
@@ -208,16 +210,29 @@ impl MiniBatchDict {
             positive_dict,
             shuffle,
         };
+        let (tol, max_no_improvement) = stopping.unwrap_or_default();
         py.detach(|| {
-            let coder = cfg.fit_with_options(&x, initial.as_ref(), options)?;
-            if single {
-                coder.into_f32_atoms()
+            let fit = cfg.fit_with_stopping(
+                &x,
+                initial.as_ref(),
+                options,
+                DictionaryStopping {
+                    tol,
+                    max_no_improvement,
+                },
+            )?;
+            let coder = if single {
+                fit.coder.into_f32_atoms()?
             } else {
-                Ok(coder)
-            }
+                fit.coder
+            };
+            Ok(Self(coder, fit.steps, fit.epochs))
         })
-        .map(Self)
         .map_err(invalid)
+    }
+
+    fn progress(&self) -> (usize, usize) {
+        (self.1, self.2)
     }
 
     fn components<'py>(&self, py: Python<'py>) -> Array<'py> {

@@ -9,6 +9,31 @@ from sklearn.base import clone
 from sklearn_rust import DictionaryLearning, MiniBatchDictionaryLearning, SparseCoder, SparsePCA
 
 
+@pytest.mark.parametrize("n,batch", [(8, 4), (9, 4), (101, 1), (6, 20)])
+@pytest.mark.parametrize("tol,patience", [(1e-3, None), (0, 0), (0, 2), (0, None)])
+def test_minibatch_dictionary_stopping(n, batch, tol, patience):
+    x = np.ones((n, 1))
+    opts = dict(n_components=1, dict_init=np.ones((1, 1)), alpha=.5, batch_size=batch,
+                shuffle=False, max_iter=5, fit_algorithm="cd", tol=tol,
+                max_no_improvement=patience)
+    model = clone(MiniBatchDictionaryLearning(**opts)).fit(x)
+    ref = sk.MiniBatchDictionaryLearning(**opts).fit(x)
+    assert (model.n_steps_, model.n_iter_) == (ref.n_steps_, ref.n_iter_)
+    assert_allclose(model.components_, ref.components_)
+
+
+def test_minibatch_stopping_rejects_invalid_refit_and_supports_old_instances():
+    x = np.ones((6, 1))
+    model = MiniBatchDictionaryLearning(1, max_iter=4, random_state=5, alpha=.5).fit(x)
+    assert model.n_steps_ == 2
+    for tol, patience in [(-1., None), (np.inf, None), (0., -1)]:
+        with pytest.raises(ValueError):
+            model.set_params(tol=tol, max_no_improvement=patience).fit(x)
+        assert model.n_steps_ == 2
+    del model.tol, model.max_no_improvement
+    assert model.fit(x).n_steps_ == 4
+
+
 @pytest.mark.parametrize("cls", [DictionaryLearning, MiniBatchDictionaryLearning])
 def test_fitted_atom_precision_and_refit(cls):
     x = signals(32, 8).astype(np.float32)

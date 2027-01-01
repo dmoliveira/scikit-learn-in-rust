@@ -98,6 +98,25 @@ impl Default for MiniBatchTraining {
     }
 }
 
+/// Optional convergence checks. The default runs every requested epoch.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DictionaryStopping {
+    /// Stop when the Frobenius change divided by the atom count is at
+    /// most this value. Zero disables this check.
+    pub tol: f64,
+    /// Consecutive batches without a new minimum smoothed cost. `None`
+    /// disables cost tracking; zero stops at the first monitored batch.
+    pub max_no_improvement: Option<usize>,
+}
+
+/// Fitted atoms and the amount of training actually performed.
+pub struct MiniBatchDictionaryFit {
+    pub coder: SparseCoder,
+    pub steps: usize,
+    /// Includes the last, possibly incomplete epoch.
+    pub epochs: usize,
+}
+
 impl MiniBatchDictionaryLearning {
     pub fn fit(&self, x: &Matrix) -> Result<SparseCoder> {
         self.fit_with_shuffle(x, true)
@@ -147,6 +166,24 @@ impl MiniBatchDictionaryLearning {
         initial: Option<&Matrix>,
         options: MiniBatchTraining,
     ) -> Result<SparseCoder> {
+        Ok(self
+            .fit_with_stopping(x, initial, options, DictionaryStopping::default())?
+            .coder)
+    }
+
+    /// Check convergence after each update, skipping the first 100 steps
+    /// or one epoch, whichever is shorter (using the current batch size).
+    /// The smoothed objective uses the codes and atoms before the update.
+    pub fn fit_with_stopping(
+        &self,
+        x: &Matrix,
+        initial: Option<&Matrix>,
+        options: MiniBatchTraining,
+        stopping: DictionaryStopping,
+    ) -> Result<MiniBatchDictionaryFit> {
+        if !stopping.tol.is_finite() || stopping.tol < 0. {
+            return Err("tol must be finite and nonnegative");
+        }
         check(x, x.ncols())?;
         if let Some(d) = initial {
             check(d, x.ncols())?;
@@ -211,13 +248,40 @@ impl MiniBatchDictionaryLearning {
         };
         let mut gram = Matrix::zeros((k, k));
         let mut rhs = Matrix::zeros((k, x.ncols()));
-        for _ in 0..self.epochs {
+        let mut steps = 0usize;
+        let mut previous = (stopping.tol > 0.).then(|| Matrix::zeros(coder.dictionary.dim()));
+        let mut average = None;
+        let mut best = f64::INFINITY;
+        let mut stale = 0;
+        'training: for _ in 0..self.epochs {
             if shuffle {
                 order.shuffle(&mut rng);
             }
             for indices in order.chunks(self.batch_size) {
                 let batch = x.select(Axis(0), indices);
                 let codes = coder.transform_with(&batch, coding)?;
+                steps = steps.checked_add(1).ok_or("too many dictionary updates")?;
+                let monitor = steps > 100.min(x.nrows() / batch.nrows());
+                if monitor {
+                    if let Some(old) = &mut previous {
+                        old.assign(&coder.dictionary);
+                    }
+                    if stopping.max_no_improvement.is_some() {
+                        let cost =
+                            dictionary::objective(&batch, &codes, &coder.dictionary, self.alpha)?
+                                / batch.nrows() as f64;
+                        let weight = batch.nrows() as f64 / (x.nrows() as f64 + 1.);
+                        let current =
+                            average.map_or(cost, |v: f64| v * (1. - weight) + cost * weight);
+                        average = Some(current);
+                        if current < best {
+                            best = current;
+                            stale = 0;
+                        } else {
+                            stale += 1;
+                        }
+                    }
+                }
                 gram += &codes.t().dot(&codes);
                 rhs += &codes.t().dot(&batch);
                 for j in 0..k {
@@ -249,8 +313,31 @@ impl MiniBatchDictionaryLearning {
                     }
                     atom /= norm.max(1.);
                 }
+                if monitor {
+                    if let Some(old) = &previous {
+                        let change = old
+                            .iter()
+                            .zip(&coder.dictionary)
+                            .map(|(a, b)| (a - b).powi(2))
+                            .sum::<f64>()
+                            .sqrt();
+                        if change / k as f64 <= stopping.tol {
+                            break 'training;
+                        }
+                    }
+                    if stopping
+                        .max_no_improvement
+                        .is_some_and(|limit| stale >= limit)
+                    {
+                        break 'training;
+                    }
+                }
             }
         }
-        Ok(coder)
+        Ok(MiniBatchDictionaryFit {
+            coder,
+            steps,
+            epochs: steps.div_ceil(x.nrows().div_ceil(self.batch_size)),
+        })
     }
 }

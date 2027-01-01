@@ -424,11 +424,18 @@ class MiniBatchDictionaryLearning(_DictionaryOutput):
     ``transform_algorithm="lasso_cd"`` to use the previous coordinate descent
     behavior with the fitted penalty.
     ``split_sign`` returns the positive part followed by the negative magnitude.
+    Set ``tol=0`` and ``max_no_improvement=None`` to run every epoch.
+    ``n_steps_`` counts batch updates and ``n_iter_`` includes partial epochs.
     """
     _params = ("n_components", "alpha", "batch_size", "max_iter", "shuffle", "dict_init", "random_state",
+               "tol", "max_no_improvement",
                "transform_algorithm", "transform_n_nonzero_coefs", "transform_alpha",
                "transform_max_iter", "split_sign", "fit_algorithm", "positive_dict", "positive_code")
     fit_algorithm: Literal["cd", "lars"] = "cd"
+    tol: float = 0.
+    max_no_improvement: int | np.integer[Any] | None = None
+    n_steps_: int
+    n_iter_: int
     positive_dict = False
     positive_code = False
     shuffle = True
@@ -448,6 +455,7 @@ class MiniBatchDictionaryLearning(_DictionaryOutput):
     def __init__(self, n_components: int | np.integer[Any] | None = None, *, alpha: float = 1.0,
                  batch_size: int | np.integer[Any] = 256, max_iter: int | np.integer[Any] = 1000,
                  shuffle: bool = True, dict_init: ArrayLike | None = None,
+                 tol: float = 1e-3, max_no_improvement: int | np.integer[Any] | None = 10,
                  fit_algorithm: Literal["cd", "lars"] = "lars", positive_dict: bool = False,
                  positive_code: bool = False,
                  transform_algorithm: _CodingAlgorithm = "omp",
@@ -461,6 +469,7 @@ class MiniBatchDictionaryLearning(_DictionaryOutput):
         self.max_iter = max_iter
         self.shuffle = shuffle
         self.dict_init = dict_init
+        self.tol, self.max_no_improvement = tol, max_no_improvement
         self.fit_algorithm = fit_algorithm
         self.positive_dict = positive_dict
         self.positive_code = positive_code
@@ -481,12 +490,15 @@ class MiniBatchDictionaryLearning(_DictionaryOutput):
         if initial is not None and (initial.ndim != 2 or not initial.size or x.ndim != 2
                                     or initial.shape[1] != x.shape[1] or not np.isfinite(initial).all()):
             raise ValueError("dict_init must contain finite rows matching the feature count")
+        patience = (None if self.max_no_improvement is None else
+                    _integer(self.max_no_improvement, "max_no_improvement", 0))
         model = _native.MiniBatchDict(
             x, k, float(self.alpha), _integer(self.batch_size, "batch_size", 1),
             _integer(self.max_iter, "max_iter", 1), _seed(self.random_state), shuffle, initial,
-            (self.fit_algorithm, self.positive_code, self.positive_dict), single
+            (self.fit_algorithm, self.positive_code, self.positive_dict), single, (self.tol, patience)
         )
         atoms = model.components()
+        self.n_steps_, self.n_iter_ = model.progress()
         self.components_ = atoms.astype(np.float32) if single else atoms
         self.n_components_ = len(self.components_)
         return self._store(model, x)

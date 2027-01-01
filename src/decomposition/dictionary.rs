@@ -185,7 +185,7 @@ fn update(
     Ok(())
 }
 
-fn objective(x: &Matrix, z: &Matrix, d: &Matrix, alpha: f64) -> Result<f64> {
+pub(super) fn objective(x: &Matrix, z: &Matrix, d: &Matrix, alpha: f64) -> Result<f64> {
     let rows = (131072 / x.ncols()).max(1);
     let mut value = alpha * z.iter().map(|v| v.abs()).sum::<f64>();
     for (target, code) in x
