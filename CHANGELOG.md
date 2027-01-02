@@ -13,6 +13,10 @@ Builders and `..Default::default()` keep the existing behavior.
 
 ### Added
 
+- Fit binary logistic corrections with `LogisticRegression::fit_with_offsets`.
+  Predictions require fresh baseline log odds for each query row
+  ([#1116](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1116)).
+
 - Bound paired group score changes with `metrics::group_mean_bounds` and
   inspect the group weights that attain each endpoint
   ([#1117](https://github.com/dmoliveira/scikit-learn-in-rust/issues/1117)).
