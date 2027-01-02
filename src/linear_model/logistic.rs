@@ -104,6 +104,7 @@ impl<'de> serde::Deserialize<'de> for LogisticModel {
 // accumulation both touch only stored entries for sparse training documents.
 struct Objective<'a> {
     x: Features<'a>,
+    offsets: Option<&'a Vector>,
     classes: Vec<usize>,
     codes: Vec<usize>,
     weights: Vector,
@@ -217,7 +218,7 @@ impl Objective<'_> {
     // Keep just one batch of weighted residuals, not a sample-sized buffer.
     fn binary_chunk<'a>(
         &self,
-        mut samples: impl ExactSizeIterator<Item = (&'a [f64], usize, f64)>,
+        mut samples: impl ExactSizeIterator<Item = (&'a [f64], usize, f64, f64)>,
         params: &[f64],
         gradient: &mut [f64],
     ) -> f64 {
@@ -240,8 +241,8 @@ impl Objective<'_> {
                 let block: [_; BINARY_BATCH] = std::array::from_fn(|_| samples.next().unwrap());
                 let rows = block.map(|s| &s.0[..p]);
                 let mut scores = linear_scores(&rows, &params[..p], bias);
-                for ((_, class, weight), z) in block.into_iter().zip(&mut scores) {
-                    *z = error(class, weight, *z);
+                for ((_, class, weight, offset), z) in block.into_iter().zip(&mut scores) {
+                    *z = error(class, weight, *z + offset);
                 }
                 // Read and write each slope once per batch. Add to the running
                 // gradient in sample order: a batch subtotal changes rounding.
@@ -252,9 +253,13 @@ impl Objective<'_> {
                 }
             }
         }
-        for (row, class, weight) in samples {
+        for (row, class, weight, offset) in samples {
             if weight != 0. {
-                let e = error(class, weight, linear_score(row, &params[..p], bias));
+                let e = error(
+                    class,
+                    weight,
+                    linear_score(row, &params[..p], bias) + offset,
+                );
                 for (g, &x) in slopes.iter_mut().zip(row) {
                     *g += x * e;
                 }
@@ -280,17 +285,28 @@ impl Objective<'_> {
         let p = self.x.shape().1;
         let weights = training.weights.as_slice().unwrap();
         let chunk = |start, end, dst: &mut [f64]| {
-            if let Some(ids) = training.rows {
+            if let Some(offsets) = self.offsets {
+                let samples = (start..end).map(|k| {
+                    let i = training.rows.map_or(k, |ids| ids[k]);
+                    (
+                        &data[i * p..(i + 1) * p],
+                        self.codes[i],
+                        weights[i],
+                        offsets[i],
+                    )
+                });
+                self.binary_chunk(samples, params, dst)
+            } else if let Some(ids) = training.rows {
                 let samples = ids[start..end]
                     .iter()
-                    .map(|&i| (&data[i * p..(i + 1) * p], self.codes[i], weights[i]));
+                    .map(|&i| (&data[i * p..(i + 1) * p], self.codes[i], weights[i], 0.));
                 self.binary_chunk(samples, params, dst)
             } else {
                 let samples = data[start * p..end * p]
                     .chunks_exact(p)
                     .zip(&self.codes[start..end])
                     .zip(&weights[start..end])
-                    .map(|((x, &y), &w)| (x, y, w));
+                    .map(|((x, &y), &w)| (x, y, w, 0.));
                 self.binary_chunk(samples, params, dst)
             }
         };
@@ -395,6 +411,9 @@ impl Objective<'_> {
                 continue;
             }
             self.logits(params, i, &mut scores);
+            if let Some(offsets) = self.offsets {
+                scores[0] += offsets[i];
+            }
             loss += weight * likelihood(&mut scores, self.codes[i]);
             for v in &mut scores {
                 *v *= weight;
@@ -549,6 +568,43 @@ impl LogisticRegression {
         self.fit_elastic(x, y, Some(w), 0.)
     }
 
+    /// Fit a binary correction to fixed baseline log odds for the larger label.
+    /// The logit is `offset[i] + intercept + X[i] · beta`. The offset has
+    /// coefficient one and only `beta` receives the ordinary L2 penalty.
+    ///
+    /// To learn from another classifier, generate out-of-fold training logits:
+    /// hold out whole groups, fit the baseline on the other groups and put
+    /// each held-out logit back in its original row. For unseen rows, supply
+    /// logits from a frozen baseline trained on the training groups. Keep the
+    /// positive label and feature order consistent across folds and queries.
+    ///
+    /// ```
+    /// use sklearn_rust::{array, Matrix, linear_model::LogisticRegression};
+    /// let a = 2_f64.ln();
+    /// let fit = LogisticRegression::new().fit_with_offsets(
+    ///     &Matrix::zeros((6, 1)), &array![0, 0, 1, 0, 1, 1],
+    ///     &array![-a, -a, -a, a, a, a], None,
+    /// )?;
+    /// let p = fit.predict_proba(&Matrix::zeros((2, 1)), &array![0., 3_f64.ln()])?;
+    /// assert!((p[[1, 1]] - 0.75).abs() < 1e-12);
+    /// # Ok::<_, sklearn_rust::Error>(())
+    /// ```
+    pub fn fit_with_offsets<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        y: &Labels,
+        offsets: &Vector,
+        weights: Option<&Vector>,
+    ) -> Result<OffsetLogisticModel> {
+        check_offsets(offsets, y.len())?;
+        let mut objective = self.prepare(x.into(), y, weights)?;
+        if objective.outputs != 1 {
+            return Err("logit offsets require exactly two classes");
+        }
+        objective.offsets = Some(offsets);
+        objective.fit_all(0., None).map(OffsetLogisticModel)
+    }
+
     /// Mix L1 and L2 regularization on the slopes. The intercept is free.
     pub fn fit_elastic<'a>(
         &self,
@@ -572,18 +628,7 @@ impl LogisticRegression {
         l1_ratio: f64,
         start: Option<(&Matrix, &Vector)>,
     ) -> Result<LogisticModel> {
-        let objective = self.prepare(x.into(), y, weights)?;
-        let solution = objective.solve(
-            Training {
-                weights: &objective.weights,
-                rows: None,
-            },
-            self.alpha,
-            l1_ratio,
-            objective.initial(start)?,
-            self.max_iter,
-        )?;
-        Ok(objective.model(solution, self.max_iter))
+        self.prepare(x.into(), y, weights)?.fit_all(l1_ratio, start)
     }
 
     fn prepare<'a>(
@@ -635,6 +680,7 @@ impl LogisticRegression {
         let outputs = if classes.len() == 2 { 1 } else { classes.len() };
         Ok(Objective {
             x,
+            offsets: None,
             classes,
             codes,
             weights,
@@ -642,6 +688,80 @@ impl LogisticRegression {
             parameters: super::parameter_count(x.shape().1, self.fit_intercept, outputs)?,
             options: *self,
         })
+    }
+}
+
+impl Objective<'_> {
+    fn fit_all(self, l1_ratio: f64, start: Option<(&Matrix, &Vector)>) -> Result<LogisticModel> {
+        let options = self.options;
+        let solution = self.solve(
+            Training {
+                weights: &self.weights,
+                rows: None,
+            },
+            options.alpha,
+            l1_ratio,
+            self.initial(start)?,
+            options.max_iter,
+        )?;
+        Ok(self.model(solution, options.max_iter))
+    }
+}
+
+fn check_offsets(offsets: &Vector, rows: usize) -> Result<()> {
+    if offsets.len() != rows || offsets.iter().any(|v| !v.is_finite()) {
+        return Err("expected one finite logit offset per row");
+    }
+    Ok(())
+}
+
+/// Binary logistic correction. Training offsets are never stored. Every
+/// prediction requires fresh baseline log odds, in query row order.
+#[derive(Clone, Debug)]
+pub struct OffsetLogisticModel(LogisticModel);
+
+impl OffsetLogisticModel {
+    /// Inspect coefficients, classes and optimizer diagnostics. Scores from
+    /// this inner model contain only the learned correction.
+    pub fn correction(&self) -> &LogisticModel {
+        &self.0
+    }
+
+    /// Combined log odds for the larger label, one per query row.
+    pub fn decision_function<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        offsets: &Vector,
+    ) -> Result<Matrix> {
+        self.0.binary_output(x.into(), Some(offsets), |z| [z])
+    }
+
+    /// Log probabilities in ascending label order.
+    pub fn predict_log_proba<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        offsets: &Vector,
+    ) -> Result<Matrix> {
+        self.0
+            .binary_output(x.into(), Some(offsets), binary_log_probabilities)
+    }
+
+    /// Probabilities in ascending label order.
+    pub fn predict_proba<'a>(
+        &self,
+        x: impl Into<Features<'a>>,
+        offsets: &Vector,
+    ) -> Result<Matrix> {
+        self.0
+            .binary_output(x.into(), Some(offsets), binary_probabilities)
+    }
+
+    /// Predict the smaller label at a zero combined logit.
+    pub fn predict<'a>(&self, x: impl Into<Features<'a>>, offsets: &Vector) -> Result<Labels> {
+        Ok(self
+            .decision_function(x, offsets)?
+            .column(0)
+            .mapv(|z| self.0.classes[usize::from(z > 0.)]))
     }
 }
 
@@ -695,17 +815,22 @@ impl LogisticModel {
     fn binary_output<const C: usize>(
         &self,
         x: Features<'_>,
+        offsets: Option<&Vector>,
         convert: impl Fn(f64) -> [f64; C] + Sync,
     ) -> Result<Matrix> {
         self.check_query(x)?;
         let (n, p) = x.shape();
+        if let Some(values) = offsets {
+            check_offsets(values, n)?;
+        }
         let slopes = self.coef.as_slice().unwrap();
         let bias = self.intercept[0];
         let dense = match x {
             Features::Dense(a) => a.as_slice(),
             Features::Sparse(_) => None,
         };
-        let write = |dst: &mut [f64; C], z: f64| {
+        let write = |i: usize, dst: &mut [f64; C], z: f64| {
+            let z = offsets.map_or(z, |values| z + values[i]);
             if !z.is_finite() {
                 return Err(Self::invalid_logit(x));
             }
@@ -724,13 +849,15 @@ impl LogisticModel {
                 .par_chunks_exact_mut(BINARY_BATCH)
                 .with_min_len(512 / BINARY_BATCH)
                 .zip(data.par_chunks_exact(BINARY_BATCH * p))
-                .try_for_each(|(dst, rows)| {
+                .enumerate()
+                .try_for_each(|(batch, (dst, rows))| {
                     let inputs: [_; BINARY_BATCH] =
                         std::array::from_fn(|i| &rows[i * p..(i + 1) * p]);
                     let scores = linear_scores(&inputs, slopes, bias);
                     dst.iter_mut()
                         .zip(scores)
-                        .try_for_each(|(row, z)| write(row, z))
+                        .enumerate()
+                        .try_for_each(|(j, (row, z))| write(batch * BINARY_BATCH + j, row, z))
                 })?;
         }
         output[start..]
@@ -746,7 +873,7 @@ impl LogisticModel {
                     x.visit(i, |j, v| z += v * slopes[j]);
                     z
                 };
-                write(dst, z)
+                write(i, dst, z)
             })?;
         Ok(out)
     }
@@ -812,7 +939,7 @@ impl LogisticModel {
     pub fn decision_function<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         let x = x.into();
         if self.is_binary() {
-            return self.binary_output(x, |z| [z]);
+            return self.binary_output(x, None, |z| [z]);
         }
         self.check_query(x)?;
         let n = x.shape().0;
@@ -841,13 +968,13 @@ impl LogisticModel {
 
     pub fn predict_log_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         if self.is_binary() {
-            return self.binary_output(x.into(), binary_log_probabilities);
+            return self.binary_output(x.into(), None, binary_log_probabilities);
         }
         Ok(log_probabilities(self.decision_function(x)?))
     }
     pub fn predict_proba<'a>(&self, x: impl Into<Features<'a>>) -> Result<Matrix> {
         if self.is_binary() {
-            return self.binary_output(x.into(), binary_probabilities);
+            return self.binary_output(x.into(), None, binary_probabilities);
         }
         Ok(self.predict_log_proba(x)?.mapv_into(f64::exp))
     }
